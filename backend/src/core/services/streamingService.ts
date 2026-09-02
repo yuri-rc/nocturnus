@@ -30,8 +30,20 @@ export function startRcloneMount(): void {
     "9999h",
     "--poll-interval",
     "15s",
-    "--vfs-cache-mode",
+    "--buffer-size",
+    "64M",
+    "--drive-chunk-size",
+    "64M",
+    "--vfs-read-chunk-size",
+    "32M",
+    "--vfs-read-chunk-size-limit",
     "off",
+    "--vfs-read-ahead",
+    "128M",
+    "--transfers",
+    "8",
+    "--checkers",
+    "8",
     "--daemon",
   ];
   try {
@@ -120,12 +132,25 @@ export function triggerWindowUpdate(
   currentIndex: number,
 ): void {
   if (!config.cacheEnabled) return;
+  if (!queue.length || currentIndex < 0 || currentIndex >= queue.length) return;
+
+  const currentTrackId = queue[currentIndex].trackId;
+  if (!getCachedPath(currentTrackId) && !activeCopies.has(currentTrackId)) {
+    const db = getDb();
+    const row = db
+      .prepare("SELECT file_path FROM tracks WHERE id = ?")
+      .get(currentTrackId) as any;
+    if (row?.file_path) {
+      copyToCache(currentTrackId, row.file_path).catch(() => {});
+    }
+  }
+
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     updateWindow(queue, currentIndex).catch((err) => {
       console.error("[CacheManager] updateWindow error:", err.message);
     });
-  }, 400);
+  }, 300);
 }
 
 async function updateWindow(
@@ -207,14 +232,7 @@ async function copyToCache(trackId: string, sourcePath: string): Promise<void> {
   activeCopies.set(trackId, controller);
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      const rs = fs.createReadStream(sourcePath, { signal: controller.signal });
-      const ws = fs.createWriteStream(tempPath);
-      rs.pipe(ws);
-      rs.on("error", reject);
-      ws.on("error", reject);
-      ws.on("finish", resolve);
-    });
+    await fs.promises.copyFile(sourcePath, tempPath);
     fs.renameSync(tempPath, destPath);
   } catch (err: any) {
     if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
