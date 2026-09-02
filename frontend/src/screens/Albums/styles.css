@@ -1,0 +1,45 @@
+.albums {
+  overflow: scroll;
+  overflow-x: hidden;
+  width: 100%;
+  gap: 24px;
+  display: flex;
+  flex-direction: column;
+
+  .content-items {
+    display: flex;
+    gap: 8px;
+    overflow-x: scroll;
+    min-height: fit-content;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .item {
+    padding: 8px;
+    cursor: pointer;
+    border-radius: 16px;
+    color: var(--color-primary-text);
+    text-align: start;
+    font-weight: 600;
+    max-width: 261px;
+
+    &:hover {
+      background-color: #202020;
+    }
+
+    img {
+      margin-bottom: 8px;
+      border-radius: 16px;
+    }
+
+    :last-child {
+      color: var(--color-secondary-text);
+      margin-top: 4px;
+
+      :hover {
+        text-decoration: underline;
+      }
+    }
+  }
+}

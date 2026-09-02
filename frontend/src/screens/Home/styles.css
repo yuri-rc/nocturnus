@@ -1,0 +1,60 @@
+@import "../../style/theme.css";
+
+.home {
+  overflow: scroll;
+  overflow-x: hidden;
+  width: 100%;
+  gap: 24px;
+  display: flex;
+  flex-direction: column;
+
+  .content-items {
+    display: flex;
+    gap: 8px;
+    overflow-x: scroll;
+    min-height: fit-content;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .item {
+    padding: 8px;
+    cursor: pointer;
+    border-radius: 16px;
+    color: var(--color-primary-text);
+    text-align: start;
+    font-weight: 600;
+    max-width: 261px;
+    background: transparent;
+    border: none;
+
+    &:hover {
+      background-color: #202020;
+    }
+
+    img,
+    .cover-fallback {
+      margin-bottom: 8px;
+      border-radius: 16px;
+      width: 245px;
+      height: 245px;
+      object-fit: cover;
+      background-color: #202020;
+      display: block;
+    }
+
+    p {
+      color: var(--color-primary-text);
+      margin: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sub {
+      color: var(--color-secondary-text);
+      margin-top: 4px;
+      font-weight: 500;
+    }
+  }
+}

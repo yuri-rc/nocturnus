@@ -1,0 +1,61 @@
+.artist-detail {
+  overflow: scroll;
+  overflow-x: hidden;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-bottom: 24px;
+
+  .artist-header {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 16px 0;
+
+    .artist-photo {
+      width: 160px;
+      height: 160px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+
+    h1 {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--color-primary-text);
+    }
+  }
+
+  .content-items {
+    display: flex;
+    gap: 8px;
+    overflow-x: scroll;
+    min-height: fit-content;
+  }
+
+  .item {
+    padding: 8px;
+    cursor: pointer;
+    border-radius: 16px;
+    color: var(--color-primary-text);
+    text-align: start;
+    font-weight: 600;
+    max-width: 261px;
+
+    &:hover {
+      background-color: #202020;
+    }
+
+    img {
+      margin-bottom: 8px;
+      border-radius: 16px;
+      object-fit: cover;
+    }
+
+    :last-child {
+      color: var(--color-secondary-text);
+      margin-top: 4px;
+    }
+  }
+}
