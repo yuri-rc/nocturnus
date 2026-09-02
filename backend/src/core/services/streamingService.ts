@@ -1,0 +1,224 @@
+import fs from "fs";
+import path from "path";
+import { config } from "../../config/index.js";
+import { getDb, nowSeconds } from "../../infrastructure/database/client.js";
+
+interface CacheQueueItem {
+  trackId: string;
+}
+
+const activeCopies = new Map<string, AbortController>();
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function initCacheDir(): void {
+  if (!config.cacheEnabled) {
+    console.log("[CacheManager] Disabled (CACHE_ENABLED=false)");
+    return;
+  }
+  if (!fs.existsSync(config.cacheDir)) {
+    fs.mkdirSync(config.cacheDir, { recursive: true });
+  }
+  const files = fs
+    .readdirSync(config.cacheDir)
+    .filter((f) => !f.endsWith(".tmp"));
+  console.log(
+    `[CacheManager] Initialized. ${files.length} cached file(s) in ${config.cacheDir}`,
+  );
+}
+
+export function initCoversCacheDir(): void {
+  if (!fs.existsSync(config.coversCacheDir)) {
+    fs.mkdirSync(config.coversCacheDir, { recursive: true });
+  }
+}
+
+export function getCachedCover(albumFolderPath: string): string | null {
+  if (!(config as any).rcloneRemote) return null;
+
+  const coverInMount = path.join(albumFolderPath, "cover.jpg");
+  const rel = path.relative(config.musicLibraryPath, albumFolderPath);
+  const safeName = rel.replace(/[/\\]/g, "__") + "__cover.jpg";
+  const cachedPath = path.join(config.coversCacheDir, safeName);
+
+  if (fs.existsSync(cachedPath) && fs.statSync(cachedPath).size > 0) {
+    return cachedPath;
+  }
+
+  if (!fs.existsSync(config.coversCacheDir)) {
+    fs.mkdirSync(config.coversCacheDir, { recursive: true });
+  }
+
+  try {
+    if (fs.existsSync(coverInMount) && fs.statSync(coverInMount).size > 0) {
+      fs.copyFileSync(coverInMount, cachedPath);
+      return cachedPath;
+    }
+  } catch (err: any) {
+    console.warn(`[coverCache] Failed to cache cover: ${err.message}`);
+  }
+
+  return null;
+}
+
+export function getCachedPath(trackId: string): string | null {
+  if (!config.cacheEnabled || !fs.existsSync(config.cacheDir)) return null;
+  const files = fs.readdirSync(config.cacheDir);
+  const match = files.find(
+    (f) => !f.endsWith(".tmp") && path.basename(f, path.extname(f)) === trackId,
+  );
+  return match ? path.join(config.cacheDir, match) : null;
+}
+
+export function triggerWindowUpdate(
+  queue: CacheQueueItem[],
+  currentIndex: number,
+): void {
+  if (!config.cacheEnabled) return;
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    updateWindow(queue, currentIndex).catch((err) => {
+      console.error("[CacheManager] updateWindow error:", err.message);
+    });
+  }, 400);
+}
+
+async function updateWindow(
+  queue: CacheQueueItem[],
+  currentIndex: number,
+): Promise<void> {
+  if (!queue.length || currentIndex < 0 || currentIndex >= queue.length) return;
+  if (!fs.existsSync(config.cacheDir)) {
+    fs.mkdirSync(config.cacheDir, { recursive: true });
+  }
+
+  const start = Math.max(0, currentIndex - config.cacheWindowBackward);
+  const end = Math.min(
+    queue.length - 1,
+    currentIndex + config.cacheWindowForward,
+  );
+
+  const desired = new Set<string>();
+  for (let i = start; i <= end; i++) desired.add(queue[i].trackId);
+
+  for (const [tid, ctrl] of activeCopies) {
+    if (!desired.has(tid)) {
+      ctrl.abort();
+      activeCopies.delete(tid);
+    }
+  }
+
+  for (const file of fs.readdirSync(config.cacheDir)) {
+    if (file.endsWith(".tmp")) {
+      fs.rmSync(path.join(config.cacheDir, file), { force: true });
+      continue;
+    }
+    const tid = path.basename(file, path.extname(file));
+    if (!desired.has(tid) && !activeCopies.has(tid)) {
+      fs.rmSync(path.join(config.cacheDir, file), { force: true });
+    }
+  }
+
+  const db = getDb();
+  const toFetch: { trackId: string; filePath: string }[] = [];
+
+  const order = [currentIndex];
+  for (let i = currentIndex + 1; i <= end; i++) order.push(i);
+  for (let i = currentIndex - 1; i >= start; i--) order.push(i);
+
+  for (const idx of order) {
+    const tid = queue[idx].trackId;
+    if (getCachedPath(tid) || activeCopies.has(tid)) continue;
+    const row = db
+      .prepare("SELECT file_path FROM tracks WHERE id = ?")
+      .get(tid) as any;
+    if (!row?.file_path) continue;
+    try {
+      fs.accessSync(row.file_path);
+    } catch {
+      continue;
+    }
+    toFetch.push({ trackId: tid, filePath: row.file_path });
+  }
+
+  const batch = toFetch.slice(0, config.cacheMaxConcurrent);
+  await Promise.allSettled(
+    batch.map((item) => copyToCache(item.trackId, item.filePath)),
+  );
+
+  const remaining = toFetch.slice(config.cacheMaxConcurrent);
+  for (const item of remaining) {
+    copyToCache(item.trackId, item.filePath).catch(() => {});
+  }
+}
+
+async function copyToCache(trackId: string, sourcePath: string): Promise<void> {
+  if (activeCopies.has(trackId)) return;
+  const ext = path.extname(sourcePath) || ".mp3";
+  const destPath = path.join(config.cacheDir, `${trackId}${ext}`);
+  const tempPath = `${destPath}.tmp`;
+
+  const controller = new AbortController();
+  activeCopies.set(trackId, controller);
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const rs = fs.createReadStream(sourcePath, { signal: controller.signal });
+      const ws = fs.createWriteStream(tempPath);
+      rs.pipe(ws);
+      rs.on("error", reject);
+      ws.on("error", reject);
+      ws.on("finish", resolve);
+    });
+    fs.renameSync(tempPath, destPath);
+  } catch (err: any) {
+    if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
+    if (err.name !== "AbortError") {
+      console.warn(`[CacheManager] Failed to cache ${trackId}:`, err.message);
+    }
+  } finally {
+    activeCopies.delete(trackId);
+  }
+}
+
+export function startCleanupScheduler(): void {
+  if (!config.cleanupEnabled) return;
+  function schedule() {
+    const now = new Date();
+    const next = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      3,
+      0,
+      0,
+    );
+    if (next <= now) next.setDate(next.getDate() + 1);
+    const delay = next.getTime() - now.getTime();
+    setTimeout(() => {
+      runCleanup();
+      schedule();
+    }, delay);
+  }
+  schedule();
+}
+
+export function runCleanup(): void {
+  const db = getDb();
+  const cutoff = nowSeconds() - config.cleanupDays * 86400;
+  const rows = db
+    .prepare(
+      `SELECT t.id, t.file_path FROM tracks t WHERE COALESCE(t.last_played_at, t.created_at) < ? AND t.file_path IS NOT NULL AND NOT EXISTS (SELECT 1 FROM favorites f WHERE f.track_id = t.id) AND NOT EXISTS (SELECT 1 FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id WHERE pt.track_id = t.id AND p.is_radio = 0)`,
+    )
+    .all(cutoff) as any[];
+
+  for (const r of rows) {
+    try {
+      if (fs.existsSync(r.file_path)) {
+        fs.unlinkSync(r.file_path);
+      }
+      db.prepare("UPDATE tracks SET file_path = NULL WHERE id = ?").run(r.id);
+    } catch (e: any) {
+      console.error(`[cleanup] Failed to delete ${r.file_path}:`, e.message);
+    }
+  }
+}
