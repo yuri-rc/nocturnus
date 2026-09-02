@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { spawn, type ChildProcess } from "child_process";
 import { config } from "../../config/index.js";
 import { getDb, nowSeconds } from "../../infrastructure/database/client.js";
 
@@ -7,8 +8,57 @@ interface CacheQueueItem {
   trackId: string;
 }
 
+let mountProcess: ChildProcess | null = null;
 const activeCopies = new Map<string, AbortController>();
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function startRcloneMount(): void {
+  if (!config.rcloneRemote) return;
+  if (!fs.existsSync(config.musicLibraryPath)) {
+    fs.mkdirSync(config.musicLibraryPath, { recursive: true });
+  }
+  console.log(
+    `[rclone] Starting mount of ${config.rcloneRemote} on ${config.musicLibraryPath}...`,
+  );
+  const args = [
+    "mount",
+    config.rcloneRemote,
+    config.musicLibraryPath,
+    "--read-only",
+    "--allow-other",
+    "--dir-cache-time",
+    "9999h",
+    "--poll-interval",
+    "15s",
+    "--vfs-cache-mode",
+    "off",
+  ];
+  try {
+    mountProcess = spawn("rclone", args, { stdio: ["ignore", "pipe", "pipe"] });
+    mountProcess.stdout?.on("data", (d: Buffer) =>
+      console.log(`[rclone] ${d.toString().trim()}`),
+    );
+    mountProcess.stderr?.on("data", (d: Buffer) =>
+      console.error(`[rclone] ${d.toString().trim()}`),
+    );
+    mountProcess.on("error", (err: any) => {
+      console.error("[rclone] Mount process error:", err.message);
+    });
+    mountProcess.on("exit", (code: number | null) => {
+      console.warn(`[rclone] Process exited with code ${code}`);
+      mountProcess = null;
+    });
+  } catch (err: any) {
+    console.error("[rclone] Failed to spawn rclone:", err.message);
+  }
+}
+
+export function stopRcloneMount(): void {
+  if (mountProcess) {
+    mountProcess.kill("SIGTERM");
+    mountProcess = null;
+  }
+}
 
 export function initCacheDir(): void {
   if (!config.cacheEnabled) {

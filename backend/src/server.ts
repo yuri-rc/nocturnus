@@ -12,6 +12,8 @@ import {
   initCacheDir,
   initCoversCacheDir,
   startCleanupScheduler,
+  startRcloneMount,
+  stopRcloneMount,
 } from "./core/services/streamingService.js";
 import { wsRoutes } from "./api/ws/index.js";
 import { userRoutes } from "./api/routes/users.js";
@@ -94,11 +96,13 @@ app.register(homeRoutes, { prefix: "/api/home" });
 app.register(wsRoutes, { prefix: "/ws" });
 
 process.on("SIGTERM", async () => {
+  stopRcloneMount();
   await app.close();
   process.exit(0);
 });
 
 process.on("SIGINT", async () => {
+  stopRcloneMount();
   await app.close();
   process.exit(0);
 });
@@ -106,6 +110,7 @@ process.on("SIGINT", async () => {
 async function start() {
   try {
     getDb();
+    startRcloneMount();
     initCacheDir();
     initCoversCacheDir();
     await loadStorageAdapter();
