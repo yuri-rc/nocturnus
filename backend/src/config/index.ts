@@ -1,0 +1,77 @@
+import dotenv from "dotenv";
+import fs from "fs";
+import path from "path";
+
+dotenv.config();
+
+function env(k: string, d?: string): string {
+  const v = process.env[k];
+  if (v === undefined) {
+    if (d !== undefined) return d;
+    throw new Error(`Missing env: ${k}`);
+  }
+  return v;
+}
+
+function envBool(k: string, d: boolean): boolean {
+  const v = process.env[k];
+  return v === undefined ? d : v.toLowerCase() === "true";
+}
+
+function envInt(k: string, d: number): number {
+  const v = process.env[k];
+  if (v === undefined) return d;
+  const p = parseInt(v, 10);
+  return isNaN(p) ? d : p;
+}
+
+function envPath(k: string, defaultDockerPath: string): string {
+  const v = process.env[k];
+  if (v) {
+    if (v.startsWith("/app") && !fs.existsSync("/app")) {
+      return path.resolve(process.cwd(), "." + v.slice(4));
+    }
+    return v;
+  }
+  return fs.existsSync("/app")
+    ? defaultDockerPath
+    : path.resolve(process.cwd(), "." + defaultDockerPath.slice(4));
+}
+
+export const config = {
+  port: envInt("PORT", 3000),
+  nodeEnv: env("NODE_ENV", "production"),
+  dbPath: envPath("DB_PATH", "/app/data/library.db"),
+  musicLibraryPath: envPath("MUSIC_LIBRARY_PATH", "/app/music/library"),
+  downloadsPath: envPath("DOWNLOADS_PATH", "/app/music/.downloads"),
+  downloadAdapterPath:
+    process.env.DOWNLOAD_ADAPTER_PATH?.startsWith("/app") &&
+    !fs.existsSync("/app")
+      ? path.resolve(
+          process.cwd(),
+          "." + process.env.DOWNLOAD_ADAPTER_PATH.slice(4),
+        )
+      : process.env.DOWNLOAD_ADAPTER_PATH,
+  storageAdapterPath:
+    process.env.STORAGE_ADAPTER_PATH?.startsWith("/app") &&
+    !fs.existsSync("/app")
+      ? path.resolve(
+          process.cwd(),
+          "." + process.env.STORAGE_ADAPTER_PATH.slice(4),
+        )
+      : process.env.STORAGE_ADAPTER_PATH,
+  rcloneRemote: env("RCLONE_REMOTE", ""),
+  cacheEnabled: envBool("CACHE_ENABLED", false),
+  cacheDir: envPath("CACHE_DIR", "/app/music/.cache"),
+  cacheWindowForward: envInt("CACHE_WINDOW_FORWARD", 5),
+  cacheWindowBackward: envInt("CACHE_WINDOW_BACKWARD", 3),
+  cacheMaxConcurrent: envInt("CACHE_MAX_CONCURRENT", 2),
+  coversCacheDir: envPath("COVERS_CACHE_DIR", "/app/data/covers"),
+  spotifyClientId: env("SPOTIFY_CLIENT_ID"),
+  spotifyClientSecret: env("SPOTIFY_CLIENT_SECRET"),
+  lastfmApiKey: env("LASTFM_API_KEY"),
+  acoustidApiKey: env("ACOUST_ID_API_KEY"),
+  coverUrlBase: env("COVER_URL_BASE", "/covers"),
+  cleanupEnabled: envBool("CLEANUP_ENABLED", true),
+  cleanupDays: envInt("CLEANUP_DAYS", 30),
+};

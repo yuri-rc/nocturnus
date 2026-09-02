@@ -1,0 +1,184 @@
+import { FastifyInstance } from "fastify";
+import {
+  getDb,
+  generateId,
+  nowSeconds,
+} from "../../infrastructure/database/client.js";
+
+export async function homeRoutes(app: FastifyInstance) {
+  const uid = (req: any) => req.userId;
+
+  function enrichHistoryItems(db: any, rows: any[]) {
+    const getAlbumStmt = db.prepare(`
+      SELECT al.id, al.title, al.cover_path, al.year, ar.id AS artist_id, ar.name AS artist_name
+      FROM albums al
+      JOIN artists ar ON ar.id = al.artist_id
+      WHERE al.id = ?
+    `);
+
+    const getPlaylistStmt = db.prepare(`
+      SELECT p.id, p.name, p.description, p.cover_path, COUNT(pt.track_id) AS track_count
+      FROM playlists p
+      LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
+      WHERE p.id = ?
+      GROUP BY p.id
+    `);
+
+    const getPlaylistCoversStmt = db.prepare(`
+      SELECT pt.track_id, t.album_id, t.cover_path AS track_cover, al.cover_path AS album_cover
+      FROM playlist_tracks pt
+      JOIN tracks t ON t.id = pt.track_id
+      JOIN albums al ON al.id = t.album_id
+      WHERE pt.playlist_id = ?
+      ORDER BY pt.position ASC
+    `);
+
+    const getArtistStmt = db.prepare(`
+      SELECT ar.id, ar.name, ar.cover_path
+      FROM artists ar
+      WHERE ar.id = ?
+    `);
+
+    const results: any[] = [];
+
+    for (const r of rows) {
+      if (r.item_type === "album") {
+        const al = getAlbumStmt.get(r.item_id) as any;
+        if (!al) continue;
+        results.push({
+          id: al.id,
+          type: "album",
+          title: al.title,
+          subtitle: al.artist_name || "Álbum",
+          coverPath: al.cover_path || `/covers/album/${al.id}`,
+          artistId: al.artist_id,
+          artistName: al.artist_name,
+          playCount: r.play_count,
+          lastPlayedAt: r.last_played_at,
+        });
+      } else if (r.item_type === "playlist") {
+        const p = getPlaylistStmt.get(r.item_id) as any;
+        if (!p) continue;
+
+        let covers: string[] = [];
+        if (p.cover_path) {
+          covers = [p.cover_path];
+        } else {
+          const coverRows = getPlaylistCoversStmt.all(p.id) as any[];
+          const distinctCovers: string[] = [];
+          const seenKeys = new Set<string>();
+          for (const cr of coverRows) {
+            const cover =
+              cr.track_cover ||
+              cr.album_cover ||
+              `/covers/album/${cr.album_id}`;
+            const key = cr.album_id || cr.track_id;
+            if (!seenKeys.has(key)) {
+              seenKeys.add(key);
+              distinctCovers.push(cover);
+              if (distinctCovers.length === 4) break;
+            }
+          }
+          covers = distinctCovers;
+        }
+
+        results.push({
+          id: p.id,
+          type: "playlist",
+          title: p.name,
+          subtitle: "Playlist",
+          coverPath: p.cover_path || (covers.length > 0 ? covers[0] : null),
+          covers,
+          trackCount: p.track_count || 0,
+          playCount: r.play_count,
+          lastPlayedAt: r.last_played_at,
+        });
+      } else if (r.item_type === "artist") {
+        const ar = getArtistStmt.get(r.item_id) as any;
+        if (!ar) continue;
+        results.push({
+          id: ar.id,
+          type: "artist",
+          title: ar.name,
+          subtitle: "Artista",
+          coverPath: ar.cover_path || null,
+          artistId: ar.id,
+          artistName: ar.name,
+          playCount: r.play_count,
+          lastPlayedAt: r.last_played_at,
+        });
+      }
+    }
+
+    return results;
+  }
+
+  app.post("/record", async (req, rep) => {
+    const { itemType, itemId, trackId } = req.body as any;
+    if (!itemType || !itemId || !trackId) {
+      return rep
+        .code(400)
+        .send({ error: "itemType, itemId and trackId are required" });
+    }
+
+    const validTypes = ["playlist", "album", "artist"];
+    if (!validTypes.includes(itemType)) {
+      return rep.code(400).send({
+        error: `Invalid itemType: ${itemType}. Valid options: playlist, album, artist`,
+      });
+    }
+
+    const db = getDb();
+    const userId = uid(req);
+    const now = nowSeconds();
+    const id = generateId();
+
+    db.prepare(
+      "INSERT INTO playback_history (id, user_id, item_type, item_id, track_id, played_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(id, userId, itemType, itemId, trackId, now);
+
+    db.prepare(
+      "UPDATE tracks SET play_count = play_count + 1, last_played_at = ? WHERE id = ?",
+    ).run(now, trackId);
+
+    return rep.code(201).send({ success: true, id, playedAt: now });
+  });
+
+  app.get("/recently-played", async (req, rep) => {
+    const db = getDb();
+    const userId = uid(req);
+
+    const rows = db
+      .prepare(
+        `SELECT item_type, item_id, COUNT(*) AS play_count, MAX(played_at) AS last_played_at
+         FROM playback_history
+         WHERE user_id = ?
+         GROUP BY item_type, item_id
+         ORDER BY last_played_at DESC
+         LIMIT 10`,
+      )
+      .all(userId) as any[];
+
+    const items = enrichHistoryItems(db, rows);
+    return { items };
+  });
+
+  app.get("/frequently-played", async (req, rep) => {
+    const db = getDb();
+    const userId = uid(req);
+
+    const rows = db
+      .prepare(
+        `SELECT item_type, item_id, COUNT(*) AS play_count, MAX(played_at) AS last_played_at
+         FROM playback_history
+         WHERE user_id = ?
+         GROUP BY item_type, item_id
+         ORDER BY play_count DESC, last_played_at DESC
+         LIMIT 10`,
+      )
+      .all(userId) as any[];
+
+    const items = enrichHistoryItems(db, rows);
+    return { items };
+  });
+}

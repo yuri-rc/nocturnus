@@ -1,0 +1,45 @@
+import { FastifyInstance } from "fastify";
+import { getDb, nowSeconds } from "../../infrastructure/database/client.js";
+
+export async function favoriteRoutes(app: FastifyInstance) {
+  const uid = (req: any) => req.userId;
+
+  app.get("/", async (req, rep) => {
+    return {
+      favorites: getDb()
+        .prepare(
+          "SELECT t.* FROM tracks t JOIN favorites f ON f.track_id = t.id WHERE f.user_id = ? ORDER BY f.created_at DESC",
+        )
+        .all(uid(req)),
+    };
+  });
+
+  app.post("/", async (req, rep) => {
+    const b = req.body as any;
+    const db = getDb();
+    if (!b?.trackId)
+      return rep.code(400).send({ error: "trackId is required" });
+    const t = db.prepare("SELECT id FROM tracks WHERE id = ?").get(b.trackId);
+    if (!t) return rep.code(404).send({ error: "Track not found" });
+    try {
+      db.prepare(
+        "INSERT INTO favorites (user_id, track_id, created_at) VALUES (?, ?, ?)",
+      ).run(uid(req), b.trackId, nowSeconds());
+      return rep.code(201).send({ userId: uid(req), trackId: b.trackId });
+    } catch (e: any) {
+      if (e.message?.includes("UNIQUE")) {
+        return rep.code(409).send({ error: "Already in favorites" });
+      }
+      throw e;
+    }
+  });
+
+  app.delete("/:trackId", async (req, rep) => {
+    const { trackId } = req.params as any;
+    const r = getDb()
+      .prepare("DELETE FROM favorites WHERE user_id = ? AND track_id = ?")
+      .run(uid(req), trackId);
+    if (r.changes === 0) return rep.code(404).send({ error: "Not Found" });
+    return rep.code(204).send();
+  });
+}

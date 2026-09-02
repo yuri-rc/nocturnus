@@ -1,0 +1,105 @@
+export type ClientMessage =
+  | { type: "GET_SESSIONS"; userId?: string }
+  | {
+      type: "START_SESSION";
+      role: "player" | "controller";
+      deviceName: string;
+      userId: string;
+      lastState?: PlaybackState;
+    }
+  | {
+      type: "JOIN_SESSION";
+      sessionId: string;
+      role: "player" | "controller";
+      deviceName: string;
+      userId: string;
+    }
+  | { type: "LEAVE_SESSION" }
+  | { type: "SET_ROLE"; role: "player" | "controller" }
+  | { type: "COMMAND"; action: CommandAction; payload?: any }
+  | {
+      type: "STATE_UPDATE";
+      currentTrack?: TrackState;
+      currentTime: number;
+      isPlaying: boolean;
+      queue: string[];
+    };
+
+export type ServerMessage =
+  | {
+      type: "INIT";
+      deviceId: string;
+      sessionId: string;
+      role?: "player" | "controller";
+    }
+  | { type: "SESSION_LIST"; sessions: SessionListItem[] }
+  | {
+      type: "STATE_SYNC";
+      currentTrack?: TrackState;
+      currentTime: number;
+      isPlaying: boolean;
+      queue: string[];
+      leaderId?: string | null;
+    }
+  | {
+      type: "COMMAND";
+      action: CommandAction;
+      payload?: any;
+      fromDeviceId: string;
+    }
+  | {
+      type: "STATE_UPDATE";
+      currentTrack?: TrackState;
+      currentTime: number;
+      isPlaying: boolean;
+      queue: string[];
+      fromDeviceId: string;
+      leaderId?: string | null;
+    }
+  | { type: "QUEUE_UPDATE"; queue: string[]; fromDeviceId: string }
+  | { type: "DEVICE_LIST"; devices: DeviceInfo[] }
+  | { type: "LEFT_SESSION" }
+  | { type: "ROLE_UPDATED"; role: "player" | "controller" }
+  | { type: "ERROR"; message: string };
+
+export type CommandAction =
+  | "PLAY"
+  | "PAUSE"
+  | "SEEK"
+  | "NEXT"
+  | "PREV"
+  | "ADD_TO_QUEUE"
+  | "REMOVE_FROM_QUEUE"
+  | "REORDER_QUEUE";
+
+export interface PlaybackState {
+  currentTrack?: TrackState;
+  currentTime: number;
+  isPlaying: boolean;
+  queue: string[];
+}
+
+export interface TrackState {
+  trackId: string;
+  title: string;
+  artist: string;
+  album: string;
+  coverUrl?: string;
+  duration: number;
+}
+
+export interface DeviceInfo {
+  deviceId: string;
+  deviceName: string;
+  role: "player" | "controller";
+  userId: string;
+  isLeader?: boolean;
+}
+
+export interface SessionListItem {
+  sessionId: string;
+  ownerName: string;
+  currentTrack?: TrackState;
+  deviceCount: number;
+  isPlaying?: boolean;
+}
