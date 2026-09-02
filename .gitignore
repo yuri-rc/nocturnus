@@ -35,7 +35,6 @@ adapters/*
 backend/adapters/*
 !backend/adapters/.gitkeep
 backend/examples/
-backend/beets-config.yaml
 
 # Logs & OS artifacts
 *.log

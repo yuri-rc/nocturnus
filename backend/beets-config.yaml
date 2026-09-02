@@ -1,0 +1,18 @@
+directory: /app/music/library
+library: /app/data/beets-library.db
+import:
+  move: no
+  write: yes
+  log: /app/data/beets-import.log
+plugins: chroma fetchart embedart
+chroma:
+  auto: yes
+fetchart:
+  auto: yes
+  sources: filesystem coverart itunes amazon albumart
+embedart:
+  auto: yes
+paths:
+  default: $albumartist/$album/$track $title
+  singleton: $albumartist/$title
+  comp: Compilations/$album/$track $title
