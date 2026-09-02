@@ -1,0 +1,9 @@
+@import "../../style/theme.css";
+
+.main-content {
+  color: var(--color-primary-text);
+  display: flex;
+  gap: 24px;
+  height: 100%;
+  height: calc(100vh - (122px + 148px));
+}

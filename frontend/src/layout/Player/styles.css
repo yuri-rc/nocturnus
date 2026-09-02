@@ -1,0 +1,123 @@
+@import "../../style/theme.css";
+
+.main-footer {
+  color: var(--color-primary-text);
+  display: flex;
+  padding: 0 32px;
+  background-color: #1a1a1a;
+  justify-content: space-between;
+  height: 148px;
+  gap: 16px;
+
+  img {
+    box-shadow: 0 5px 20px 5px #fd59ca26;
+    border-radius: 8px;
+    width: 100px;
+  }
+
+  > section {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+  }
+
+  .player-control {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 2;
+    max-width: 685px;
+
+    div {
+      display: flex;
+      gap: 24px;
+      align-items: center;
+    }
+
+    button {
+      display: flex;
+    }
+
+    .play-button-container {
+      background-color: var(--color-primary-text);
+      padding: 8px;
+      border-radius: 100%;
+
+      > svg {
+        color: #1a1a1a;
+      }
+
+      &:disabled {
+        background-color: var(--color-secondary-text);
+      }
+    }
+
+    .slider-container {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      margin-top: 8px;
+
+      .progress-bar {
+        flex: 1;
+      }
+    }
+  }
+
+  .volume-container {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .volume-button {
+    display: flex;
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .volume-slider {
+    flex: 0 0 110px;
+    width: 110px;
+  }
+
+  .player-action {
+    display: flex;
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .lyrics-button {
+    display: flex;
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .queue-button {
+    display: flex;
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .lyrics-button.active > svg {
+    color: var(--color-primary);
+  }
+
+  .queue-button.active {
+    color: var(--color-primary);
+  }
+
+  .player-action.active-session > svg {
+    color: var(--color-primary);
+  }
+}
