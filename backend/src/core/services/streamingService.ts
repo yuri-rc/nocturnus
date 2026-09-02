@@ -9,8 +9,36 @@ interface CacheQueueItem {
 }
 
 let mountProcess: ChildProcess | null = null;
-const activeCopies = new Map<string, AbortController>();
+interface ActiveCopy {
+  controller: AbortController;
+  rs?: fs.ReadStream;
+  ws?: fs.WriteStream;
+  tempPath: string;
+}
+
+const activeCopies = new Map<string, ActiveCopy>();
+let currentGeneration = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function abortCopy(trackId: string): void {
+  const active = activeCopies.get(trackId);
+  if (active) {
+    active.controller.abort();
+    try {
+      active.rs?.destroy();
+    } catch {}
+    try {
+      active.ws?.destroy();
+    } catch {}
+    if (fs.existsSync(active.tempPath)) {
+      try {
+        fs.rmSync(active.tempPath, { force: true });
+      } catch {}
+    }
+    activeCopies.delete(trackId);
+    console.log(`[CacheManager] Cancelado: ${trackId}`);
+  }
+}
 
 export function startRcloneMount(): void {
   if (!config.rcloneRemote) return;
@@ -137,37 +165,46 @@ export function triggerWindowUpdate(
   currentIndex: number,
 ): void {
   if (!config.cacheEnabled) return;
-  if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => {
-    updateWindow(queue, currentIndex).catch((err) => {
-      console.error("[CacheManager] updateWindow erro:", err.message);
-    });
-  }, 400);
-}
-
-async function updateWindow(
-  queue: CacheQueueItem[],
-  currentIndex: number,
-): Promise<void> {
   if (!queue.length || currentIndex < 0 || currentIndex >= queue.length) return;
-  if (!fs.existsSync(config.cacheDir)) {
-    fs.mkdirSync(config.cacheDir, { recursive: true });
-  }
+
+  const gen = ++currentGeneration;
 
   const start = Math.max(0, currentIndex - config.cacheWindowBackward);
   const end = Math.min(
     queue.length - 1,
     currentIndex + config.cacheWindowForward,
   );
-
   const desired = new Set<string>();
   for (let i = start; i <= end; i++) desired.add(queue[i].trackId);
 
-  for (const [tid, ctrl] of activeCopies) {
+  for (const tid of Array.from(activeCopies.keys())) {
     if (!desired.has(tid)) {
-      ctrl.abort();
-      activeCopies.delete(tid);
-      console.log(`[CacheManager] Cancelado: ${tid}`);
+      abortCopy(tid);
+    }
+  }
+
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    updateWindow(queue, currentIndex, gen, desired).catch((err) => {
+      console.error("[CacheManager] updateWindow erro:", err.message);
+    });
+  }, 100);
+}
+
+async function updateWindow(
+  queue: CacheQueueItem[],
+  currentIndex: number,
+  gen: number,
+  desired: Set<string>,
+): Promise<void> {
+  if (gen !== currentGeneration) return;
+  if (!fs.existsSync(config.cacheDir)) {
+    fs.mkdirSync(config.cacheDir, { recursive: true });
+  }
+
+  for (const tid of Array.from(activeCopies.keys())) {
+    if (!desired.has(tid)) {
+      abortCopy(tid);
     }
   }
 
@@ -183,6 +220,12 @@ async function updateWindow(
     }
   }
 
+  const start = Math.max(0, currentIndex - config.cacheWindowBackward);
+  const end = Math.min(
+    queue.length - 1,
+    currentIndex + config.cacheWindowForward,
+  );
+
   const db = getDb();
   const toFetch: { trackId: string; filePath: string }[] = [];
 
@@ -191,6 +234,7 @@ async function updateWindow(
   for (let i = currentIndex - 1; i >= start; i--) order.push(i);
 
   for (const idx of order) {
+    if (idx < 0 || idx >= queue.length) continue;
     const tid = queue[idx].trackId;
     if (getCachedPath(tid) || activeCopies.has(tid)) continue;
     const row = db
@@ -205,39 +249,73 @@ async function updateWindow(
     toFetch.push({ trackId: tid, filePath: row.file_path });
   }
 
-  const batch = toFetch.slice(0, config.cacheMaxConcurrent);
-  await Promise.allSettled(
-    batch.map((item) => copyToCache(item.trackId, item.filePath)),
-  );
-
-  const remaining = toFetch.slice(config.cacheMaxConcurrent);
-  for (const item of remaining) {
-    copyToCache(item.trackId, item.filePath).catch(() => {});
+  for (let i = 0; i < toFetch.length; i += config.cacheMaxConcurrent) {
+    if (gen !== currentGeneration) return;
+    const batch = toFetch.slice(i, i + config.cacheMaxConcurrent);
+    await Promise.allSettled(
+      batch.map((item) => copyToCache(item.trackId, item.filePath, gen)),
+    );
   }
 }
 
-async function copyToCache(trackId: string, sourcePath: string): Promise<void> {
-  if (activeCopies.has(trackId)) return;
+async function copyToCache(
+  trackId: string,
+  sourcePath: string,
+  gen: number,
+): Promise<void> {
+  if (activeCopies.has(trackId) || gen !== currentGeneration) return;
   const ext = path.extname(sourcePath) || ".mp3";
   const destPath = path.join(config.cacheDir, `${trackId}${ext}`);
   const tempPath = `${destPath}.tmp`;
 
   const controller = new AbortController();
-  activeCopies.set(trackId, controller);
+  const entry: ActiveCopy = { controller, tempPath };
+  activeCopies.set(trackId, entry);
 
   try {
     await new Promise<void>((resolve, reject) => {
-      const rs = fs.createReadStream(sourcePath, { signal: controller.signal });
-      const ws = fs.createWriteStream(tempPath);
-      rs.pipe(ws);
-      rs.on("error", reject);
-      ws.on("error", reject);
+      const rs = fs.createReadStream(sourcePath, {
+        signal: controller.signal,
+        highWaterMark: 1024 * 1024,
+      });
+      const ws = fs.createWriteStream(tempPath, {
+        highWaterMark: 1024 * 1024,
+      });
+      entry.rs = rs;
+      entry.ws = ws;
+
+      rs.on("error", (err) => {
+        try {
+          ws.destroy();
+        } catch {}
+        reject(err);
+      });
+      ws.on("error", (err) => {
+        try {
+          rs.destroy();
+        } catch {}
+        reject(err);
+      });
       ws.on("finish", resolve);
+      rs.pipe(ws);
     });
-    fs.renameSync(tempPath, destPath);
-    console.log(`[CacheManager] Cacheado: ${trackId}`);
+
+    if (gen === currentGeneration) {
+      fs.renameSync(tempPath, destPath);
+      console.log(`[CacheManager] Cacheado: ${trackId}`);
+    } else {
+      if (fs.existsSync(tempPath)) {
+        try {
+          fs.rmSync(tempPath, { force: true });
+        } catch {}
+      }
+    }
   } catch (err: any) {
-    if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
+    if (fs.existsSync(tempPath)) {
+      try {
+        fs.rmSync(tempPath, { force: true });
+      } catch {}
+    }
     if (err.name !== "AbortError") {
       console.warn(`[CacheManager] Falha ao cachear ${trackId}:`, err.message);
     }
