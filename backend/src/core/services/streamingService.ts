@@ -16,9 +16,33 @@ interface ActiveCopy {
   tempPath: string;
 }
 
+interface DeviceCacheWindow {
+  queue: CacheQueueItem[];
+  currentIndex: number;
+  desired: Set<string>;
+  generation: number;
+  lastUpdated: number;
+}
+
 const activeCopies = new Map<string, ActiveCopy>();
+const deviceWindows = new Map<string, DeviceCacheWindow>();
 let currentGeneration = 0;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function getGlobalDesiredTracks(): Set<string> {
+  const allDesired = new Set<string>();
+  const now = Date.now();
+  for (const [devId, win] of deviceWindows.entries()) {
+    if (now - win.lastUpdated > 2 * 60 * 60 * 1000) {
+      deviceWindows.delete(devId);
+    } else {
+      for (const tid of win.desired) {
+        allDesired.add(tid);
+      }
+    }
+  }
+  return allDesired;
+}
 
 function abortCopy(trackId: string): void {
   const active = activeCopies.get(trackId);
@@ -163,6 +187,7 @@ export function getCachedPath(trackId: string): string | null {
 export function triggerWindowUpdate(
   queue: CacheQueueItem[],
   currentIndex: number,
+  deviceId: string = "default",
 ): void {
   if (!config.cacheEnabled) return;
   if (!queue.length || currentIndex < 0 || currentIndex >= queue.length) return;
@@ -174,36 +199,47 @@ export function triggerWindowUpdate(
     queue.length - 1,
     currentIndex + config.cacheWindowForward,
   );
-  const desired = new Set<string>();
-  for (let i = start; i <= end; i++) desired.add(queue[i].trackId);
+  const deviceDesired = new Set<string>();
+  for (let i = start; i <= end; i++) deviceDesired.add(queue[i].trackId);
+
+  deviceWindows.set(deviceId, {
+    queue,
+    currentIndex,
+    desired: deviceDesired,
+    generation: gen,
+    lastUpdated: Date.now(),
+  });
+
+  const globalDesired = getGlobalDesiredTracks();
 
   for (const tid of Array.from(activeCopies.keys())) {
-    if (!desired.has(tid)) {
+    if (!globalDesired.has(tid)) {
       abortCopy(tid);
     }
   }
 
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
-    updateWindow(queue, currentIndex, gen, desired).catch((err) => {
-      console.error("[CacheManager] updateWindow erro:", err.message);
+    updateDeviceWindow(deviceId, gen).catch((err) => {
+      console.error("[CacheManager] updateDeviceWindow erro:", err.message);
     });
   }, 100);
 }
 
-async function updateWindow(
-  queue: CacheQueueItem[],
-  currentIndex: number,
+async function updateDeviceWindow(
+  deviceId: string,
   gen: number,
-  desired: Set<string>,
 ): Promise<void> {
-  if (gen !== currentGeneration) return;
+  const win = deviceWindows.get(deviceId);
+  if (!win || win.generation !== gen) return;
   if (!fs.existsSync(config.cacheDir)) {
     fs.mkdirSync(config.cacheDir, { recursive: true });
   }
 
+  const globalDesired = getGlobalDesiredTracks();
+
   for (const tid of Array.from(activeCopies.keys())) {
-    if (!desired.has(tid)) {
+    if (!globalDesired.has(tid)) {
       abortCopy(tid);
     }
   }
@@ -214,28 +250,28 @@ async function updateWindow(
       continue;
     }
     const tid = path.basename(file, path.extname(file));
-    if (!desired.has(tid) && !activeCopies.has(tid)) {
+    if (!globalDesired.has(tid) && !activeCopies.has(tid)) {
       fs.rmSync(path.join(config.cacheDir, file), { force: true });
       console.log(`[CacheManager] Removido: ${tid}`);
     }
   }
 
-  const start = Math.max(0, currentIndex - config.cacheWindowBackward);
+  const start = Math.max(0, win.currentIndex - config.cacheWindowBackward);
   const end = Math.min(
-    queue.length - 1,
-    currentIndex + config.cacheWindowForward,
+    win.queue.length - 1,
+    win.currentIndex + config.cacheWindowForward,
   );
 
   const db = getDb();
   const toFetch: { trackId: string; filePath: string }[] = [];
 
-  const order = [currentIndex];
-  for (let i = currentIndex + 1; i <= end; i++) order.push(i);
-  for (let i = currentIndex - 1; i >= start; i--) order.push(i);
+  const order = [win.currentIndex];
+  for (let i = win.currentIndex + 1; i <= end; i++) order.push(i);
+  for (let i = win.currentIndex - 1; i >= start; i--) order.push(i);
 
   for (const idx of order) {
-    if (idx < 0 || idx >= queue.length) continue;
-    const tid = queue[idx].trackId;
+    if (idx < 0 || idx >= win.queue.length) continue;
+    const tid = win.queue[idx].trackId;
     if (getCachedPath(tid) || activeCopies.has(tid)) continue;
     const row = db
       .prepare("SELECT file_path FROM tracks WHERE id = ?")
@@ -250,10 +286,13 @@ async function updateWindow(
   }
 
   for (let i = 0; i < toFetch.length; i += config.cacheMaxConcurrent) {
-    if (gen !== currentGeneration) return;
+    const currentWin = deviceWindows.get(deviceId);
+    if (!currentWin || currentWin.generation !== gen) return;
     const batch = toFetch.slice(i, i + config.cacheMaxConcurrent);
     await Promise.allSettled(
-      batch.map((item) => copyToCache(item.trackId, item.filePath, gen)),
+      batch.map((item) =>
+        copyToCache(item.trackId, item.filePath, deviceId, gen),
+      ),
     );
   }
 }
@@ -261,9 +300,12 @@ async function updateWindow(
 async function copyToCache(
   trackId: string,
   sourcePath: string,
+  deviceId: string,
   gen: number,
 ): Promise<void> {
-  if (activeCopies.has(trackId) || gen !== currentGeneration) return;
+  const currentWin = deviceWindows.get(deviceId);
+  if (!currentWin || currentWin.generation !== gen || activeCopies.has(trackId))
+    return;
   const ext = path.extname(sourcePath) || ".mp3";
   const destPath = path.join(config.cacheDir, `${trackId}${ext}`);
   const tempPath = `${destPath}.tmp`;
@@ -300,9 +342,10 @@ async function copyToCache(
       rs.pipe(ws);
     });
 
-    if (gen === currentGeneration) {
+    const globalDesired = getGlobalDesiredTracks();
+    if (globalDesired.has(trackId)) {
       fs.renameSync(tempPath, destPath);
-      console.log(`[CacheManager] Cacheado: ${trackId}`);
+      console.log(`[CacheManager] Cacheado para [${deviceId}]: ${trackId}`);
     } else {
       if (fs.existsSync(tempPath)) {
         try {
