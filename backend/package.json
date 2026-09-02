@@ -1,0 +1,28 @@
+{
+  "name": "music-backend",
+  "version": "1.0.0",
+  "description": "Backend do app de streaming de música",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "tsx src/server.ts",
+    "format": "prettier --write \"src/**/*.{ts,js,json}\"",
+    "migrate": "tsx src/infrastructure/database/migrations/runner.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.0",
+    "@fastify/websocket": "^11.3.0",
+    "better-sqlite3": "^12.11.1",
+    "dotenv": "^16.6.1",
+    "fastify": "^5.12.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.20.1",
+    "prettier": "^3.5.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  }
+}

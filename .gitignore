@@ -1,0 +1,44 @@
+# Root .gitignore for Nocturnus monorepo
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Dependencies & Build Outputs
+node_modules/
+dist/
+.vite/
+out/
+build/
+package/
+
+# Database & Runtime Data
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Media, Music & Caches
+music/
+.cache/
+covers/
+rclone/
+
+# Custom Plugins & Adapters (only track contracts and empty folders)
+adapters/*
+!adapters/.gitkeep
+!adapters/README.md
+backend/adapters/*
+!backend/adapters/.gitkeep
+backend/examples/
+backend/beets-config.yaml
+
+# Logs & OS artifacts
+*.log
+.DS_Store
+Thumbs.db
+AGENTS.md

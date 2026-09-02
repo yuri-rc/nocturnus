@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+music
+data
+adapters
+rclone
+.git

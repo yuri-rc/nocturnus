@@ -1,0 +1,39 @@
+services:
+  music-backend:
+    build: .
+    container_name: music-backend
+    ports:
+      - "${PORT:-3000}:3000"
+    cap_add:
+      - SYS_ADMIN
+    devices:
+      - /dev/fuse
+    security_opt:
+      - apparmor:unconfined
+    volumes:
+      - ./music:/app/music
+      - ./data:/app/data
+      - ./adapters:/app/adapters
+      - ./rclone:/root/.config/rclone
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - PORT=3000
+      - DB_PATH=/app/data/library.db
+      - MUSIC_LIBRARY_PATH=${MUSIC_LIBRARY_PATH:-/mnt/gcrypt}
+      - DOWNLOADS_PATH=/app/music/.downloads
+      - DOWNLOAD_ADAPTER_PATH=${DOWNLOAD_ADAPTER_PATH}
+      - RCLONE_REMOTE=${RCLONE_REMOTE:-gcrypt:}
+      - CACHE_ENABLED=${CACHE_ENABLED:-true}
+      - CACHE_DIR=${CACHE_DIR:-/app/music/.cache}
+      - COVERS_CACHE_DIR=${COVERS_CACHE_DIR:-/app/data/covers}
+      - CACHE_WINDOW_FORWARD=${CACHE_WINDOW_FORWARD:-5}
+      - CACHE_WINDOW_BACKWARD=${CACHE_WINDOW_BACKWARD:-3}
+      - CACHE_MAX_CONCURRENT=${CACHE_MAX_CONCURRENT:-2}
+      - SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID}
+      - SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET}
+      - LASTFM_API_KEY=${LASTFM_API_KEY}
+      - ACOUST_ID_API_KEY=${ACOUST_ID_API_KEY}
+      - COVER_URL_BASE=${COVER_URL_BASE:-/covers}
+      - CLEANUP_ENABLED=${CLEANUP_ENABLED:-true}
+      - CLEANUP_DAYS=${CLEANUP_DAYS:-30}
+    restart: unless-stopped
