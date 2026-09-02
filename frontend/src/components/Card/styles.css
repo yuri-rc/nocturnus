@@ -1,0 +1,168 @@
+@import "../../style/theme.css";
+
+/* Base Card Container */
+.nocturnus-card {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-family: "Outfit", sans-serif;
+  color: var(--color-primary-text);
+  padding: 8px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+  font-weight: 600;
+  max-width: 261px;
+  width: 100%;
+  box-sizing: border-box;
+  transition: background-color 0.2s;
+  outline: none;
+
+  &:hover {
+    background-color: #202020;
+  }
+
+  &:focus-visible {
+    box-shadow: 0 0 0 2px var(--color-primary);
+  }
+}
+
+/* Cover Element */
+.nocturnus-card-cover {
+  width: 245px;
+  height: 245px;
+  min-width: 245px;
+  min-height: 245px;
+  margin-bottom: 8px;
+  border-radius: 16px;
+  object-fit: cover;
+  background-color: #202020;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+  flex-shrink: 0;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  &.shape-circle {
+    border-radius: 50%;
+
+    img {
+      border-radius: 50%;
+    }
+  }
+
+  &.shape-square {
+    border-radius: 16px;
+
+    img {
+      border-radius: 16px;
+    }
+  }
+
+  &.cover-empty {
+    background: #999999;
+  }
+}
+
+/* Mosaic 2x2 for Playlists */
+.nocturnus-card-mosaic {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  overflow: hidden;
+
+  img,
+  .mosaic-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 0 !important;
+    margin: 0;
+  }
+}
+
+/* Cover Fallback / Placeholder */
+.nocturnus-card-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  color: var(--color-secondary-text);
+
+  .fallback-logomark {
+    width: 60px;
+    height: 60px;
+    filter: brightness(0) invert(1);
+  }
+}
+
+/* Content Area */
+.nocturnus-card-content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+
+  &.align-left {
+    text-align: start;
+    align-items: flex-start;
+  }
+
+  &.align-center {
+    text-align: center;
+    align-items: center;
+  }
+}
+
+/* Title */
+.nocturnus-card-title {
+  color: var(--color-primary-text);
+  margin: 0;
+  font-family: "Outfit", sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+
+/* Subtitle */
+.nocturnus-card-subtitle {
+  color: var(--color-secondary-text);
+  margin: 4px 0 0 0;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 19px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+
+  &.clickable:hover {
+    color: var(--color-primary-text);
+    text-decoration: underline;
+  }
+}
+
+/* Extra / Actions Area */
+.nocturnus-card-extra {
+  margin-top: 4px;
+  width: 100%;
+}
