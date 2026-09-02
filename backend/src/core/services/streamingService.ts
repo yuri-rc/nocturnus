@@ -174,14 +174,28 @@ export function getCachedCover(albumFolderPath: string): string | null {
   return null;
 }
 
+const COMMON_EXTS = [".mp3", ".flac", ".m4a", ".ogg", ".opus", ".wav"];
+
 export function getCachedPath(trackId: string): string | null {
   if (!config.cacheEnabled) return null;
   if (!fs.existsSync(config.cacheDir)) return null;
-  const files = fs.readdirSync(config.cacheDir);
-  const match = files.find(
-    (f) => !f.endsWith(".tmp") && path.basename(f, path.extname(f)) === trackId,
-  );
-  return match ? path.join(config.cacheDir, match) : null;
+
+  for (const ext of COMMON_EXTS) {
+    const candidate = path.join(config.cacheDir, `${trackId}${ext}`);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  try {
+    const files = fs.readdirSync(config.cacheDir);
+    const match = files.find(
+      (f) => !f.endsWith(".tmp") && path.basename(f, path.extname(f)) === trackId,
+    );
+    return match ? path.join(config.cacheDir, match) : null;
+  } catch {
+    return null;
+  }
 }
 
 function extractTrackId(item: any): string | null {
@@ -308,15 +322,10 @@ async function updateDeviceWindow(
     toFetch.push({ trackId: tid, filePath: row.file_path });
   }
 
-  for (let i = 0; i < toFetch.length; i += config.cacheMaxConcurrent) {
+  for (const item of toFetch) {
     const currentWin = deviceWindows.get(deviceId);
     if (!currentWin || currentWin.generation !== gen) return;
-    const batch = toFetch.slice(i, i + config.cacheMaxConcurrent);
-    await Promise.allSettled(
-      batch.map((item) =>
-        copyToCache(item.trackId, item.filePath, deviceId, gen),
-      ),
-    );
+    await copyToCache(item.trackId, item.filePath, deviceId, gen);
   }
 }
 
