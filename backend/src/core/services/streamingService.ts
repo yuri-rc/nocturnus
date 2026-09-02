@@ -32,21 +32,18 @@ export function startRcloneMount(): void {
     "15s",
     "--vfs-cache-mode",
     "off",
+    "--daemon",
   ];
   try {
-    mountProcess = spawn("rclone", args, { stdio: ["ignore", "pipe", "pipe"] });
-    mountProcess.stdout?.on("data", (d: Buffer) =>
+    const res = spawn("rclone", args, { stdio: ["ignore", "pipe", "pipe"] });
+    res.stdout?.on("data", (d: Buffer) =>
       console.log(`[rclone] ${d.toString().trim()}`),
     );
-    mountProcess.stderr?.on("data", (d: Buffer) =>
+    res.stderr?.on("data", (d: Buffer) =>
       console.error(`[rclone] ${d.toString().trim()}`),
     );
-    mountProcess.on("error", (err: any) => {
+    res.on("error", (err: any) => {
       console.error("[rclone] Mount process error:", err.message);
-    });
-    mountProcess.on("exit", (code: number | null) => {
-      console.warn(`[rclone] Process exited with code ${code}`);
-      mountProcess = null;
     });
   } catch (err: any) {
     console.error("[rclone] Failed to spawn rclone:", err.message);
@@ -54,10 +51,9 @@ export function startRcloneMount(): void {
 }
 
 export function stopRcloneMount(): void {
-  if (mountProcess) {
-    mountProcess.kill("SIGTERM");
-    mountProcess = null;
-  }
+  try {
+    spawn("fusermount3", ["-u", "-z", config.musicLibraryPath]);
+  } catch {}
 }
 
 export function initCacheDir(): void {
