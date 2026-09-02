@@ -1,0 +1,76 @@
+@import "./theme.css";
+
+body {
+  font-family: "Outfit", sans-serif;
+  background: linear-gradient(
+    160deg,
+    #151515 60%,
+    var(--color-background-gradient) 100%
+  );
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  background-size: cover;
+}
+
+* {
+  margin: 0;
+  border: none;
+  padding: 0;
+}
+
+button {
+  background-color: transparent;
+  cursor: pointer;
+
+  &:disabled {
+    cursor: not-allowed;
+
+    > svg,
+    > p {
+      color: var(--color-secondary-text);
+    }
+  }
+
+  p {
+    font-size: 16px;
+  }
+}
+
+a {
+  text-decoration: none;
+  color: inherit;
+}
+
+main {
+  min-height: 100vh;
+}
+
+svg {
+  color: var(--color-primary-text);
+}
+
+html,
+body {
+  scrollbar-color: #666;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: transparent;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover,
+html:hover ::-webkit-scrollbar-thumb {
+  background-color: #666;
+}
+
+li {
+  list-style: none;
+}
