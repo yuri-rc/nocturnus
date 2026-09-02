@@ -4,7 +4,7 @@ import * as Ph from "phosphor-react";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { useWs } from "../../context/WsContext";
 import { useNavigate, useLocation } from "react-router-dom";
-import { streamUrl } from "../../api/client";
+import { streamUrl, syncPlaybackQueue } from "../../api/client";
 import { ProgressBar } from "../../components/ProgressBar";
 import { VolumeControl } from "./VolumeControl";
 
@@ -150,6 +150,15 @@ export function Player() {
       setDuration(audioRef.current?.duration || 0);
     });
   }, [playing?.id, isController]);
+
+  useEffect(() => {
+    if (playlist.length > 0 && currentIndex >= 0) {
+      syncPlaybackQueue(
+        currentIndex,
+        playlist.map((t) => ({ trackId: t.id })),
+      );
+    }
+  }, [playlist, currentIndex]);
 
   useEffect(() => {
     if (sessionId && role === "player" && playing && isPlaying) {
