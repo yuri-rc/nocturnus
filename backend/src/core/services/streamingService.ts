@@ -184,13 +184,34 @@ export function getCachedPath(trackId: string): string | null {
   return match ? path.join(config.cacheDir, match) : null;
 }
 
+function extractTrackId(item: any): string | null {
+  if (!item) return null;
+  if (typeof item === "string") return item.trim();
+  if (typeof item.trackId === "string") return item.trackId.trim();
+  if (typeof item.id === "string") return item.id.trim();
+  return null;
+}
+
 export function triggerWindowUpdate(
-  queue: CacheQueueItem[],
+  rawQueue: any[],
   currentIndex: number,
   deviceId: string = "default",
 ): void {
   if (!config.cacheEnabled) return;
-  if (!queue.length || currentIndex < 0 || currentIndex >= queue.length) return;
+  if (
+    !Array.isArray(rawQueue) ||
+    !rawQueue.length ||
+    currentIndex < 0 ||
+    currentIndex >= rawQueue.length
+  )
+    return;
+
+  const queue: string[] = [];
+  for (const item of rawQueue) {
+    const tid = extractTrackId(item);
+    if (tid) queue.push(tid);
+  }
+  if (!queue.length || currentIndex >= queue.length) return;
 
   const gen = ++currentGeneration;
 
@@ -200,10 +221,12 @@ export function triggerWindowUpdate(
     currentIndex + config.cacheWindowForward,
   );
   const deviceDesired = new Set<string>();
-  for (let i = start; i <= end; i++) deviceDesired.add(queue[i].trackId);
+  for (let i = start; i <= end; i++) {
+    deviceDesired.add(queue[i]);
+  }
 
   deviceWindows.set(deviceId, {
-    queue,
+    queue: queue.map((tid) => ({ trackId: tid })),
     currentIndex,
     desired: deviceDesired,
     generation: gen,
@@ -272,7 +295,7 @@ async function updateDeviceWindow(
   for (const idx of order) {
     if (idx < 0 || idx >= win.queue.length) continue;
     const tid = win.queue[idx].trackId;
-    if (getCachedPath(tid) || activeCopies.has(tid)) continue;
+    if (!tid || getCachedPath(tid) || activeCopies.has(tid)) continue;
     const row = db
       .prepare("SELECT file_path FROM tracks WHERE id = ?")
       .get(tid) as any;
