@@ -11,6 +11,7 @@
 node_modules/
 dist/
 .vite/
+.webpack/
 out/
 build/
 package/
@@ -36,8 +37,14 @@ backend/adapters/*
 !backend/adapters/.gitkeep
 backend/examples/
 
+# Design & Spec Drafts
+frontend/figma/
+figma/
+
+# Internal & Agent configs
+AGENTS.md
+
 # Logs & OS artifacts
 *.log
 .DS_Store
 Thumbs.db
-AGENTS.md
