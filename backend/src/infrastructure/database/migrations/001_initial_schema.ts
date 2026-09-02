@@ -1,0 +1,21 @@
+export const migration001 = {
+  name: "001_initial_schema",
+  up: `CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL, avatar_url TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE devices (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, type TEXT CHECK(type IN ('tv','phone','web','desktop')), last_seen_at INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, FOREIGN KEY(user_id) REFERENCES users(id));
+CREATE TABLE artists (id TEXT PRIMARY KEY, name TEXT NOT NULL, cover_path TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE albums (id TEXT PRIMARY KEY, artist_id TEXT NOT NULL, title TEXT NOT NULL, folder_path TEXT NOT NULL UNIQUE, year INTEGER, cover_path TEXT, created_at INTEGER NOT NULL, FOREIGN KEY(artist_id) REFERENCES artists(id) ON DELETE CASCADE);
+CREATE INDEX idx_albums_artist_id ON albums(artist_id); CREATE INDEX idx_albums_folder_path ON albums(folder_path);
+CREATE TABLE tracks (id TEXT PRIMARY KEY, album_id TEXT NOT NULL, title TEXT NOT NULL, file_path TEXT UNIQUE, file_hash TEXT, track_number INTEGER, duration INTEGER, file_size INTEGER, bitrate INTEGER, spotify_id TEXT UNIQUE, deezer_id INTEGER UNIQUE, isrc TEXT, popularity INTEGER, preview_url TEXT, cover_path TEXT, lyrics TEXT, lyrics_synced INTEGER NOT NULL DEFAULT 0, acoustid_fingerprint TEXT, play_count INTEGER NOT NULL DEFAULT 0, last_played_at INTEGER, created_at INTEGER NOT NULL, FOREIGN KEY(album_id) REFERENCES albums(id) ON DELETE CASCADE);
+CREATE INDEX idx_tracks_album_id ON tracks(album_id); CREATE INDEX idx_tracks_file_path ON tracks(file_path); CREATE INDEX idx_tracks_spotify_id ON tracks(spotify_id); CREATE INDEX idx_tracks_deezer_id ON tracks(deezer_id); CREATE INDEX idx_tracks_isrc ON tracks(isrc);
+CREATE TABLE favorites (user_id TEXT NOT NULL, track_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(user_id, track_id), FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE, FOREIGN KEY(track_id) REFERENCES tracks(id) ON DELETE CASCADE);
+CREATE TABLE playlists (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT, cover_path TEXT, is_radio INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE TABLE playlist_tracks (playlist_id TEXT NOT NULL, track_id TEXT NOT NULL, position INTEGER NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY(playlist_id, track_id), FOREIGN KEY(playlist_id) REFERENCES playlists(id) ON DELETE CASCADE, FOREIGN KEY(track_id) REFERENCES tracks(id) ON DELETE CASCADE);
+CREATE INDEX idx_playlist_tracks_playlist_id ON playlist_tracks(playlist_id); CREATE INDEX idx_playlist_tracks_position ON playlist_tracks(playlist_id, position);
+CREATE TABLE plays (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, track_id TEXT NOT NULL, device_id TEXT, played_at INTEGER NOT NULL, duration INTEGER NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id), FOREIGN KEY(track_id) REFERENCES tracks(id), FOREIGN KEY(device_id) REFERENCES devices(id));
+CREATE INDEX idx_plays_user_played_at ON plays(user_id, played_at); CREATE INDEX idx_plays_track ON plays(track_id);
+CREATE TABLE jobs (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, type TEXT NOT NULL CHECK(type IN ('download','radio')), payload TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','running','completed','failed','cancelled')), retry_count INTEGER NOT NULL DEFAULT 0, error_message TEXT, created_at INTEGER NOT NULL, started_at INTEGER, completed_at INTEGER, FOREIGN KEY(user_id) REFERENCES users(id));
+CREATE INDEX idx_jobs_status_created ON jobs(status, created_at); CREATE INDEX idx_jobs_user_id ON jobs(user_id);
+CREATE TABLE IF NOT EXISTS __migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, applied_at INTEGER NOT NULL);
+INSERT OR IGNORE INTO users (id, name, created_at) VALUES ('IIOBkClq89zH', 'Nocturnus Desktop', strftime('%s','now'));`,
+  down: `DROP TABLE IF EXISTS playlist_tracks; DROP TABLE IF EXISTS playlists; DROP TABLE IF EXISTS favorites; DROP TABLE IF EXISTS plays; DROP TABLE IF EXISTS jobs; DROP TABLE IF EXISTS tracks; DROP TABLE IF EXISTS albums; DROP TABLE IF EXISTS artists; DROP TABLE IF EXISTS devices; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS __migrations;`,
+};
