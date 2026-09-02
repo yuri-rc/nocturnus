@@ -18,7 +18,7 @@ export function startRcloneMount(): void {
     fs.mkdirSync(config.musicLibraryPath, { recursive: true });
   }
   console.log(
-    `[rclone] Starting mount of ${config.rcloneRemote} on ${config.musicLibraryPath}...`,
+    `[rclone] Iniciando mount de ${config.rcloneRemote} em ${config.musicLibraryPath}...`,
   );
   const args = [
     "mount",
@@ -30,47 +30,41 @@ export function startRcloneMount(): void {
     "9999h",
     "--poll-interval",
     "15s",
-    "--buffer-size",
-    "64M",
-    "--drive-chunk-size",
-    "64M",
-    "--vfs-read-chunk-size",
-    "32M",
-    "--vfs-read-chunk-size-limit",
+    "--vfs-cache-mode",
     "off",
-    "--vfs-read-ahead",
-    "128M",
-    "--transfers",
-    "8",
-    "--checkers",
-    "8",
-    "--daemon",
   ];
   try {
-    const res = spawn("rclone", args, { stdio: ["ignore", "pipe", "pipe"] });
-    res.stdout?.on("data", (d: Buffer) =>
+    mountProcess = spawn("rclone", args, { stdio: ["ignore", "pipe", "pipe"] });
+    mountProcess.stdout?.on("data", (d: Buffer) =>
       console.log(`[rclone] ${d.toString().trim()}`),
     );
-    res.stderr?.on("data", (d: Buffer) =>
+    mountProcess.stderr?.on("data", (d: Buffer) =>
       console.error(`[rclone] ${d.toString().trim()}`),
     );
-    res.on("error", (err: any) => {
-      console.error("[rclone] Mount process error:", err.message);
-    });
-  } catch (err: any) {
-    console.error("[rclone] Failed to spawn rclone:", err.message);
+    mountProcess.on("error", (err: any) =>
+      console.error(`[rclone] Erro no processo de mount:`, err.message),
+    );
+    mountProcess.on("close", (code: number | null) =>
+      console.log(`[rclone] Mount encerrado (código ${code})`),
+    );
+  } catch (e: any) {
+    console.error(`[rclone] Falha ao disparar rclone mount:`, e.message);
   }
 }
 
 export function stopRcloneMount(): void {
-  try {
-    spawn("fusermount3", ["-u", "-z", config.musicLibraryPath]);
-  } catch {}
+  if (mountProcess) {
+    console.log("[rclone] Encerrando mount...");
+    try {
+      mountProcess.kill("SIGTERM");
+    } catch (e) {}
+    mountProcess = null;
+  }
 }
 
 export function initCacheDir(): void {
   if (!config.cacheEnabled) {
-    console.log("[CacheManager] Disabled (CACHE_ENABLED=false)");
+    console.log("[CacheManager] Desabilitado (CACHE_ENABLED=false)");
     return;
   }
   if (!fs.existsSync(config.cacheDir)) {
@@ -80,7 +74,7 @@ export function initCacheDir(): void {
     .readdirSync(config.cacheDir)
     .filter((f) => !f.endsWith(".tmp"));
   console.log(
-    `[CacheManager] Initialized. ${files.length} cached file(s) in ${config.cacheDir}`,
+    `[CacheManager] Iniciado. ${files.length} arquivo(s) em cache em ${config.cacheDir}`,
   );
 }
 
@@ -119,7 +113,8 @@ export function getCachedCover(albumFolderPath: string): string | null {
 }
 
 export function getCachedPath(trackId: string): string | null {
-  if (!config.cacheEnabled || !fs.existsSync(config.cacheDir)) return null;
+  if (!config.cacheEnabled) return null;
+  if (!fs.existsSync(config.cacheDir)) return null;
   const files = fs.readdirSync(config.cacheDir);
   const match = files.find(
     (f) => !f.endsWith(".tmp") && path.basename(f, path.extname(f)) === trackId,
@@ -132,25 +127,12 @@ export function triggerWindowUpdate(
   currentIndex: number,
 ): void {
   if (!config.cacheEnabled) return;
-  if (!queue.length || currentIndex < 0 || currentIndex >= queue.length) return;
-
-  const currentTrackId = queue[currentIndex].trackId;
-  if (!getCachedPath(currentTrackId) && !activeCopies.has(currentTrackId)) {
-    const db = getDb();
-    const row = db
-      .prepare("SELECT file_path FROM tracks WHERE id = ?")
-      .get(currentTrackId) as any;
-    if (row?.file_path) {
-      copyToCache(currentTrackId, row.file_path).catch(() => {});
-    }
-  }
-
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     updateWindow(queue, currentIndex).catch((err) => {
-      console.error("[CacheManager] updateWindow error:", err.message);
+      console.error("[CacheManager] updateWindow erro:", err.message);
     });
-  }, 300);
+  }, 400);
 }
 
 async function updateWindow(
@@ -175,6 +157,7 @@ async function updateWindow(
     if (!desired.has(tid)) {
       ctrl.abort();
       activeCopies.delete(tid);
+      console.log(`[CacheManager] Cancelado: ${tid}`);
     }
   }
 
@@ -186,6 +169,7 @@ async function updateWindow(
     const tid = path.basename(file, path.extname(file));
     if (!desired.has(tid) && !activeCopies.has(tid)) {
       fs.rmSync(path.join(config.cacheDir, file), { force: true });
+      console.log(`[CacheManager] Removido: ${tid}`);
     }
   }
 
@@ -232,12 +216,20 @@ async function copyToCache(trackId: string, sourcePath: string): Promise<void> {
   activeCopies.set(trackId, controller);
 
   try {
-    await fs.promises.copyFile(sourcePath, tempPath);
+    await new Promise<void>((resolve, reject) => {
+      const rs = fs.createReadStream(sourcePath, { signal: controller.signal });
+      const ws = fs.createWriteStream(tempPath);
+      rs.pipe(ws);
+      rs.on("error", reject);
+      ws.on("error", reject);
+      ws.on("finish", resolve);
+    });
     fs.renameSync(tempPath, destPath);
+    console.log(`[CacheManager] Cacheado: ${trackId}`);
   } catch (err: any) {
     if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
     if (err.name !== "AbortError") {
-      console.warn(`[CacheManager] Failed to cache ${trackId}:`, err.message);
+      console.warn(`[CacheManager] Falha ao cachear ${trackId}:`, err.message);
     }
   } finally {
     activeCopies.delete(trackId);
