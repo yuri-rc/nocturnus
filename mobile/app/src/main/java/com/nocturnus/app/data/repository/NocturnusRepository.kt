@@ -5,10 +5,15 @@ import com.google.gson.JsonObject
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.api.BatchTracksRequest
 import com.nocturnus.app.data.model.*
+import com.nocturnus.app.data.offline.OfflineDatabase
+import com.nocturnus.app.data.offline.OfflineTargetType
+import com.nocturnus.app.data.offline.RetrospectiveStateRecord
+import com.nocturnus.app.ui.AppDependencies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.util.regex.Pattern
 
 fun JsonObject.optString(key: String, default: String = ""): String =
@@ -53,10 +58,25 @@ class NocturnusRepository {
         artistCoverMap.clear()
     }
 
+    private fun isReachable(): Boolean =
+        !AppDependencies.isOfflineInitialized || AppDependencies.reachabilityMonitor.isServerReachable.value
+
+    private fun markSuccess() {
+        if (AppDependencies.isOfflineInitialized) {
+            AppDependencies.reachabilityMonitor.reportNetworkSuccess()
+        }
+    }
+
+    private fun markFailureIfNetwork(e: Exception) {
+        if (e is IOException && AppDependencies.isOfflineInitialized) {
+            AppDependencies.reachabilityMonitor.reportNetworkFailure()
+        }
+    }
     private suspend fun ensureArtists() = withContext(Dispatchers.IO) {
-        if (artistMap.isNotEmpty()) return@withContext
+        if (artistMap.isNotEmpty() || !isReachable()) return@withContext
         try {
             val res = api.getArtists(limit = 1000)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("artists")
                 array?.forEach { element ->
@@ -72,7 +92,9 @@ class NocturnusRepository {
                     }
                 }
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
     }
 
     private fun parseAlbum(json: JsonObject): Album {
@@ -119,7 +141,8 @@ class NocturnusRepository {
         json: JsonObject,
         defaultAlbumTitle: String = "Álbum",
         defaultArtistName: String = "Desconhecido",
-        defaultArtistCover: String? = null
+        defaultArtistCover: String? = null,
+        defaultArtistId: String = ""
     ): Track {
         val id = json.optString("id")
         val title = json.optString("title", "Faixa")
@@ -150,7 +173,7 @@ class NocturnusRepository {
         val coverPath = ApiClient.coverUrl(rawCover, trackId = id)
 
         val artistRef = ArtistRef(
-            id = json.optString("artist_id"),
+            id = json.optNullableString("artist_id")?.takeIf { it.isNotBlank() } ?: defaultArtistId,
             name = trackArtistName,
             coverPath = trackArtistCover
         )
@@ -183,10 +206,28 @@ class NocturnusRepository {
         )
     }
 
+    private fun getOfflineAlbums(artistId: String? = null): List<Album> {
+        if (!AppDependencies.isOfflineInitialized) return emptyList()
+        val uid = ApiClient.userId
+        if (uid.isBlank()) return emptyList()
+        val dm = AppDependencies.offlineDownloadManager
+        val cols = AppDependencies.offlineDb.getCollectionsForProfile(uid, OfflineTargetType.ALBUM.name)
+        return cols
+            .filter { artistId.isNullOrBlank() || it.artistId == artistId }
+            .map { col ->
+                val artistCover = col.artistId?.takeIf { it.isNotBlank() }?.let { dm.localCoverUri(artistId = it) }
+                col.toAlbum(artistCoverPath = artistCover)
+            }
+    }
+
     suspend fun getAlbums(artistId: String? = null): List<Album> = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext getOfflineAlbums(artistId)
+        }
         try {
             ensureArtists()
             val res = api.getAlbums(artistId = artistId)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("albums") ?: return@withContext emptyList()
                 return@withContext array.mapNotNull {
@@ -194,28 +235,54 @@ class NocturnusRepository {
                 }
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            return@withContext getOfflineAlbums(artistId)
         }
         emptyList()
     }
 
+    private fun getOfflineAlbum(id: String): Album? {
+        if (!AppDependencies.isOfflineInitialized) return null
+        val col = AppDependencies.offlineDb.getCollection(OfflineTargetType.ALBUM.name, id) ?: return null
+        val artistCover = col.artistId?.takeIf { it.isNotBlank() }
+            ?.let { AppDependencies.offlineDownloadManager.localCoverUri(artistId = it) }
+        return col.toAlbum(artistCoverPath = artistCover)
+    }
+
     suspend fun getAlbum(id: String): Album? = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext getOfflineAlbum(id)
+        }
         try {
             ensureArtists()
             val res = api.getAlbum(id)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 return@withContext parseAlbum(res.body()!!)
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            return@withContext getOfflineAlbum(id)
         }
         null
     }
 
+    private fun getOfflineAlbumTracks(albumId: String): List<Track> {
+        if (!AppDependencies.isOfflineInitialized) return emptyList()
+        return AppDependencies.offlineDb.getCollectionTracks(OfflineTargetType.ALBUM.name, albumId)
+            .map { it.toTrack() }
+    }
+
     suspend fun getAlbumTracks(albumId: String): List<Track> = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext getOfflineAlbumTracks(albumId)
+        }
         try {
             val album = getAlbum(albumId)
             val res = api.getAlbumTracks(albumId)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("tracks") ?: return@withContext emptyList()
                 return@withContext array.mapNotNull {
@@ -224,24 +291,33 @@ class NocturnusRepository {
                             it.asJsonObject,
                             defaultAlbumTitle = album?.title ?: "Álbum",
                             defaultArtistName = album?.artist?.name ?: "Desconhecido",
-                            defaultArtistCover = album?.artist?.coverPath
+                            defaultArtistCover = album?.artist?.coverPath,
+                            defaultArtistId = album?.artist?.id.orEmpty()
                         )
                     } else null
                 }
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            return@withContext getOfflineAlbumTracks(albumId)
         }
         emptyList()
     }
 
     suspend fun getAlbumWithTracks(albumId: String): Pair<Album?, List<Track>> = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext Pair(getOfflineAlbum(albumId), getOfflineAlbumTracks(albumId))
+        }
         coroutineScope {
             val albumDeferred = async { getAlbum(albumId) }
             val tracksResDeferred = async {
                 try {
-                    api.getAlbumTracks(albumId)
+                    val r = api.getAlbumTracks(albumId)
+                    markSuccess()
+                    r
                 } catch (e: Exception) {
+                    markFailureIfNetwork(e)
                     e.printStackTrace()
                     null
                 }
@@ -256,28 +332,102 @@ class NocturnusRepository {
                             it.asJsonObject,
                             defaultAlbumTitle = album?.title ?: "Álbum",
                             defaultArtistName = album?.artist?.name ?: "Desconhecido",
-                            defaultArtistCover = album?.artist?.coverPath
+                            defaultArtistCover = album?.artist?.coverPath,
+                            defaultArtistId = album?.artist?.id.orEmpty()
                         )
                     } else null
                 } ?: emptyList()
             } else {
-                emptyList()
+                getOfflineAlbumTracks(albumId)
             }
-            Pair(album, tracks)
+            Pair(album ?: getOfflineAlbum(albumId), tracks)
         }
     }
 
     suspend fun deleteAlbum(id: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            api.deleteAlbum(id).isSuccessful
-        } catch (_: Exception) {
+            val res = api.deleteAlbum(id)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
             false
         }
     }
 
+    fun getOfflineArtistsForProfile(userId: String): List<Artist> {
+        if (!AppDependencies.isOfflineInitialized || userId.isBlank()) return emptyList()
+        val db = AppDependencies.offlineDb
+        val dm = AppDependencies.offlineDownloadManager
+        val downloadedIds = db.getDownloadedTrackIds()
+        if (downloadedIds.isEmpty()) return emptyList()
+
+        val profileTrackIds = linkedSetOf<String>()
+        for (dl in db.getProfileDownloads(userId)) {
+            when (dl.targetType) {
+                OfflineTargetType.TRACK.name -> {
+                    if (downloadedIds.contains(dl.targetId)) {
+                        profileTrackIds.add(dl.targetId)
+                    }
+                }
+                OfflineTargetType.ALBUM.name,
+                OfflineTargetType.PLAYLIST.name,
+                OfflineTargetType.FAVORITES.name -> {
+                    db.getCollectionTrackIds(dl.targetType, dl.targetId).forEach { tid ->
+                        if (downloadedIds.contains(tid)) {
+                            profileTrackIds.add(tid)
+                        }
+                    }
+                }
+            }
+        }
+        db.getFavoriteTrackIds(userId).forEach { tid ->
+            if (downloadedIds.contains(tid)) {
+                profileTrackIds.add(tid)
+            }
+        }
+
+        if (profileTrackIds.isEmpty()) return emptyList()
+        val tracks = db.getTracksByIds(profileTrackIds.toList())
+            .filter { downloadedIds.contains(it.trackId) }
+
+        val realArtists = linkedMapOf<String, String>()
+        val realNamesLower = mutableSetOf<String>()
+        for (tr in tracks) {
+            val realId = tr.artistId?.takeIf { it.isNotBlank() } ?: continue
+            val name = tr.artistName?.takeIf { it.isNotBlank() } ?: "Desconhecido"
+            realArtists.putIfAbsent(realId, name)
+            realNamesLower.add(name.trim().lowercase())
+        }
+
+        val fallbackByName = linkedMapOf<String, String>()
+        for (tr in tracks) {
+            if (!tr.artistId.isNullOrBlank()) continue
+            val name = tr.artistName?.takeIf { it.isNotBlank() && it != "Desconhecido" } ?: continue
+            val lower = name.trim().lowercase()
+            if (!realNamesLower.contains(lower)) {
+                fallbackByName.putIfAbsent("name:$lower", name)
+            }
+        }
+
+        val result = mutableListOf<Artist>()
+        for ((realId, fallbackName) in realArtists) {
+            val artistRec = db.getArtist(realId)
+            val resolvedName = artistRec?.name?.takeIf { it.isNotBlank() && it != "Desconhecido" } ?: fallbackName
+            val cover = dm.localCoverUri(artistId = realId) ?: artistRec?.resolvedCover()
+            result.add(Artist(id = realId, name = resolvedName, coverPath = cover))
+        }
+        for ((key, name) in fallbackByName) {
+            result.add(Artist(id = key, name = name, coverPath = null))
+        }
+        return result.sortedBy { it.name.lowercase() }
+    }
+
     suspend fun getArtists(): List<Artist> = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext getOfflineArtistsForProfile(ApiClient.userId)
         try {
             val res = api.getArtists(limit = 1000)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("artists") ?: return@withContext emptyList()
                 return@withContext array.mapNotNull {
@@ -292,14 +442,18 @@ class NocturnusRepository {
                 }
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            return@withContext getOfflineArtistsForProfile(ApiClient.userId)
         }
         emptyList()
     }
 
     suspend fun getArtist(id: String): Artist? = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext getOfflineArtist(id)
         try {
             val res = api.getArtist(id)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val obj = res.body()!!
                 val name = obj.optString("name")
@@ -309,14 +463,132 @@ class NocturnusRepository {
                 return@withContext Artist(id = id, name = name, coverPath = cover, albums = albums)
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
         }
-        null
+        getOfflineArtist(id)
+    }
+
+    private fun getOfflineArtist(id: String): Artist? {
+        if (!AppDependencies.isOfflineInitialized) return null
+        val db = AppDependencies.offlineDb
+        val dm = AppDependencies.offlineDownloadManager
+        val userId = ApiClient.userId
+        val isNameFallback = id.startsWith("name:")
+        val targetName = if (isNameFallback) id.removePrefix("name:") else null
+        val downloadedIds = db.getDownloadedTrackIds()
+
+        val profileTrackIds = linkedSetOf<String>()
+        for (dl in db.getProfileDownloads(userId)) {
+            when (dl.targetType) {
+                OfflineTargetType.TRACK.name -> {
+                    if (downloadedIds.contains(dl.targetId)) profileTrackIds.add(dl.targetId)
+                }
+                OfflineTargetType.ALBUM.name,
+                OfflineTargetType.PLAYLIST.name,
+                OfflineTargetType.FAVORITES.name -> {
+                    db.getCollectionTrackIds(dl.targetType, dl.targetId).forEach { tid ->
+                        if (downloadedIds.contains(tid)) profileTrackIds.add(tid)
+                    }
+                }
+            }
+        }
+        db.getFavoriteTrackIds(userId).forEach { tid ->
+            if (downloadedIds.contains(tid)) profileTrackIds.add(tid)
+        }
+
+        val matchingTracks = db.getTracksByIds(profileTrackIds.toList()).filter { tr ->
+            downloadedIds.contains(tr.trackId) && if (isNameFallback) {
+                tr.artistName?.equals(targetName, ignoreCase = true) == true
+            } else {
+                tr.artistId == id
+            }
+        }
+
+        val artistRecord = if (!isNameFallback) db.getArtist(id) else null
+        val localCover = if (!isNameFallback) {
+            dm.localCoverUri(artistId = id) ?: artistRecord?.resolvedCover()
+        } else null
+
+        val albumsById = linkedMapOf<String, Album>()
+        val downloadedAlbumIds = db.getProfileDownloads(userId)
+            .filter { it.targetType == OfflineTargetType.ALBUM.name }
+            .map { it.targetId }
+            .toSet()
+
+        for (albumId in downloadedAlbumIds) {
+            val col = db.getCollection(OfflineTargetType.ALBUM.name, albumId) ?: continue
+            val colTracks = db.getCollectionTracks(OfflineTargetType.ALBUM.name, albumId)
+                .filter { downloadedIds.contains(it.trackId) }
+            if (colTracks.isEmpty()) continue
+            val matches = if (isNameFallback) {
+                col.artistName?.equals(targetName, ignoreCase = true) == true ||
+                    colTracks.any { it.artistName?.equals(targetName, ignoreCase = true) == true }
+            } else {
+                col.artistId == id || colTracks.any { it.artistId == id }
+            }
+            if (matches) {
+                albumsById[albumId] = col.toAlbum(
+                    tracks = colTracks.map { it.toTrack() },
+                    artistCoverPath = localCover
+                )
+            }
+        }
+
+        val groupedByAlbum = matchingTracks
+            .filter { !it.albumId.isNullOrBlank() }
+            .groupBy { it.albumId!! }
+        for ((albumId, recs) in groupedByAlbum) {
+            if (albumsById.containsKey(albumId)) continue
+            val existingCol = db.getCollection(OfflineTargetType.ALBUM.name, albumId)
+            if (existingCol != null) {
+                albumsById[albumId] = existingCol.toAlbum(
+                    tracks = recs.map { it.toTrack() },
+                    artistCoverPath = localCover
+                )
+            } else {
+                val first = recs.first()
+                albumsById[albumId] = Album(
+                    id = albumId,
+                    title = first.albumTitle?.takeIf { it.isNotBlank() } ?: "Álbum",
+                    coverPath = dm.localCoverUri(albumId = albumId, trackId = first.trackId),
+                    year = first.albumYear,
+                    artist = ArtistRef(
+                        id = if (isNameFallback) id else id,
+                        name = artistRecord?.name ?: first.artistName ?: "Desconhecido",
+                        coverPath = localCover
+                    ),
+                    tracks = recs.map { it.toTrack() }
+                )
+            }
+        }
+
+        val offlineAlbums = albumsById.values.toList()
+        val artistName = artistRecord?.name?.takeIf { it.isNotBlank() && it != "Desconhecido" }
+            ?: matchingTracks.firstOrNull()?.artistName?.takeIf { it.isNotBlank() }
+            ?: offlineAlbums.firstOrNull()?.artist?.name
+            ?: return null
+
+        return Artist(
+            id = id,
+            name = artistName,
+            coverPath = localCover,
+            albums = offlineAlbums,
+        )
+    }
+
+    private fun getOfflineTrack(id: String): Track? {
+        if (!AppDependencies.isOfflineInitialized) return null
+        return AppDependencies.offlineDb.getTrack(id)?.toTrack()
     }
 
     suspend fun getTrack(id: String): Track? = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext getOfflineTrack(id)
+        }
         try {
             val res = api.getTrack(id)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val obj = res.body()!!
                 val albumId = obj.optString("album_id")
@@ -325,22 +597,31 @@ class NocturnusRepository {
                     obj,
                     defaultAlbumTitle = album?.title ?: "Álbum",
                     defaultArtistName = album?.artist?.name ?: "Desconhecido",
-                    defaultArtistCover = album?.artist?.coverPath
+                    defaultArtistCover = album?.artist?.coverPath,
+                    defaultArtistId = album?.artist?.id.orEmpty()
                 )
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            return@withContext getOfflineTrack(id)
         }
-        null
+        getOfflineTrack(id)
     }
 
     suspend fun getTracksBatch(ids: List<String>): List<Track> = withContext(Dispatchers.IO) {
         val cleanIds = ids.filter { it.isNotBlank() }.distinct()
         if (cleanIds.isEmpty()) return@withContext emptyList()
+        if (!isReachable()) {
+            return@withContext if (AppDependencies.isOfflineInitialized) {
+                AppDependencies.offlineDb.getTracksByIds(cleanIds).map { it.toTrack() }
+            } else emptyList()
+        }
         val result = mutableListOf<Track>()
         for (chunk in cleanIds.chunked(100)) {
             try {
                 val res = api.getTracksBatch(BatchTracksRequest(chunk))
+                markSuccess()
                 if (res.isSuccessful && res.body() != null) {
                     val array = res.body()?.getAsJsonArray("tracks")
                     array?.forEach { element ->
@@ -349,31 +630,62 @@ class NocturnusRepository {
                         }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
+                if (AppDependencies.isOfflineInitialized) {
+                    result.addAll(AppDependencies.offlineDb.getTracksByIds(chunk).map { it.toTrack() })
+                }
             }
         }
         result
     }
 
     suspend fun getLyrics(trackId: String): LyricsResponse? = withContext(Dispatchers.IO) {
+        if (AppDependencies.isOfflineInitialized) {
+            val local = AppDependencies.offlineDownloadManager.localLyrics(trackId)
+            if (local != null && !local.lyrics.isNullOrBlank()) {
+                return@withContext local
+            }
+        }
+        if (!isReachable()) return@withContext null
         try {
             val res = api.getLyrics(trackId)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val obj = res.body()!!
                 val lyrics = obj.optNullableString("lyrics")
                 val synced = obj.optNullableBoolean("lyricsSynced") ?: obj.optNullableBoolean("lyrics_synced")
                 return@withContext LyricsResponse(lyrics = lyrics, lyricsSynced = synced)
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
         null
     }
 
+    private fun getOfflineFavorites(): List<Track> {
+        if (!AppDependencies.isOfflineInitialized) return emptyList()
+        val uid = ApiClient.userId
+        if (uid.isBlank()) return emptyList()
+        val ids = AppDependencies.offlineDb.getFavoriteTrackIds(uid)
+        if (ids.isNotEmpty()) {
+            return AppDependencies.offlineDb.getTracksByIds(ids).map { it.toTrack() }
+        }
+        return AppDependencies.offlineDb
+            .getCollectionTracks(OfflineTargetType.FAVORITES.name, "favorites")
+            .map { it.toTrack() }
+    }
+
     suspend fun getFavorites(): List<Track> = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext getOfflineFavorites()
+        }
         try {
             val res = api.getFavorites()
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("favorites") ?: return@withContext emptyList()
-                return@withContext array.mapNotNull {
+                val tracks = array.mapNotNull {
                     if (it.isJsonObject) {
                         val obj = it.asJsonObject
                         parseTrack(
@@ -384,25 +696,83 @@ class NocturnusRepository {
                         )
                     } else null
                 }
+                if (AppDependencies.isOfflineInitialized && ApiClient.userId.isNotBlank()) {
+                    AppDependencies.offlineDb.replaceFavoritesCache(ApiClient.userId, tracks.map { it.id })
+                    tracks.forEach { track ->
+                        AppDependencies.offlineDb.upsertTrackMetadataOnly(
+                            track = track,
+                            defaultStatus = OfflineDatabase.STATUS_NOT_DOWNLOADED
+                        )
+                    }
+                }
+                return@withContext tracks
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            return@withContext getOfflineFavorites()
         }
         emptyList()
     }
 
     suspend fun addToFavorites(trackId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            AppDependencies.offlineDb.addFavoriteToCache(uid, trackId)
+        }
+        if (!isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = true)
+                return@withContext true
+            }
+            return@withContext false
+        }
         try {
-            api.addToFavorites(mapOf("trackId" to trackId)).isSuccessful
-        } catch (_: Exception) {
+            val res = api.addToFavorites(mapOf("trackId" to trackId))
+            markSuccess()
+            if (res.isSuccessful) return@withContext true
+            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = true)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = true)
+                return@withContext true
+            }
             false
         }
     }
 
     suspend fun removeFromFavorites(trackId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            AppDependencies.offlineDb.removeFavoriteFromCache(uid, trackId)
+        }
+        if (!isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = false)
+                return@withContext true
+            }
+            return@withContext false
+        }
         try {
-            api.removeFromFavorites(trackId).isSuccessful
-        } catch (_: Exception) {
+            val res = api.removeFromFavorites(trackId)
+            markSuccess()
+            if (res.isSuccessful) return@withContext true
+            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = false)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = false)
+                return@withContext true
+            }
             false
         }
     }
@@ -410,6 +780,7 @@ class NocturnusRepository {
     suspend fun getUsers(): Result<List<UserProfile>> = withContext(Dispatchers.IO) {
         try {
             val res = api.getUsers()
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("users") ?: return@withContext Result.success(emptyList())
                 val list = array.mapNotNull { el ->
@@ -433,6 +804,7 @@ class NocturnusRepository {
             }
             Result.failure(Exception("HTTP ${res.code()}"))
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             Result.failure(e)
         }
     }
@@ -440,6 +812,7 @@ class NocturnusRepository {
     suspend fun createUser(name: String): Result<UserProfile> = withContext(Dispatchers.IO) {
         try {
             val res = api.createUser(mapOf("name" to name.trim()))
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val obj = res.body()!!
                 val profile = UserProfile(
@@ -453,22 +826,43 @@ class NocturnusRepository {
             }
             Result.failure(Exception("HTTP ${res.code()}"))
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             Result.failure(e)
         }
     }
 
     suspend fun deleteUser(id: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            api.deleteUser(id).isSuccessful
+            val res = api.deleteUser(id)
+            markSuccess()
+            res.isSuccessful
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
             false
         }
     }
 
+    private fun getOfflinePlaylists(): List<Playlist> {
+        if (!AppDependencies.isOfflineInitialized) return emptyList()
+        val uid = ApiClient.userId
+        if (uid.isBlank()) return emptyList()
+        val cols = AppDependencies.offlineDb.getCollectionsForProfile(uid, OfflineTargetType.PLAYLIST.name)
+        return cols.map { col ->
+            val tracks = AppDependencies.offlineDb
+                .getCollectionTracks(OfflineTargetType.PLAYLIST.name, col.collectionId)
+                .map { it.toTrack() }
+            col.toPlaylist(tracks)
+        }
+    }
+
     suspend fun getPlaylists(): List<Playlist> = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext getOfflinePlaylists()
+        }
         try {
             val res = api.getPlaylists()
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("playlists") ?: return@withContext emptyList()
                 return@withContext array.mapNotNull {
@@ -511,14 +905,29 @@ class NocturnusRepository {
                 }
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            return@withContext getOfflinePlaylists()
         }
         emptyList()
     }
 
+    private fun getOfflinePlaylist(id: String): Playlist? {
+        if (!AppDependencies.isOfflineInitialized) return null
+        val col = AppDependencies.offlineDb.getCollection(OfflineTargetType.PLAYLIST.name, id) ?: return null
+        val tracks = AppDependencies.offlineDb
+            .getCollectionTracks(OfflineTargetType.PLAYLIST.name, id)
+            .map { it.toTrack() }
+        return col.toPlaylist(tracks)
+    }
+
     suspend fun getPlaylist(id: String): Playlist? = withContext(Dispatchers.IO) {
+        if (id.startsWith("local_") || !isReachable()) {
+            return@withContext getOfflinePlaylist(id)
+        }
         try {
             val res = api.getPlaylist(id)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val p = res.body()!!
                 val name = p.optString("name", "Playlist")
@@ -567,16 +976,25 @@ class NocturnusRepository {
                 )
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            return@withContext getOfflinePlaylist(id)
         }
         null
     }
 
     suspend fun createPlaylist(name: String, description: String? = null): Playlist? = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (!isReachable()) {
+            return@withContext if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlaylistCreate(uid, name, description)
+            } else null
+        }
         try {
             val map = mutableMapOf("name" to name)
             if (description != null) map["description"] = description
             val res = api.createPlaylist(map)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val p = res.body()!!
                 return@withContext Playlist(
@@ -591,7 +1009,11 @@ class NocturnusRepository {
                 )
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                return@withContext AppDependencies.outboxManager.enqueuePlaylistCreate(uid, name, description)
+            }
         }
         null
     }
@@ -601,8 +1023,11 @@ class NocturnusRepository {
             val body = JsonObject().apply {
                 addProperty("is_shared", isShared)
             }
-            api.updatePlaylist(id, body).isSuccessful
+            val res = api.updatePlaylist(id, body)
+            markSuccess()
+            res.isSuccessful
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
             false
         }
@@ -610,57 +1035,114 @@ class NocturnusRepository {
 
     suspend fun deletePlaylist(id: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            api.deletePlaylist(id).isSuccessful
-        } catch (_: Exception) {
+            val res = api.deletePlaylist(id)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
             false
         }
     }
 
     suspend fun addTrackToPlaylist(playlistId: String, trackId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (AppDependencies.isOfflineInitialized) {
+            AppDependencies.offlineDb.addTrackToCollection(OfflineTargetType.PLAYLIST.name, playlistId, trackId)
+        }
+        if (playlistId.startsWith("local_") || !isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = true)
+                return@withContext true
+            }
+            return@withContext false
+        }
         try {
-            api.addTrackToPlaylist(playlistId, mapOf("trackId" to trackId)).isSuccessful
-        } catch (_: Exception) {
+            val res = api.addTrackToPlaylist(playlistId, mapOf("trackId" to trackId))
+            markSuccess()
+            if (res.isSuccessful) return@withContext true
+            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = true)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = true)
+                return@withContext true
+            }
             false
         }
     }
 
     suspend fun removeTrackFromPlaylist(playlistId: String, trackId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (AppDependencies.isOfflineInitialized) {
+            AppDependencies.offlineDb.removeTrackFromCollection(OfflineTargetType.PLAYLIST.name, playlistId, trackId)
+        }
+        if (playlistId.startsWith("local_") || !isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = false)
+                return@withContext true
+            }
+            return@withContext false
+        }
         try {
-            api.removeTrackFromPlaylist(playlistId, trackId).isSuccessful
-        } catch (_: Exception) {
+            val res = api.removeTrackFromPlaylist(playlistId, trackId)
+            markSuccess()
+            if (res.isSuccessful) return@withContext true
+            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = false)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = false)
+                return@withContext true
+            }
             false
         }
     }
 
     suspend fun getRecentlyPlayed(): List<HomeActivityItem> = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext emptyList()
         try {
             val res = api.getRecentlyPlayed()
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("items") ?: return@withContext emptyList()
                 return@withContext array.mapNotNull { parseHomeItem(it.asJsonObject) }
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
         }
         emptyList()
     }
 
     suspend fun getFrequentlyPlayed(): List<HomeActivityItem> = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext emptyList()
         try {
             val res = api.getFrequentlyPlayed()
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("items") ?: return@withContext emptyList()
                 return@withContext array.mapNotNull { parseHomeItem(it.asJsonObject) }
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
         }
         emptyList()
     }
 
     suspend fun getHomeDiscover(): Triple<List<HomeActivityItem>, List<HomeActivityItem>, List<HomeActivityItem>> = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext Triple(emptyList(), emptyList(), emptyList())
         try {
             val res = api.getHomeDiscover()
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val body = res.body()!!
                 val recentAlbums = body.getAsJsonArray("recentAlbums")
@@ -675,6 +1157,7 @@ class NocturnusRepository {
                 return@withContext Triple(recentAlbums, artists, sharedPlaylists)
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
         }
         Triple(emptyList(), emptyList(), emptyList())
@@ -719,16 +1202,40 @@ class NocturnusRepository {
         )
     }
 
-    suspend fun recordPlayback(itemType: String, itemId: String, trackId: String) = withContext(Dispatchers.IO) {
+    suspend fun recordPlayback(
+        itemType: String,
+        itemId: String,
+        trackId: String,
+        playedAt: Long = System.currentTimeMillis() / 1000L
+    ) = withContext(Dispatchers.IO) {
+        val isSupportedHomeType = itemType in listOf("album", "playlist", "artist")
+        val uid = ApiClient.userId
+
+        if (!isReachable()) {
+            if (isSupportedHomeType && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueHomeRecord(uid, itemType, itemId, trackId, playedAt)
+            }
+            return@withContext
+        }
+
         try {
-            api.recordPlayback(
-                mapOf(
-                    "itemType" to itemType,
-                    "itemId" to itemId,
-                    "trackId" to trackId
-                )
-            )
-        } catch (_: Exception) {}
+            val body = JsonObject().apply {
+                addProperty("itemType", itemType)
+                addProperty("itemId", itemId)
+                addProperty("trackId", trackId)
+                addProperty("playedAt", playedAt)
+            }
+            val res = api.recordPlayback(body)
+            markSuccess()
+            if (!res.isSuccessful && res.code() >= 500 && isSupportedHomeType && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueHomeRecord(uid, itemType, itemId, trackId, playedAt)
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (isSupportedHomeType && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueHomeRecord(uid, itemType, itemId, trackId, playedAt)
+            }
+        }
     }
 
     suspend fun recordPlay(
@@ -738,25 +1245,237 @@ class NocturnusRepository {
         sourceType: String?,
         deviceId: String?,
         playInstanceId: String?,
-        clientEventId: String?
+        clientEventId: String?,
+        playedAt: Long = System.currentTimeMillis() / 1000L
     ) = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (!isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlayRecord(
+                    userId = uid,
+                    trackId = trackId,
+                    listenedSeconds = listenedSeconds,
+                    completed = completed,
+                    sourceType = sourceType,
+                    deviceId = deviceId,
+                    playInstanceId = playInstanceId,
+                    clientEventId = clientEventId,
+                    playedAt = playedAt
+                )
+            }
+            return@withContext
+        }
+
         try {
-            val body = com.google.gson.JsonObject().apply {
+            val body = JsonObject().apply {
                 addProperty("trackId", trackId)
                 addProperty("listenedSeconds", listenedSeconds)
                 addProperty("completed", completed)
+                addProperty("playedAt", playedAt)
                 if (!sourceType.isNullOrBlank()) addProperty("sourceType", sourceType)
                 if (!deviceId.isNullOrBlank()) addProperty("deviceId", deviceId)
                 if (!playInstanceId.isNullOrBlank()) addProperty("playInstanceId", playInstanceId)
                 if (!clientEventId.isNullOrBlank()) addProperty("clientEventId", clientEventId)
             }
-            api.recordPlay(body)
-        } catch (_: Exception) {}
+            val res = api.recordPlay(body)
+            markSuccess()
+            if (!res.isSuccessful && res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlayRecord(
+                    userId = uid,
+                    trackId = trackId,
+                    listenedSeconds = listenedSeconds,
+                    completed = completed,
+                    sourceType = sourceType,
+                    deviceId = deviceId,
+                    playInstanceId = playInstanceId,
+                    clientEventId = clientEventId,
+                    playedAt = playedAt
+                )
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueuePlayRecord(
+                    userId = uid,
+                    trackId = trackId,
+                    listenedSeconds = listenedSeconds,
+                    completed = completed,
+                    sourceType = sourceType,
+                    deviceId = deviceId,
+                    playInstanceId = playInstanceId,
+                    clientEventId = clientEventId,
+                    playedAt = playedAt
+                )
+            }
+        }
+    }
+
+    private fun searchOffline(query: String): Result<Pair<List<SearchItem>, List<SearchItem>>> {
+        val q = query.trim().lowercase()
+        if (!AppDependencies.isOfflineInitialized || q.isBlank()) {
+            return Result.success(Pair(emptyList(), emptyList()))
+        }
+        val db = AppDependencies.offlineDb
+        val dm = AppDependencies.offlineDownloadManager
+        val uid = ApiClient.userId
+        val downloadedIds = db.getDownloadedTrackIds()
+        if (downloadedIds.isEmpty()) {
+            return Result.success(Pair(emptyList(), emptyList()))
+        }
+
+        val allDownloadedTracks = db.getAllTracks()
+            .filter { downloadedIds.contains(it.trackId) }
+
+        data class RankedTrack(val priority: Int, val record: com.nocturnus.app.data.offline.OfflineTrackRecord)
+        val matchedTracks = allDownloadedTracks.mapNotNull { tr ->
+            val titleMatch = tr.title.lowercase().contains(q)
+            val albumMatch = tr.albumTitle?.lowercase()?.contains(q) == true
+            val artistMatch = tr.artistName?.lowercase()?.contains(q) == true
+            val priority = when {
+                tr.title.lowercase().startsWith(q) -> 0
+                titleMatch -> 1
+                albumMatch -> 2
+                artistMatch -> 3
+                else -> return@mapNotNull null
+            }
+            RankedTrack(priority, tr)
+        }.sortedWith(
+            compareBy<RankedTrack> { it.priority }
+                .thenBy { it.record.trackNumber ?: Int.MAX_VALUE }
+                .thenBy { it.record.title.lowercase() }
+        )
+
+        val albumsMap = linkedMapOf<String, Pair<Int, SearchItem.AlbumItem>>()
+        if (uid.isNotBlank()) {
+            db.getCollectionsForProfile(uid, OfflineTargetType.ALBUM.name).forEach { col ->
+                val colTrackIds = db.getCollectionTrackIds(OfflineTargetType.ALBUM.name, col.collectionId)
+                if (colTrackIds.none { downloadedIds.contains(it) }) return@forEach
+                val titleLower = col.title.lowercase()
+                val artistLower = col.artistName?.lowercase().orEmpty()
+                val priority = when {
+                    titleLower.startsWith(q) -> 0
+                    titleLower.contains(q) -> 1
+                    artistLower.contains(q) -> 2
+                    else -> return@forEach
+                }
+                val cover = dm.localCoverUri(albumId = col.collectionId) ?: col.resolvedCover()
+                albumsMap[col.collectionId] = priority to SearchItem.AlbumItem(
+                    id = col.collectionId,
+                    title = col.title,
+                    artist = col.artistName ?: col.subtitle ?: "Desconhecido",
+                    cover = cover,
+                    spotifyId = null,
+                    local = true,
+                    localAlbumId = col.collectionId
+                )
+            }
+        }
+        matchedTracks.forEach { ranked ->
+            val tr = ranked.record
+            val albumId = tr.albumId?.takeIf { it.isNotBlank() } ?: return@forEach
+            if (!albumsMap.containsKey(albumId)) {
+                val col = db.getCollection(OfflineTargetType.ALBUM.name, albumId)
+                val cover = dm.localCoverUri(albumId = albumId, trackId = tr.trackId) ?: col?.resolvedCover()
+                albumsMap[albumId] = 3 to SearchItem.AlbumItem(
+                    id = albumId,
+                    title = col?.title ?: tr.albumTitle?.takeIf { it.isNotBlank() } ?: "Álbum",
+                    artist = col?.artistName ?: tr.artistName?.takeIf { it.isNotBlank() } ?: "Desconhecido",
+                    cover = cover,
+                    spotifyId = null,
+                    local = true,
+                    localAlbumId = albumId
+                )
+            }
+        }
+
+        val artistsMap = linkedMapOf<String, Pair<Int, SearchItem.ArtistItem>>()
+        val profileArtists = if (uid.isNotBlank()) getOfflineArtistsForProfile(uid) else emptyList()
+        val profileArtistsById = profileArtists.associateBy { it.id }
+
+        profileArtists.forEach { artist ->
+            val nameLower = artist.name.lowercase()
+            val priority = when {
+                nameLower == q -> 0
+                nameLower.startsWith(q) -> 1
+                nameLower.contains(q) -> 2
+                else -> return@forEach
+            }
+            val cover = if (!artist.id.startsWith("name:")) {
+                dm.localCoverUri(artistId = artist.id) ?: artist.coverPath
+            } else null
+            artistsMap[artist.id] = priority to SearchItem.ArtistItem(
+                id = artist.id,
+                name = artist.name,
+                image = cover,
+                local = true
+            )
+        }
+
+        fun addRelatedArtist(artistId: String?, artistName: String?, priority: Int) {
+            val realId = artistId?.takeIf { it.isNotBlank() } ?: return
+            if (artistsMap.containsKey(realId)) return
+            val existing = profileArtistsById[realId]
+            val artistRec = db.getArtist(realId)
+            val resolvedName = existing?.name
+                ?: artistRec?.name?.takeIf { it.isNotBlank() && it != "Desconhecido" }
+                ?: artistName?.takeIf { it.isNotBlank() }
+                ?: return
+            val cover = dm.localCoverUri(artistId = realId) ?: artistRec?.resolvedCover()
+            artistsMap[realId] = priority to SearchItem.ArtistItem(
+                id = realId,
+                name = resolvedName,
+                image = cover,
+                local = true
+            )
+        }
+
+        if (uid.isNotBlank()) {
+            db.getCollectionsForProfile(uid, OfflineTargetType.ALBUM.name).forEach { col ->
+                if (albumsMap.containsKey(col.collectionId)) {
+                    addRelatedArtist(col.artistId, col.artistName, 3)
+                }
+            }
+        }
+        matchedTracks.forEach { ranked ->
+            addRelatedArtist(ranked.record.artistId, ranked.record.artistName, 4)
+        }
+
+        val items = mutableListOf<SearchItem>()
+        artistsMap.values
+            .sortedWith(compareBy<Pair<Int, SearchItem.ArtistItem>> { it.first }.thenBy { it.second.name.lowercase() })
+            .forEach { items.add(it.second) }
+        albumsMap.values
+            .sortedWith(compareBy<Pair<Int, SearchItem.AlbumItem>> { it.first }.thenBy { it.second.title.lowercase() })
+            .forEach { items.add(it.second) }
+        matchedTracks.forEach { ranked ->
+            val t = ranked.record.toTrack()
+            items.add(
+                SearchItem.TrackItem(
+                    id = t.id,
+                    title = t.title,
+                    artist = t.displayArtist,
+                    album = t.displayAlbum,
+                    cover = t.coverPath,
+                    isrc = null,
+                    duration = t.duration,
+                    albumId = t.album?.id,
+                    local = true,
+                    localAlbumId = t.album?.id,
+                    localTrackId = t.id
+                )
+            )
+        }
+
+        return Result.success(Pair(items, emptyList()))
     }
 
     suspend fun search(query: String): Result<Pair<List<SearchItem>, List<SearchItem>>> = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext searchOffline(query)
+        }
         try {
             val res = api.search(query)
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val body = res.body()!!
                 val localGroup = if (body.has("local") && body.get("local").isJsonObject) body.getAsJsonObject("local") else null
@@ -767,6 +1486,10 @@ class NocturnusRepository {
             }
             Result.failure(IllegalStateException("Erro HTTP ${res.code()} na busca"))
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (e is IOException && AppDependencies.isOfflineInitialized) {
+                return@withContext searchOffline(query)
+            }
             Result.failure(e)
         }
     }
@@ -858,6 +1581,7 @@ class NocturnusRepository {
     suspend fun getDownloadSessionsResult(): Result<List<DownloadSession>> = withContext(Dispatchers.IO) {
         try {
             val res = api.getDownloadSessions()
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("sessions")
                     ?: return@withContext Result.success(emptyList())
@@ -919,6 +1643,7 @@ class NocturnusRepository {
             }
             Result.failure(IllegalStateException("Erro HTTP ${res.code()} ao carregar downloads"))
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             Result.failure(e)
         }
     }
@@ -937,8 +1662,11 @@ class NocturnusRepository {
                 }
                 add("query", queryObj)
             }
-            api.downloadTrack(json).isSuccessful
-        } catch (_: Exception) {
+            val res = api.downloadTrack(json)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
             false
         }
     }
@@ -950,15 +1678,20 @@ class NocturnusRepository {
                 if (!query.isNullOrBlank()) put("query", query)
             }
             if (body.isEmpty()) return@withContext false
-            api.downloadAlbum(body).isSuccessful
-        } catch (_: Exception) {
+            val res = api.downloadAlbum(body)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
             false
         }
     }
 
     suspend fun getDownloadWorkerStatus(): DownloadWorkerStatus = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext DownloadWorkerStatus()
         try {
             val res = api.getDownloadWorkerStatus()
+            markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val obj = res.body()!!
                 return@withContext DownloadWorkerStatus(
@@ -968,14 +1701,19 @@ class NocturnusRepository {
                     currentTitle = obj.optNullableString("currentTitle")
                 )
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
         DownloadWorkerStatus()
     }
 
     suspend fun retryJob(jobId: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            api.retryJob(jobId).isSuccessful
-        } catch (_: Exception) {
+            val res = api.retryJob(jobId)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
             false
         }
     }
@@ -992,22 +1730,28 @@ class NocturnusRepository {
                 items.add(item)
                 add("items", items)
             }
-            api.retryWithLink(body).isSuccessful
-        } catch (_: Exception) {
+            val res = api.retryWithLink(body)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
             false
         }
     }
 
     suspend fun cancelJob(jobId: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            api.cancelJob(jobId).isSuccessful
-        } catch (_: Exception) {
+            val res = api.cancelJob(jobId)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
             false
         }
     }
 
     suspend fun syncPlaybackQueue(currentIndex: Int, queueTrackIds: List<String>) = withContext(Dispatchers.IO) {
-        if (queueTrackIds.isEmpty()) return@withContext
+        if (queueTrackIds.isEmpty() || !isReachable()) return@withContext
         try {
             val json = JsonObject().apply {
                 addProperty("currentIndex", currentIndex)
@@ -1020,32 +1764,86 @@ class NocturnusRepository {
                 add("queue", array)
             }
             api.syncPlaybackQueue(json)
-        } catch (_: Exception) {}
+            markSuccess()
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
     }
 
-    suspend fun getAvailableRetrospectives(): com.nocturnus.app.data.model.RetrospectiveAvailableResponse =
+    private fun getOfflineRetrospectiveAvailable(): RetrospectiveAvailableResponse {
+        if (!AppDependencies.isOfflineInitialized || ApiClient.userId.isBlank()) {
+            return RetrospectiveAvailableResponse()
+        }
+        val state = AppDependencies.offlineDb.getRetrospectiveState(ApiClient.userId)
+        if (state == null || !state.hasAvailable || state.periodKey.isNullOrBlank()) {
+            return RetrospectiveAvailableResponse()
+        }
+        val highlight = RetrospectiveHighlight(
+            periodType = state.periodType ?: "monthly",
+            periodKey = state.periodKey,
+            periodLabel = state.title ?: state.periodKey,
+            reason = "unseen"
+        )
+        return RetrospectiveAvailableResponse(
+            available = listOf(
+                RetrospectiveAvailableItem(
+                    periodType = highlight.periodType,
+                    periodKey = highlight.periodKey,
+                    periodLabel = highlight.periodLabel
+                )
+            ),
+            highlight = highlight
+        )
+    }
+
+    suspend fun getAvailableRetrospectives(): RetrospectiveAvailableResponse =
         withContext(Dispatchers.IO) {
+            if (!isReachable()) {
+                return@withContext getOfflineRetrospectiveAvailable()
+            }
             try {
                 val res = api.getAvailableRetrospectives()
+                markSuccess()
                 if (res.isSuccessful && res.body() != null) {
-                    return@withContext res.body()!!
+                    val payload = res.body()!!
+                    if (AppDependencies.isOfflineInitialized && ApiClient.userId.isNotBlank()) {
+                        val hl = payload.highlight ?: payload.available.firstOrNull()?.let {
+                            RetrospectiveHighlight(it.periodType, it.periodKey, it.periodLabel)
+                        }
+                        AppDependencies.offlineDb.saveRetrospectiveState(
+                            RetrospectiveStateRecord(
+                                userId = ApiClient.userId,
+                                hasAvailable = payload.highlight != null || payload.available.isNotEmpty(),
+                                periodType = hl?.periodType,
+                                periodKey = hl?.periodKey,
+                                title = hl?.periodLabel,
+                                updatedAt = System.currentTimeMillis() / 1000L
+                            )
+                        )
+                    }
+                    return@withContext payload
                 }
             } catch (e: Exception) {
+                markFailureIfNetwork(e)
                 e.printStackTrace()
+                return@withContext getOfflineRetrospectiveAvailable()
             }
-            com.nocturnus.app.data.model.RetrospectiveAvailableResponse()
+            RetrospectiveAvailableResponse()
         }
 
     suspend fun getRetrospective(
         type: String,
         key: String,
-    ): com.nocturnus.app.data.model.RetrospectivePayload? = withContext(Dispatchers.IO) {
+    ): RetrospectivePayload? = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext null
         try {
             val res = api.getRetrospective(type, key)
+            markSuccess()
             if (res.isSuccessful) {
                 return@withContext res.body()?.payload
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
         }
         null
@@ -1053,22 +1851,29 @@ class NocturnusRepository {
 
     suspend fun markRetrospectiveSeen(type: String, key: String): Boolean =
         withContext(Dispatchers.IO) {
+            if (!isReachable()) return@withContext false
             try {
-                api.markRetrospectiveSeen(type, key).isSuccessful
-            } catch (_: Exception) {
+                val res = api.markRetrospectiveSeen(type, key)
+                markSuccess()
+                res.isSuccessful
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
                 false
             }
         }
 
     suspend fun getDebugMockRetrospective(
         type: String,
-    ): com.nocturnus.app.data.model.RetrospectivePayload? = withContext(Dispatchers.IO) {
+    ): RetrospectivePayload? = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext null
         try {
             val res = api.getDebugMockRetrospective(type)
+            markSuccess()
             if (res.isSuccessful) {
                 return@withContext res.body()
             }
         } catch (e: Exception) {
+            markFailureIfNetwork(e)
             e.printStackTrace()
         }
         null

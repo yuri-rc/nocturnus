@@ -19,6 +19,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
@@ -65,6 +66,7 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_PREV = "com.nocturnus.app.ACTION_PREV"
     }
 
+    @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
@@ -84,14 +86,15 @@ class PlaybackService : MediaSessionService() {
             .setCache(cache)
             .setUpstreamDataSourceFactory(httpDataSourceFactory)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(cacheDataSourceFactory)
+        val hybridDataSourceFactory = DefaultDataSource.Factory(this, cacheDataSourceFactory)
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(hybridDataSourceFactory)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 15_000, // minBufferMs
                 50_000, // maxBufferMs
-                500,    // bufferForPlaybackMs (fast start)
-                1_000,  // bufferForPlaybackAfterRebufferMs
+                500, // bufferForPlaybackMs (fast start)
+                1_000, // bufferForPlaybackAfterRebufferMs
             )
             .build()
 
@@ -176,7 +179,6 @@ class PlaybackService : MediaSessionService() {
                     .setShowActionsInCompactView(0, 1, 2)
             )
 
-        // Actions
         val prevIntent = PendingIntent.getService(
             this, 1,
             Intent(this, PlaybackService::class.java).apply { action = ACTION_PREV },

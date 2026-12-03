@@ -248,24 +248,99 @@ export async function searchRoutes(app: FastifyInstance) {
   app.get("/", async (req, rep) => {
     const { q, limit = "20" } = req.query as any;
     if (!q) return rep.code(400).send({ error: "q is required" });
+    const trimmedQ = String(q).trim();
+    if (!trimmedQ) return rep.code(400).send({ error: "q is required" });
     const db = getDb();
     const lim = Math.min(parseInt(limit) || 20, 50);
-    const pat = `%${q}%`;
+    const pat = `%${trimmedQ}%`;
+    const prefixPat = `${trimmedQ}%`;
 
     const local = {
       artists: db
-        .prepare("SELECT * FROM artists WHERE name LIKE ? LIMIT ?")
-        .all(pat, lim),
+        .prepare(
+          `SELECT DISTINCT ar.*,
+             CASE
+               WHEN LOWER(ar.name) = LOWER(?) THEN 0
+               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 1
+               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
+               WHEN EXISTS (
+                 SELECT 1 FROM albums al
+                 WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
+               ) THEN 3
+               ELSE 4
+             END AS priority
+           FROM artists ar
+           WHERE LOWER(ar.name) LIKE LOWER(?)
+              OR EXISTS (
+                SELECT 1 FROM albums al
+                WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
+              )
+              OR EXISTS (
+                SELECT 1 FROM tracks t
+                JOIN albums al ON al.id = t.album_id
+                WHERE al.artist_id = ar.id
+                  AND t.file_path IS NOT NULL
+                  AND LOWER(t.title) LIKE LOWER(?)
+              )
+           ORDER BY priority ASC, ar.name COLLATE NOCASE ASC
+           LIMIT ?`,
+        )
+        .all(trimmedQ, prefixPat, pat, pat, pat, pat, pat, lim),
       albums: db
         .prepare(
-          "SELECT al.*, ar.name as artist_name FROM albums al JOIN artists ar ON ar.id = al.artist_id WHERE al.title LIKE ? LIMIT ?",
+          `SELECT DISTINCT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
+             CASE
+               WHEN LOWER(al.title) LIKE LOWER(?) THEN 0
+               WHEN LOWER(al.title) LIKE LOWER(?) THEN 1
+               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
+               ELSE 3
+             END AS priority
+           FROM albums al
+           JOIN artists ar ON ar.id = al.artist_id
+           WHERE EXISTS (
+             SELECT 1 FROM tracks t2
+             WHERE t2.album_id = al.id AND t2.file_path IS NOT NULL
+           )
+             AND (
+               LOWER(al.title) LIKE LOWER(?)
+               OR LOWER(ar.name) LIKE LOWER(?)
+               OR EXISTS (
+                 SELECT 1 FROM tracks t
+                 WHERE t.album_id = al.id
+                   AND t.file_path IS NOT NULL
+                   AND LOWER(t.title) LIKE LOWER(?)
+               )
+             )
+           ORDER BY priority ASC, al.year DESC, al.title COLLATE NOCASE ASC
+           LIMIT ?`,
         )
-        .all(pat, lim),
+        .all(prefixPat, pat, pat, pat, pat, pat, lim),
       tracks: db
         .prepare(
-          "SELECT t.*, COALESCE(t.artist_name, ar.name) as artist_name, al.title as album_title FROM tracks t JOIN albums al ON al.id = t.album_id JOIN artists ar ON ar.id = al.artist_id WHERE t.title LIKE ? LIMIT ?",
+          `SELECT DISTINCT t.*, al.artist_id AS artist_id,
+             COALESCE(t.artist_name, ar.name) AS artist_name,
+             ar.cover_path AS artist_cover,
+             al.title AS album_title,
+             CASE
+               WHEN LOWER(t.title) LIKE LOWER(?) THEN 0
+               WHEN LOWER(t.title) LIKE LOWER(?) THEN 1
+               WHEN LOWER(al.title) LIKE LOWER(?) THEN 2
+               ELSE 3
+             END AS priority
+           FROM tracks t
+           JOIN albums al ON al.id = t.album_id
+           JOIN artists ar ON ar.id = al.artist_id
+           WHERE t.file_path IS NOT NULL
+             AND (
+               LOWER(t.title) LIKE LOWER(?)
+               OR LOWER(al.title) LIKE LOWER(?)
+               OR LOWER(ar.name) LIKE LOWER(?)
+               OR LOWER(COALESCE(t.artist_name, '')) LIKE LOWER(?)
+             )
+           ORDER BY priority ASC, COALESCE(t.play_count, 0) DESC, t.track_number ASC, t.title COLLATE NOCASE ASC
+           LIMIT ?`,
         )
-        .all(pat, lim),
+        .all(prefixPat, pat, pat, pat, pat, pat, pat, lim),
     };
 
     const [ar, al, tr] = await Promise.allSettled([

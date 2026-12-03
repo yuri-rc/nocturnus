@@ -9,6 +9,7 @@ import com.nocturnus.app.ui.AppDependencies
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 data class ArtistDetailUiState(
@@ -27,6 +28,15 @@ class ArtistDetailViewModel(
 
     init {
         load()
+        if (AppDependencies.isOfflineInitialized) {
+            viewModelScope.launch {
+                AppDependencies.reachabilityMonitor.isServerReachable
+                    .drop(1)
+                    .collect {
+                        load()
+                    }
+            }
+        }
     }
 
     fun load() {

@@ -23,6 +23,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -50,6 +52,7 @@ import com.nocturnus.app.ui.components.ServerConfigSheet
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
+import com.nocturnus.app.ui.theme.BrandAccentSurface
 import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.OutfitFontFamily
 import com.nocturnus.app.ui.theme.PlayButtonIconDark
@@ -63,8 +66,10 @@ import com.nocturnus.app.ui.theme.TextSecondary
 fun DeviceSheet(
     wsClient: NocturnusWsClient,
     onDismiss: () -> Unit,
+    isServerReachable: Boolean = true,
     onServerUrlChanged: (() -> Unit)? = null,
 ) {
+    val wsEnabled by wsClient.wsEnabled.collectAsStateWithLifecycle()
     val wsConnected by wsClient.isConnected.collectAsStateWithLifecycle()
     val deviceName by wsClient.deviceName.collectAsStateWithLifecycle()
     val sessionId by wsClient.sessionId.collectAsStateWithLifecycle()
@@ -188,6 +193,56 @@ fun DeviceSheet(
                             color = TextPrimary,
                         ),
                     )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(SurfaceElevated)
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Sincronização entre dispositivos",
+                                style = TextStyle(
+                                    fontFamily = OutfitFontFamily,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.sp,
+                                    color = TextPrimary,
+                                ),
+                            )
+                            Text(
+                                text = if (wsEnabled) {
+                                    if (wsConnected) "Conectada ao servidor" else "Conectando..."
+                                } else {
+                                    "Desativada para economizar dados e bateria"
+                                },
+                                style = TextStyle(
+                                    fontFamily = OutfitFontFamily,
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 12.sp,
+                                    color = TextSecondary,
+                                ),
+                            )
+                        }
+                        Switch(
+                            checked = wsEnabled,
+                            onCheckedChange = { enabled ->
+                                if (enabled) wsClient.enableAndConnect() else wsClient.disableAndDisconnect()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = BrandPink,
+                                checkedTrackColor = BrandAccentSurface,
+                                checkedBorderColor = BrandPink,
+                                uncheckedThumbColor = TextSecondary,
+                                uncheckedTrackColor = BackgroundBase,
+                                uncheckedBorderColor = BorderSubtle,
+                            ),
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -337,6 +392,7 @@ fun DeviceSheet(
                                 }
                                 Text(
                                     text = when {
+                                        !wsEnabled -> "Ative a sincronização para conectar a outros dispositivos"
                                         !wsConnected -> "Servidor desconectado"
                                         sessionId != null -> "Em sessão compartilhada"
                                         else -> "Reprodução local"
@@ -670,7 +726,7 @@ fun DeviceSheet(
                         Icon(
                             painter = painterResource(NocturnusIcons.LinkBold),
                             contentDescription = null,
-                            tint = if (wsConnected) BrandPink else TextSecondary,
+                            tint = if (isServerReachable) BrandPink else TextSecondary,
                             modifier = Modifier.size(18.dp),
                         )
                     }

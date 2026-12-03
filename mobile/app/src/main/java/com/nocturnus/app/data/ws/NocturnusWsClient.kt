@@ -35,6 +35,9 @@ class NocturnusWsClient(
     private var hasManuallyLeft = false
     private var isConnecting = false
     private var reconnectJob: Job? = null
+    private var reconnectAttempt = 0
+
+    private val backoffDelaysMs = listOf(3_000L, 6_000L, 12_000L)
 
     @Volatile
     private var serverTimeOffsetMs: Long = 0L
@@ -43,6 +46,9 @@ class NocturnusWsClient(
     private var lastSeq: Long = 0L
 
     fun serverNowMs(): Long = System.currentTimeMillis() + serverTimeOffsetMs
+
+    private val _wsEnabled = MutableStateFlow(false)
+    val wsEnabled = _wsEnabled.asStateFlow()
 
     private val _isConnected = MutableStateFlow(false)
     val isConnected = _isConnected.asStateFlow()
@@ -74,7 +80,20 @@ class NocturnusWsClient(
     private val _playInstanceId = MutableStateFlow<String?>(null)
     val playInstanceId = _playInstanceId.asStateFlow()
 
+    fun enableAndConnect() {
+        _wsEnabled.value = true
+        reconnectAttempt = 0
+        connect()
+    }
+
+    fun disableAndDisconnect() {
+        _wsEnabled.value = false
+        reconnectAttempt = 0
+        disconnect()
+    }
+
     fun connect() {
+        if (!_wsEnabled.value) return
         if (_isConnected.value || isConnecting) return
         isManualDisconnect = false
         isConnecting = true
@@ -87,6 +106,7 @@ class NocturnusWsClient(
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 isConnecting = false
+                reconnectAttempt = 0
                 _isConnected.value = true
                 _deviceName.value = ApiClient.deviceName
                 getSessions()
@@ -120,16 +140,23 @@ class NocturnusWsClient(
         _isConnected.value = false
         _sessionId.value = null
         _devices.value = emptyList()
-        if (!isManualDisconnect) {
+        if (!isManualDisconnect && _wsEnabled.value) {
             scheduleReconnect()
         }
     }
 
     private fun scheduleReconnect() {
         if (reconnectJob?.isActive == true) return
+        if (reconnectAttempt >= backoffDelaysMs.size) {
+            _wsEnabled.value = false
+            reconnectAttempt = 0
+            return
+        }
+        val delayMs = backoffDelaysMs[reconnectAttempt]
+        reconnectAttempt++
         reconnectJob = coroutineScope.launch {
-            delay(3000L)
-            if (!isManualDisconnect && !_isConnected.value && !isConnecting) {
+            delay(delayMs)
+            if (!isManualDisconnect && _wsEnabled.value && !_isConnected.value && !isConnecting) {
                 connect()
             }
         }
@@ -343,5 +370,7 @@ class NocturnusWsClient(
         webSocket?.close(1000, "App closed")
         webSocket = null
         _isConnected.value = false
+        _sessionId.value = null
+        _devices.value = emptyList()
     }
 }

@@ -218,6 +218,7 @@ class PlaybackManager private constructor(
 
         val completed = durMs > 0L && accMs >= (durMs * 0.85)
         val devId = wsClient.deviceId.value
+        val playedAt = System.currentTimeMillis() / 1000L
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             repository.recordPlay(
                 trackId = tid,
@@ -227,6 +228,7 @@ class PlaybackManager private constructor(
                 deviceId = devId,
                 playInstanceId = instanceId,
                 clientEventId = clientId,
+                playedAt = playedAt,
             )
         }
     }
@@ -491,8 +493,7 @@ class PlaybackManager private constructor(
     }
 
     private fun listenToWsEvents() {
-        wsClient.connect()
-
+        // SPEC-12A: WebSocket is opt-in (always disconnected on boot)
         var wasController = isControllerState.value
         scope.launch {
             isControllerState.collect { isCtrl ->
@@ -843,8 +844,18 @@ class PlaybackManager private constructor(
     }
 
     private fun buildMediaItem(t: Track): MediaItem {
-        val uri = Uri.parse(ApiClient.streamUrl(t.id))
-        val coverUri = t.coverPath?.let { Uri.parse(it) }
+        val localAudio = if (AppDependencies.isOfflineInitialized) {
+            AppDependencies.offlineDownloadManager.localAudioUri(t.id)
+        } else null
+        val uri = localAudio ?: Uri.parse(ApiClient.streamUrl(t.id))
+
+        val localCover = if (AppDependencies.isOfflineInitialized) {
+            AppDependencies.offlineDownloadManager.localCoverUri(
+                albumId = t.album?.id,
+                trackId = t.id
+            )
+        } else null
+        val coverUri = (localCover ?: t.coverPath)?.let { Uri.parse(it) }
 
         val metadata = MediaMetadata.Builder()
             .setTitle(t.title)
@@ -933,6 +944,9 @@ class PlaybackManager private constructor(
 
     private fun syncQueueWithBackend(currentIndex: Int, queueList: List<Track>) {
         if (queueList.isEmpty()) return
+        if (AppDependencies.isOfflineInitialized && !AppDependencies.reachabilityMonitor.isServerReachable.value) {
+            return
+        }
         scope.launch {
             repository.syncPlaybackQueue(currentIndex, queueList.map { it.id })
         }
@@ -1189,17 +1203,22 @@ class PlaybackManager private constructor(
     }
 
     fun toggleLike(track: Track) {
+        val isCurrentlyLiked = _likedTrackIds.value.contains(track.id)
+        // Optimistic UI update
+        if (isCurrentlyLiked) {
+            _likedTrackIds.value = _likedTrackIds.value - track.id
+        } else {
+            _likedTrackIds.value = _likedTrackIds.value + track.id
+        }
+        if (_currentTrack.value?.id == track.id) {
+            _isLiked.value = !isCurrentlyLiked
+        }
+
         scope.launch {
-            val isCurrentlyLiked = _likedTrackIds.value.contains(track.id)
             if (isCurrentlyLiked) {
                 repository.removeFromFavorites(track.id)
-                _likedTrackIds.value = _likedTrackIds.value - track.id
             } else {
                 repository.addToFavorites(track.id)
-                _likedTrackIds.value = _likedTrackIds.value + track.id
-            }
-            if (_currentTrack.value?.id == track.id) {
-                _isLiked.value = !isCurrentlyLiked
             }
         }
     }
@@ -1229,7 +1248,20 @@ class PlaybackManager private constructor(
         _isFetchingLyrics.value = true
         scope.launch {
             try {
-                val resp = repository.getLyrics(trackId)
+                val localResp = if (AppDependencies.isOfflineInitialized) {
+                    withContext(Dispatchers.IO) {
+                        AppDependencies.offlineDownloadManager.localLyrics(trackId)
+                    }
+                } else null
+
+                val resp = if (localResp != null && !localResp.lyrics.isNullOrBlank()) {
+                    localResp
+                } else {
+                    val isReachable = !AppDependencies.isOfflineInitialized ||
+                        AppDependencies.reachabilityMonitor.isServerReachable.value
+                    if (isReachable) repository.getLyrics(trackId) else null
+                }
+
                 if (_currentTrack.value?.id != trackId) return@launch
                 _lyrics.value = resp
                 val hasContent = resp != null && !resp.lyrics.isNullOrBlank()
@@ -1249,8 +1281,9 @@ class PlaybackManager private constructor(
     }
 
     private fun recordPlayback(type: String, itemId: String, trackId: String) {
+        val playedAt = System.currentTimeMillis() / 1000L
         scope.launch {
-            repository.recordPlayback(type, itemId, trackId)
+            repository.recordPlayback(type, itemId, trackId, playedAt)
         }
     }
 

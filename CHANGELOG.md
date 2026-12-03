@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Backend & Mobile (`backend/`, `mobile/`):** Added full offline mode (`OfflineDatabase`, `OfflineDownloadManager`, `OfflineOutboxManager`, `ServerReachabilityMonitor`, `Baixado` tab, offline playback/queue/search) with batch play & home history sync endpoints (`POST /api/plays/batch`, `POST /api/home/record/batch`).
+
+### Fixed
+- **Backend (`backend/`):** Added `artist_id` to `GET /api/albums/:id/tracks`, fixed `GET /covers/artist/:id` to support external URLs (with local cache), `coversCacheDir`, and `musicLibraryPath` fallback, and made `GET /api/search` local results relational (artists, albums, tracks).
+- **Mobile (`mobile/`):** Fixed offline artists filtering, artist cover download/backfill/GC protection (`offline_artists` v2 schema), orphan album cleanup on single-track removal, online/offline reload in `LibraryViewModel`/`ArtistDetailViewModel`, favorites visibility/metadata retention in `Baixado`/offline mode, and relational offline search in `searchOffline`.
 
 ## [1.0.2] - 2026-12-03
 ### Fixed

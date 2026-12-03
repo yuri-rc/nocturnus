@@ -5,6 +5,16 @@ import {
   nowSeconds,
 } from "../../infrastructure/database/client.js";
 
+const VALID_ITEM_TYPES = new Set(["playlist", "album", "artist"]);
+
+function resolvePlayedAt(raw: unknown): number {
+  const now = nowSeconds();
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0 && raw <= now + 300) {
+    return Math.round(raw);
+  }
+  return now;
+}
+
 export async function homeRoutes(app: FastifyInstance) {
   const uid = (req: any) => req.userId;
 
@@ -114,15 +124,14 @@ export async function homeRoutes(app: FastifyInstance) {
   }
 
   app.post("/record", async (req, rep) => {
-    const { itemType, itemId, trackId } = req.body as any;
+    const { itemType, itemId, trackId, playedAt } = req.body as any;
     if (!itemType || !itemId || !trackId) {
       return rep
         .code(400)
         .send({ error: "itemType, itemId and trackId are required" });
     }
 
-    const validTypes = ["playlist", "album", "artist"];
-    if (!validTypes.includes(itemType)) {
+    if (!VALID_ITEM_TYPES.has(itemType)) {
       return rep.code(400).send({
         error: `Invalid itemType: ${itemType}. Valid options: playlist, album, artist`,
       });
@@ -130,18 +139,69 @@ export async function homeRoutes(app: FastifyInstance) {
 
     const db = getDb();
     const userId = uid(req);
-    const now = nowSeconds();
+    const ts = resolvePlayedAt(playedAt);
     const id = generateId();
 
     db.prepare(
       "INSERT INTO playback_history (id, user_id, item_type, item_id, track_id, played_at) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(id, userId, itemType, itemId, trackId, now);
+    ).run(id, userId, itemType, itemId, trackId, ts);
 
     db.prepare(
-      "UPDATE tracks SET play_count = play_count + 1, last_played_at = ? WHERE id = ?",
-    ).run(now, trackId);
+      "UPDATE tracks SET play_count = play_count + 1, last_played_at = MAX(COALESCE(last_played_at, 0), ?) WHERE id = ?",
+    ).run(ts, trackId);
 
-    return rep.code(201).send({ success: true, id, playedAt: now });
+    return rep.code(201).send({ success: true, id, playedAt: ts });
+  });
+
+  app.post("/record/batch", async (req, rep) => {
+    const b = req.body as any;
+    if (!b || !Array.isArray(b.records)) {
+      return rep.code(400).send({ error: "records array is required" });
+    }
+    if (b.records.length > 200) {
+      return rep
+        .code(400)
+        .send({ error: "Maximum 200 records allowed per batch" });
+    }
+
+    const db = getDb();
+    const userId = uid(req);
+    const insertStmt = db.prepare(
+      "INSERT INTO playback_history (id, user_id, item_type, item_id, track_id, played_at) VALUES (?, ?, ?, ?, ?, ?)",
+    );
+    const updateTrackStmt = db.prepare(
+      "UPDATE tracks SET play_count = play_count + 1, last_played_at = MAX(COALESCE(last_played_at, 0), ?) WHERE id = ?",
+    );
+
+    let inserted = 0;
+
+    const runBatch = db.transaction((items: any[]) => {
+      for (const item of items) {
+        if (
+          !item ||
+          typeof item.itemType !== "string" ||
+          !VALID_ITEM_TYPES.has(item.itemType) ||
+          typeof item.itemId !== "string" ||
+          !item.itemId.trim() ||
+          typeof item.trackId !== "string" ||
+          !item.trackId.trim()
+        ) {
+          continue;
+        }
+        const ts = resolvePlayedAt(item.playedAt);
+        const id = generateId();
+        insertStmt.run(id, userId, item.itemType, item.itemId, item.trackId, ts);
+        updateTrackStmt.run(ts, item.trackId);
+        inserted++;
+      }
+    });
+
+    runBatch(b.records);
+
+    return rep.code(200).send({
+      processed: b.records.length,
+      inserted,
+    });
   });
 
   app.get("/recently-played", async (req, rep) => {

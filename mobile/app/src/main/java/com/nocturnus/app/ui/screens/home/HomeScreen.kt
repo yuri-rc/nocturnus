@@ -2,6 +2,7 @@ package com.nocturnus.app.ui.screens.home
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -20,12 +21,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,8 +53,13 @@ import com.nocturnus.app.ui.retrospective.RetrospectiveAudioPrewarmer
 import com.nocturnus.app.ui.retrospective.RetrospectiveBannerCard
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BrandPink
+import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.OutfitFontFamily
+import com.nocturnus.app.ui.theme.ProgressTrackDisabled
+import com.nocturnus.app.ui.theme.SurfaceElevated
 import com.nocturnus.app.ui.theme.TextPrimary
+import com.nocturnus.app.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -66,8 +75,15 @@ fun HomeScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isServerReachable by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(true) }
+    }
 
-    LaunchedEffect(state.retrospectiveHighlight?.periodType, state.retrospectiveHighlight?.periodKey) {
+    LaunchedEffect(isServerReachable, state.retrospectiveHighlight?.periodType, state.retrospectiveHighlight?.periodKey) {
+        if (!isServerReachable) return@LaunchedEffect
         val hl = state.retrospectiveHighlight ?: return@LaunchedEffect
         try {
             val payload = AppDependencies.repository.getRetrospective(hl.periodType, hl.periodKey)
@@ -111,11 +127,42 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (!isServerReachable) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(SurfaceElevated)
+                                .border(1.dp, BrandPink, RoundedCornerShape(999.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    if (AppDependencies.isOfflineInitialized) {
+                                        scope.launch {
+                                            val ok = AppDependencies.reachabilityMonitor.checkNow(force = true)
+                                            if (ok) {
+                                                AppDependencies.outboxManager.flushIfOnline()
+                                                viewModel.refresh()
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Offline",
+                                style = NocturnusTypography.labelMedium,
+                                color = TextPrimary,
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
                             .clickable(
+                                enabled = isServerReachable,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = onOpenDevices
@@ -125,7 +172,11 @@ fun HomeScreen(
                         Icon(
                             painter = painterResource(NocturnusIcons.MonitorBold),
                             contentDescription = "Dispositivos",
-                            tint = if (isDeviceModalOpen) BrandPink else TextPrimary,
+                            tint = when {
+                                !isServerReachable -> ProgressTrackDisabled
+                                isDeviceModalOpen -> BrandPink
+                                else -> TextPrimary
+                            },
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -153,8 +204,53 @@ fun HomeScreen(
             }
         }
 
+        if (!isServerReachable && state.hasOfflineRetrospectiveAvailable) {
+            item(key = "offline_retrospective_notice") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceElevated)
+                        .border(1.dp, BrandPink.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(NocturnusIcons.ClockBold),
+                        contentDescription = null,
+                        tint = BrandPink,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Você tem uma retrospectiva disponível",
+                            style = NocturnusTypography.titleMedium,
+                            color = TextPrimary,
+                        )
+                        Text(
+                            text = "Fique online para ver",
+                            style = NocturnusTypography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!isServerReachable && state.offlineDownloadedItems.isNotEmpty()) {
+            item(key = "offline_downloaded_row") {
+                HomeSectionRow(
+                    title = "Baixados neste dispositivo",
+                    items = state.offlineDownloadedItems,
+                    onItemClick = onItemClick,
+                )
+            }
+        }
+
         val highlight = state.retrospectiveHighlight
-        if (highlight != null) {
+        if (isServerReachable && highlight != null) {
             item(key = "retrospective_banner") {
                 RetrospectiveBannerCard(
                     highlight = highlight,
@@ -214,7 +310,8 @@ fun HomeScreen(
                     )
                 }
             }
-            if (!state.isLoading &&
+            if (isServerReachable &&
+                !state.isLoading &&
                 state.recentAlbums.isEmpty() &&
                 state.discoverArtists.isEmpty() &&
                 state.sharedPlaylists.isEmpty()
@@ -222,6 +319,19 @@ fun HomeScreen(
                 item(key = "empty_home") {
                     Text(
                         text = "Sua biblioteca ainda está vazia. Use a busca para começar.",
+                        fontFamily = OutfitFontFamily,
+                        fontSize = 14.sp,
+                        color = com.nocturnus.app.ui.theme.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            } else if (!isServerReachable &&
+                !state.isLoading &&
+                state.offlineDownloadedItems.isEmpty()
+            ) {
+                item(key = "empty_home_offline") {
+                    Text(
+                        text = "Nenhuma música baixada neste dispositivo",
                         fontFamily = OutfitFontFamily,
                         fontSize = 14.sp,
                         color = com.nocturnus.app.ui.theme.TextSecondary,
@@ -258,10 +368,15 @@ private fun HomeSectionRow(
                 key = { "${it.type}-${it.id}" }
             ) { item ->
                 val isArtist = item.type == "artist"
+                val cardSrc = if (item.type == "playlist" && item.covers.distinct().size >= 4) {
+                    null
+                } else {
+                    item.coverPath
+                }
                 NocturnusCard(
                     title = item.title,
                     subtitle = if (isArtist) null else item.subtitle.ifBlank { null },
-                    src = item.coverPath,
+                    src = cardSrc,
                     covers = item.covers,
                     shape = if (isArtist) NocturnusCoverShape.Circle else NocturnusCoverShape.Square,
                     coverSize = 152.dp,

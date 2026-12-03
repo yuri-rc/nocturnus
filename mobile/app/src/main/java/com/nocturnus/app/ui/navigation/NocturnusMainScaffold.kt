@@ -30,6 +30,9 @@ import com.nocturnus.app.data.model.Album
 import com.nocturnus.app.data.model.Playlist
 import com.nocturnus.app.data.model.RetrospectivePayload
 import com.nocturnus.app.data.model.Track
+import com.nocturnus.app.data.offline.OfflineCollectionMeta
+import com.nocturnus.app.data.offline.OfflineTargetState
+import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.AddToPlaylistSheet
@@ -37,6 +40,7 @@ import com.nocturnus.app.ui.components.ConfirmDeleteDialog
 import com.nocturnus.app.ui.components.ContextMenuSheet
 import com.nocturnus.app.ui.components.ContextMenuTarget
 import com.nocturnus.app.ui.components.CreatePlaylistSheet
+import com.nocturnus.app.ui.components.offline.MobileDataDownloadDialog
 import com.nocturnus.app.ui.devices.DeviceSheet
 import com.nocturnus.app.ui.player.FullPlayerOverlay
 import com.nocturnus.app.ui.player.LyricsOverlay
@@ -93,10 +97,21 @@ fun NocturnusMainScaffold(
     var pendingTracksForNewPlaylist by remember { mutableStateOf<List<Track>?>(null) }
     var isCreatingPlaylist by remember { mutableStateOf(false) }
 
+    val isServerReachable by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(true) }
+    }
+    var pendingOfflineDownloadTarget by remember { mutableStateOf<ContextMenuTarget?>(null) }
+    var pendingOfflineRemoveTarget by remember { mutableStateOf<Pair<OfflineTargetType, String>?>(null) }
+
     var pendingDeleteAlbum by remember { mutableStateOf<Album?>(null) }
     var pendingDeletePlaylist by remember { mutableStateOf<Playlist?>(null) }
     var libraryRefreshSignal by remember { mutableIntStateOf(0) }
     var homeRefreshSignal by remember { mutableIntStateOf(0) }
+    var albumFilterTrigger by remember { mutableIntStateOf(0) }
+    var playlistFilterTrigger by remember { mutableIntStateOf(0) }
+    var favoritesFilterTrigger by remember { mutableIntStateOf(0) }
 
     val activeProfile by ApiClient.activeProfile.collectAsStateWithLifecycle()
     var isProfileSelectorOpen by remember { mutableStateOf(false) }
@@ -111,14 +126,34 @@ fun NocturnusMainScaffold(
 
     fun applyServerUrlChange() {
         repository.clearInMemoryCaches()
-        playbackManager.wsClient.disconnect()
-        playbackManager.wsClient.connect()
+        if (AppDependencies.isOfflineInitialized) {
+            scope.launch {
+                AppDependencies.reachabilityMonitor.checkNow(force = true)
+            }
+        }
+        if (playbackManager.wsClient.wsEnabled.value) {
+            playbackManager.wsClient.disableAndDisconnect()
+            playbackManager.wsClient.enableAndConnect()
+        }
         homeRefreshSignal++
         libraryRefreshSignal++
         playbackManager.refreshLikedTracks()
         showFeedback("Servidor atualizado")
     }
 
+    LaunchedEffect(Unit) {
+        AppDependencies.offlineFeedbackEvents.collect { msg ->
+            showFeedback(msg)
+        }
+    }
+
+    var wasOfflineForPlayback by remember { mutableStateOf(!isServerReachable) }
+    LaunchedEffect(isServerReachable) {
+        if (wasOfflineForPlayback && isServerReachable) {
+            playbackManager.refreshLikedTracks()
+        }
+        wasOfflineForPlayback = !isServerReachable
+    }
     fun openAddToPlaylist(tracks: List<Track>) {
         if (tracks.isEmpty()) return
         addToPlaylistTracks = tracks
@@ -209,6 +244,7 @@ fun NocturnusMainScaffold(
                                 "album" -> navController.navigate(NocturnusRoutes.albumDetail(item.id))
                                 "playlist" -> navController.navigate(NocturnusRoutes.playlistDetail(item.id))
                                 "artist" -> navController.navigate(NocturnusRoutes.artistDetail(item.id))
+                                "favorites" -> navController.navigate(NocturnusRoutes.FAVORITES)
                                 "track" -> {
                                     if (!item.albumId.isNullOrBlank()) {
                                         navController.navigate(NocturnusRoutes.albumDetail(item.albumId))
@@ -282,6 +318,8 @@ fun NocturnusMainScaffold(
                 composable(NocturnusRoutes.FAVORITES) {
                     FavoritesScreen(
                         playbackManager = playbackManager,
+                        filterTrigger = favoritesFilterTrigger,
+                        onFilterConsumed = { favoritesFilterTrigger = 0 },
                         onBack = { navController.popBackStack() },
                         onOpenHeaderMenu = { tracks ->
                             contextMenuTarget = ContextMenuTarget.FavoritesTarget(tracks = tracks)
@@ -300,6 +338,8 @@ fun NocturnusMainScaffold(
                     AlbumDetailScreen(
                         albumId = albumId,
                         playbackManager = playbackManager,
+                        filterTrigger = albumFilterTrigger,
+                        onFilterConsumed = { albumFilterTrigger = 0 },
                         onBack = { navController.popBackStack() },
                         onArtistClick = { artistId ->
                             navController.navigate(NocturnusRoutes.artistDetail(artistId))
@@ -322,6 +362,8 @@ fun NocturnusMainScaffold(
                         playlistId = playlistId,
                         refreshSignal = libraryRefreshSignal,
                         playbackManager = playbackManager,
+                        filterTrigger = playlistFilterTrigger,
+                        onFilterConsumed = { playlistFilterTrigger = 0 },
                         onBack = { navController.popBackStack() },
                         onOpenHeaderMenu = { playlist, tracks ->
                             contextMenuTarget = ContextMenuTarget.PlaylistTarget(
@@ -389,11 +431,108 @@ fun NocturnusMainScaffold(
         if (activeTarget != null) {
             val isLiked = activeTarget is ContextMenuTarget.TrackTarget &&
                 likedTrackIds.contains(activeTarget.track.id)
+            val currentUserId = activeProfile?.id ?: ApiClient.userId
+            val offlineTargetKey: Pair<OfflineTargetType, String> = when (activeTarget) {
+                is ContextMenuTarget.TrackTarget -> OfflineTargetType.TRACK to activeTarget.track.id
+                is ContextMenuTarget.AlbumTarget -> OfflineTargetType.ALBUM to activeTarget.album.id
+                is ContextMenuTarget.PlaylistTarget -> OfflineTargetType.PLAYLIST to activeTarget.playlist.id
+                is ContextMenuTarget.FavoritesTarget -> OfflineTargetType.FAVORITES to "favorites"
+            }
+            val offlineState by if (AppDependencies.isOfflineInitialized) {
+                remember(currentUserId, offlineTargetKey) {
+                    AppDependencies.offlineDownloadManager.observeTargetState(
+                        userId = currentUserId,
+                        targetType = offlineTargetKey.first,
+                        targetId = offlineTargetKey.second,
+                    )
+                }.collectAsStateWithLifecycle(initialValue = OfflineTargetState.NotDownloaded)
+            } else {
+                remember { mutableStateOf<OfflineTargetState>(OfflineTargetState.NotDownloaded) }
+            }
+            val isOfflineActiveOrDone = offlineState is OfflineTargetState.Downloaded ||
+                offlineState is OfflineTargetState.Queued ||
+                offlineState is OfflineTargetState.Downloading
+
+            fun enqueueOfflineTarget(target: ContextMenuTarget) {
+                if (!AppDependencies.isOfflineInitialized) return
+                val dm = AppDependencies.offlineDownloadManager
+                when (target) {
+                    is ContextMenuTarget.TrackTarget -> {
+                        scope.launch {
+                            val albumId = target.track.album?.id?.takeIf { it.isNotBlank() }
+                            val albumTracks = if (albumId != null) {
+                                repository.getAlbumWithTracks(albumId)?.second
+                            } else null
+                            dm.downloadSingleTrack(currentUserId, target.track, albumTracks)
+                            showFeedback("Baixando \"${target.track.title}\"")
+                        }
+                    }
+                    is ContextMenuTarget.AlbumTarget -> {
+                        dm.downloadCollection(
+                            userId = currentUserId,
+                            targetType = OfflineTargetType.ALBUM,
+                            targetId = target.album.id,
+                            collectionMeta = OfflineCollectionMeta(
+                                title = target.album.title,
+                                subtitle = target.album.artist?.name,
+                                artistId = target.album.artist?.id,
+                                artistName = target.album.artist?.name,
+                                artistCoverUrl = target.album.artist?.coverPath,
+                                year = target.album.year,
+                                remoteCoverUrl = ApiClient.coverUrl(target.album.coverPath, albumId = target.album.id),
+                            ),
+                            tracks = target.tracks,
+                        )
+                        showFeedback("Baixando álbum \"${target.album.title}\"")
+                    }
+                    is ContextMenuTarget.FavoritesTarget -> {
+                        dm.downloadCollection(
+                            userId = currentUserId,
+                            targetType = OfflineTargetType.FAVORITES,
+                            targetId = "favorites",
+                            collectionMeta = OfflineCollectionMeta(
+                                title = "Músicas curtidas",
+                                subtitle = "${target.tracks.size} músicas",
+                            ),
+                            tracks = target.tracks,
+                        )
+                        showFeedback("Baixando Músicas curtidas")
+                    }
+                    is ContextMenuTarget.PlaylistTarget -> {
+                        scope.launch {
+                            val tracksToDownload = target.tracks.ifEmpty {
+                                repository.getPlaylist(target.playlist.id)?.tracks.orEmpty()
+                            }
+                            if (tracksToDownload.isEmpty()) {
+                                showFeedback("Nenhuma música disponível para baixar")
+                            } else {
+                                dm.downloadCollection(
+                                    userId = currentUserId,
+                                    targetType = OfflineTargetType.PLAYLIST,
+                                    targetId = target.playlist.id,
+                                    collectionMeta = OfflineCollectionMeta(
+                                        title = target.playlist.name,
+                                        subtitle = "${tracksToDownload.size} músicas",
+                                        description = target.playlist.description,
+                                        ownerUserId = target.playlist.userId,
+                                        isShared = target.playlist.isShared,
+                                        remoteCoverUrl = ApiClient.coverUrl(target.playlist.coverPath),
+                                    ),
+                                    tracks = tracksToDownload,
+                                )
+                                showFeedback("Baixando playlist \"${target.playlist.name}\"")
+                            }
+                        }
+                    }
+                }
+            }
 
             ContextMenuSheet(
                 target = activeTarget,
                 isTrackLiked = isLiked,
                 activeUserId = activeProfile?.id,
+                isServerReachable = isServerReachable,
+                isOfflineDownloaded = isOfflineActiveOrDone,
                 onDismiss = { contextMenuTarget = null },
                 onAddToPlaylist = { tracks -> openAddToPlaylist(tracks) },
                 onToggleLike = { track -> playbackManager.toggleLike(track) },
@@ -413,6 +552,24 @@ fun NocturnusMainScaffold(
                             }
                         }
                     }
+                },
+                onToggleOfflineDownload = { target ->
+                    if (!AppDependencies.isOfflineInitialized) return@ContextMenuSheet
+                    if (isOfflineActiveOrDone) {
+                        pendingOfflineRemoveTarget = offlineTargetKey
+                    } else if (!AppDependencies.reachabilityMonitor.isServerReachable.value) {
+                        showFeedback("Conecte-se ao servidor para baixar")
+                    } else if (AppDependencies.reachabilityMonitor.isOnMeteredCellular.value) {
+                        pendingOfflineDownloadTarget = target
+                    } else {
+                        enqueueOfflineTarget(target)
+                    }
+                },
+                onFilterTracks = when (activeTarget) {
+                    is ContextMenuTarget.AlbumTarget -> ({ albumFilterTrigger++ })
+                    is ContextMenuTarget.PlaylistTarget -> ({ playlistFilterTrigger++ })
+                    is ContextMenuTarget.FavoritesTarget -> ({ favoritesFilterTrigger++ })
+                    is ContextMenuTarget.TrackTarget -> null
                 },
                 onRemoveFromPlaylist = { playlistId, trackId ->
                     scope.launch {
@@ -545,6 +702,113 @@ fun NocturnusMainScaffold(
             )
         }
 
+        val mobileDataTarget = pendingOfflineDownloadTarget
+        if (mobileDataTarget != null) {
+            MobileDataDownloadDialog(
+                onDismiss = { pendingOfflineDownloadTarget = null },
+                onConfirm = {
+                    val target = mobileDataTarget
+                    pendingOfflineDownloadTarget = null
+                    if (AppDependencies.isOfflineInitialized) {
+                        val currentUserId = activeProfile?.id ?: ApiClient.userId
+                        val dm = AppDependencies.offlineDownloadManager
+                        when (target) {
+                            is ContextMenuTarget.TrackTarget -> {
+                                scope.launch {
+                                    val albumId = target.track.album?.id?.takeIf { it.isNotBlank() }
+                                    val albumTracks = if (albumId != null) {
+                                        repository.getAlbumWithTracks(albumId)?.second
+                                    } else null
+                                    dm.downloadSingleTrack(currentUserId, target.track, albumTracks)
+                                    showFeedback("Baixando \"${target.track.title}\"")
+                                }
+                            }
+                            is ContextMenuTarget.AlbumTarget -> {
+                                dm.downloadCollection(
+                                    userId = currentUserId,
+                                    targetType = OfflineTargetType.ALBUM,
+                                    targetId = target.album.id,
+                                    collectionMeta = OfflineCollectionMeta(
+                                        title = target.album.title,
+                                        subtitle = target.album.artist?.name,
+                                        artistId = target.album.artist?.id,
+                                        artistName = target.album.artist?.name,
+                                        artistCoverUrl = target.album.artist?.coverPath,
+                                        year = target.album.year,
+                                        remoteCoverUrl = ApiClient.coverUrl(target.album.coverPath, albumId = target.album.id),
+                                    ),
+                                    tracks = target.tracks,
+                                )
+                                showFeedback("Baixando álbum \"${target.album.title}\"")
+                            }
+                            is ContextMenuTarget.FavoritesTarget -> {
+                                dm.downloadCollection(
+                                    userId = currentUserId,
+                                    targetType = OfflineTargetType.FAVORITES,
+                                    targetId = "favorites",
+                                    collectionMeta = OfflineCollectionMeta(
+                                        title = "Músicas curtidas",
+                                        subtitle = "${target.tracks.size} músicas",
+                                    ),
+                                    tracks = target.tracks,
+                                )
+                                showFeedback("Baixando Músicas curtidas")
+                            }
+                            is ContextMenuTarget.PlaylistTarget -> {
+                                scope.launch {
+                                    val tracksToDownload = target.tracks.ifEmpty {
+                                        repository.getPlaylist(target.playlist.id)?.tracks.orEmpty()
+                                    }
+                                    if (tracksToDownload.isEmpty()) {
+                                        showFeedback("Nenhuma música disponível para baixar")
+                                    } else {
+                                        dm.downloadCollection(
+                                            userId = currentUserId,
+                                            targetType = OfflineTargetType.PLAYLIST,
+                                            targetId = target.playlist.id,
+                                            collectionMeta = OfflineCollectionMeta(
+                                                title = target.playlist.name,
+                                                subtitle = "${tracksToDownload.size} músicas",
+                                                description = target.playlist.description,
+                                                ownerUserId = target.playlist.userId,
+                                                isShared = target.playlist.isShared,
+                                                remoteCoverUrl = ApiClient.coverUrl(target.playlist.coverPath),
+                                            ),
+                                            tracks = tracksToDownload,
+                                        )
+                                        showFeedback("Baixando playlist \"${target.playlist.name}\"")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        val removeOfflineKey = pendingOfflineRemoveTarget
+        if (removeOfflineKey != null) {
+            ConfirmDeleteDialog(
+                title = "Remover download?",
+                message = "As músicas serão removidas apenas deste dispositivo.",
+                confirmLabel = "Remover",
+                onDismiss = { pendingOfflineRemoveTarget = null },
+                onConfirm = {
+                    val key = removeOfflineKey
+                    pendingOfflineRemoveTarget = null
+                    if (AppDependencies.isOfflineInitialized) {
+                        val currentUserId = activeProfile?.id ?: ApiClient.userId
+                        if (key.first == OfflineTargetType.TRACK) {
+                            AppDependencies.offlineDownloadManager.removeSingleTrackDownload(currentUserId, key.second)
+                        } else {
+                            AppDependencies.offlineDownloadManager.removeDownload(currentUserId, key.first, key.second)
+                        }
+                        showFeedback("Download removido deste dispositivo")
+                    }
+                },
+            )
+        }
+
         FullPlayerOverlay(
             visible = isFullPlayerOpen,
             playbackManager = playbackManager,
@@ -575,6 +839,7 @@ fun NocturnusMainScaffold(
             DeviceSheet(
                 wsClient = playbackManager.wsClient,
                 onDismiss = { isDeviceSheetOpen = false },
+                isServerReachable = isServerReachable,
                 onServerUrlChanged = { applyServerUrlChange() },
             )
         }

@@ -135,14 +135,19 @@ object ApiClient {
         }
 
         val authInterceptor = Interceptor { chain ->
-            val builder = chain.request().newBuilder()
-                .header("X-Device-Id", deviceId)
-            val currentUserId = userId
-            if (currentUserId.isNotBlank()) {
-                builder.header("X-User-Id", currentUserId)
+            val original = chain.request()
+            val builder = original.newBuilder()
+            if (original.header("X-Device-Id").isNullOrBlank()) {
+                builder.header("X-Device-Id", deviceId)
+            }
+            if (original.header("X-User-Id").isNullOrBlank()) {
+                val currentUserId = userId
+                if (currentUserId.isNotBlank()) {
+                    builder.header("X-User-Id", currentUserId)
+                }
             }
             val response = chain.proceed(builder.build())
-            if (response.code == 404) {
+            if (response.code == 404 && original.header("X-User-Id").isNullOrBlank()) {
                 val bodyPreview = try {
                     response.peekBody(1024).string()
                 } catch (_: Exception) {
@@ -230,6 +235,9 @@ object ApiClient {
         }
     }
 
+    fun healthUrl(): String {
+        return "${cleanBaseUrl()}/health"
+    }
     fun streamUrl(trackId: String): String {
         val base = cleanBaseUrl()
         val encUser = try { URLEncoder.encode(userId, "UTF-8") } catch (_: Exception) { userId }
@@ -243,6 +251,9 @@ object ApiClient {
     ): String {
         val base = cleanBaseUrl()
         if (!input.isNullOrBlank()) {
+            if (input.startsWith("file://")) {
+                return input
+            }
             if (input.startsWith("http://localhost:3000") || input.startsWith("http://127.0.0.1:3000")) {
                 return input.replace("http://localhost:3000", base).replace("http://127.0.0.1:3000", base)
             }

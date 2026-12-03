@@ -13,6 +13,9 @@ data class BatchTracksRequest(
 
 interface NocturnusApiService {
 
+    @GET("health")
+    suspend fun health(): Response<JsonObject>
+
     @GET("api/albums")
     suspend fun getAlbums(
         @Query("artistId") artistId: String? = null,
@@ -101,10 +104,16 @@ interface NocturnusApiService {
     suspend fun getHomeDiscover(): Response<JsonObject>
 
     @POST("api/home/record")
-    suspend fun recordPlayback(@Body body: Map<String, String>): Response<Unit>
+    suspend fun recordPlayback(@Body body: JsonObject): Response<Unit>
+
+    @POST("api/home/record/batch")
+    suspend fun recordPlaybackBatch(@Body body: JsonObject): Response<JsonObject>
 
     @POST("api/plays")
     suspend fun recordPlay(@Body body: JsonObject): Response<JsonObject>
+
+    @POST("api/plays/batch")
+    suspend fun recordPlaysBatch(@Body body: JsonObject): Response<JsonObject>
 
     @GET("api/search")
     suspend fun search(@Query("q") query: String): Response<JsonObject>
