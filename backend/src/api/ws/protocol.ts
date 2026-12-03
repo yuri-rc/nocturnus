@@ -1,3 +1,5 @@
+export type DeviceType = "tv" | "phone" | "web" | "desktop";
+
 export type ClientMessage =
   | { type: "GET_SESSIONS"; userId?: string }
   | {
@@ -6,6 +8,8 @@ export type ClientMessage =
       deviceName: string;
       userId: string;
       lastState?: PlaybackState;
+      clientDeviceId?: string;
+      deviceType?: DeviceType;
     }
   | {
       type: "JOIN_SESSION";
@@ -13,16 +17,20 @@ export type ClientMessage =
       role: "player" | "controller";
       deviceName: string;
       userId: string;
+      clientDeviceId?: string;
+      deviceType?: DeviceType;
     }
   | { type: "LEAVE_SESSION" }
   | { type: "SET_ROLE"; role: "player" | "controller" }
-  | { type: "COMMAND"; action: CommandAction; payload?: any }
+  | { type: "UPDATE_DEVICE_NAME"; deviceName: string }
+  | { type: "COMMAND"; action: CommandAction; payload?: any; timestamp?: number }
   | {
       type: "STATE_UPDATE";
       currentTrack?: TrackState;
       currentTime: number;
       isPlaying: boolean;
       queue: string[];
+      timestamp?: number;
     };
 
 export type ServerMessage =
@@ -30,7 +38,10 @@ export type ServerMessage =
       type: "INIT";
       deviceId: string;
       sessionId: string;
-      role?: "player" | "controller";
+      role: "player" | "controller";
+      deviceName: string;
+      clientDeviceId?: string;
+      serverTime: number;
     }
   | { type: "SESSION_LIST"; sessions: SessionListItem[] }
   | {
@@ -39,13 +50,17 @@ export type ServerMessage =
       currentTime: number;
       isPlaying: boolean;
       queue: string[];
-      leaderId?: string | null;
+      timestamp: number;
+      seq: number;
+      playInstanceId?: string;
     }
   | {
       type: "COMMAND";
       action: CommandAction;
       payload?: any;
       fromDeviceId: string;
+      timestamp?: number;
+      playInstanceId?: string;
     }
   | {
       type: "STATE_UPDATE";
@@ -54,9 +69,17 @@ export type ServerMessage =
       isPlaying: boolean;
       queue: string[];
       fromDeviceId: string;
-      leaderId?: string | null;
+      timestamp: number;
+      seq: number;
+      playInstanceId?: string;
     }
-  | { type: "QUEUE_UPDATE"; queue: string[]; fromDeviceId: string }
+  | {
+      type: "QUEUE_UPDATE";
+      queue: string[];
+      fromDeviceId: string;
+      timestamp: number;
+      seq: number;
+    }
   | { type: "DEVICE_LIST"; devices: DeviceInfo[] }
   | { type: "LEFT_SESSION" }
   | { type: "ROLE_UPDATED"; role: "player" | "controller" }
@@ -77,6 +100,9 @@ export interface PlaybackState {
   currentTime: number;
   isPlaying: boolean;
   queue: string[];
+  timestamp?: number;
+  seq?: number;
+  playInstanceId?: string;
 }
 
 export interface TrackState {
@@ -93,7 +119,7 @@ export interface DeviceInfo {
   deviceName: string;
   role: "player" | "controller";
   userId: string;
-  isLeader?: boolean;
+  deviceType?: DeviceType;
 }
 
 export interface SessionListItem {

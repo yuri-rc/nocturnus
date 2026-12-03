@@ -6,10 +6,18 @@ import type {
   StorageStreamResult,
 } from "../../core/contracts/storage.js";
 
-export class LocalStorageAdapter implements StorageAdapter {
-  readonly name = "LocalStorageAdapter";
+function getAudioMimeType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".flac") return "audio/flac";
+  if (ext === ".m4a") return "audio/mp4";
+  if (ext === ".ogg" || ext === ".opus") return "audio/ogg";
+  return "audio/mpeg";
+}
 
-  private resolvePath(filePath: string): string {
+export class LocalStorageAdapter implements StorageAdapter {
+  readonly name: string = "LocalStorageAdapter";
+
+  protected resolvePath(filePath: string): string {
     if (path.isAbsolute(filePath)) return filePath;
     return path.join(config.musicLibraryPath, filePath);
   }
@@ -25,8 +33,7 @@ export class LocalStorageAdapter implements StorageAdapter {
 
     const stat = fs.statSync(fullPath);
     const totalSize = stat.size;
-    const ext = path.extname(fullPath).toLowerCase();
-    const contentType = ext === ".flac" ? "audio/flac" : "audio/mpeg";
+    const contentType = getAudioMimeType(fullPath);
 
     let start = 0;
     let end = totalSize - 1;

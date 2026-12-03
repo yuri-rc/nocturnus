@@ -5,10 +5,17 @@ import {
 } from "../../infrastructure/database/client.js";
 import { getDownloadAdapter } from "../../infrastructure/download/index.js";
 import { getStorageAdapter } from "../../infrastructure/storage/index.js";
+import {
+  deezerGetArtistImage,
+  spotifySearchArtist,
+  spotifySearchAlbum,
+  lrclibGetLyrics,
+} from "../../infrastructure/providers/index.js";
 import { config } from "../../config/index.js";
 import type { Job } from "../types/domain.js";
 import path from "path";
 import fs from "fs";
+import { execFileSync } from "child_process";
 
 let isWorkerRunning = false;
 let currentJobId: string | null = null;
@@ -185,6 +192,16 @@ async function processJob(job: Job): Promise<void> {
 
   if (!album) {
     const albumId = generateId();
+    let albumYear = query.year ?? null;
+    if (!albumYear) {
+      try {
+        const sp = await spotifySearchAlbum(albumTitle, query.artist);
+        if (sp?.[0]?.release_date) {
+          albumYear = parseInt(sp[0].release_date.slice(0, 4), 10) || null;
+        }
+      } catch {}
+    }
+
     db.prepare(
       "INSERT INTO albums (id, artist_id, title, folder_path, year, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     ).run(
@@ -192,7 +209,7 @@ async function processJob(job: Job): Promise<void> {
       artist.id,
       albumTitle,
       mountAlbumFolder,
-      query.year ?? null,
+      albumYear,
       nowSeconds(),
     );
     album = { id: albumId };
@@ -201,22 +218,110 @@ async function processJob(job: Job): Promise<void> {
   const destinationRelPath = path.join(relAlbumDir, path.basename(file.path));
   await storageAdapter.saveTrack(destinationRelPath, file.path);
 
+  // 1. Extrai ou obtém a capa do álbum/faixa localmente antes de limpar o outDir
+  if (!fs.existsSync(config.coversCacheDir)) {
+    fs.mkdirSync(config.coversCacheDir, { recursive: true });
+  }
+
+  const albumCoverFileName = `album__${album.id}.jpg`;
+  const albumCoverPath = path.join(config.coversCacheDir, albumCoverFileName);
+
+  if (!fs.existsSync(albumCoverPath) || fs.statSync(albumCoverPath).size === 0) {
+    // 1. Prioridade máxima: Capa oficial 1:1 do Spotify vinda do payload
+    let imgUrl = query.albumCoverUrl || query.albumImage || query.coverUrl;
+
+    // 2. Se não veio no payload, busca a capa oficial do álbum no Spotify
+    if (!imgUrl && albumTitle && albumTitle !== "Unknown") {
+      try {
+        const sp = await spotifySearchAlbum(albumTitle, query.artist);
+        imgUrl = sp?.[0]?.images?.[0]?.url;
+      } catch {}
+    }
+
+    if (imgUrl) {
+      try {
+        const res = await fetch(imgUrl);
+        if (res.ok) {
+          const buffer = Buffer.from(await res.arrayBuffer());
+          fs.writeFileSync(albumCoverPath, buffer);
+        }
+      } catch {}
+    }
+
+    // 3. Fallback final: se não achou capa oficial em lugar nenhum, tenta extrair a embutida do arquivo via ffmpeg
+    if (!fs.existsSync(albumCoverPath) || fs.statSync(albumCoverPath).size === 0) {
+      try {
+        execFileSync(
+          "ffmpeg",
+          ["-y", "-i", file.path, "-an", "-vcodec", "copy", albumCoverPath],
+          { timeout: 15000 },
+        );
+      } catch {}
+    }
+  }
+
+  const albumCoverUrl =
+    fs.existsSync(albumCoverPath) && fs.statSync(albumCoverPath).size > 0
+      ? `/covers/${albumCoverFileName}`
+      : null;
+
+  if (albumCoverUrl) {
+    db.prepare("UPDATE albums SET cover_path = ? WHERE id = ?").run(
+      albumCoverUrl,
+      album.id,
+    );
+  }
+
+  // 2. Garante a foto oficial do artista se ainda não tiver
+  const currentArtist = db
+    .prepare("SELECT cover_path FROM artists WHERE id = ?")
+    .get(artist.id) as any;
+
+  if (!currentArtist?.cover_path) {
+    const artistCoverFileName = `artist__${artist.id}.jpg`;
+    const artistCoverPath = path.join(config.coversCacheDir, artistCoverFileName);
+    try {
+      let artistImgUrl = await deezerGetArtistImage(query.artist);
+      if (!artistImgUrl) {
+        const sp = await spotifySearchArtist(query.artist);
+        artistImgUrl = sp?.[0]?.images?.[0]?.url;
+      }
+      if (artistImgUrl) {
+        const res = await fetch(artistImgUrl);
+        if (res.ok) {
+          const buffer = Buffer.from(await res.arrayBuffer());
+          fs.writeFileSync(artistCoverPath, buffer);
+          const artistCoverUrl = `/covers/${artistCoverFileName}`;
+          db.prepare("UPDATE artists SET cover_path = ? WHERE id = ?").run(
+            artistCoverUrl,
+            artist.id,
+          );
+        }
+      }
+    } catch (err: any) {
+      console.warn(`[worker] Falha ao buscar imagem do artista:`, err.message);
+    }
+  }
+
   const existingTrack = db
     .prepare(
       "SELECT id FROM tracks WHERE album_id = ? AND LOWER(title) = LOWER(?)",
     )
     .get(album.id, query.title || "") as any;
 
+  let trackId = existingTrack?.id;
+  const trackArtistName = query.trackArtist || query.artist || artist.name || null;
+
   if (!existingTrack) {
-    const trackId = generateId();
+    trackId = generateId();
     const finalMountPath = path.join(
       mountAlbumFolder,
       path.basename(file.path),
     );
     db.prepare(
       `
-      INSERT INTO tracks (id, album_id, title, file_path, track_number, duration, isrc, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tracks (id, album_id, title, file_path, track_number, duration, isrc, cover_path, artist_name, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       trackId,
@@ -226,8 +331,32 @@ async function processJob(job: Job): Promise<void> {
       query.trackNumber ?? null,
       query.duration ?? null,
       query.isrc ?? null,
+      albumCoverUrl,
+      trackArtistName,
       nowSeconds(),
     );
+  } else {
+    db.prepare(
+      "UPDATE tracks SET cover_path = COALESCE(?, cover_path), artist_name = COALESCE(?, artist_name) WHERE id = ?",
+    ).run(albumCoverUrl, trackArtistName, trackId);
+  }
+
+  // 3. Busca e persiste letra automaticamente (com feats e sync)
+  try {
+    const l = await lrclibGetLyrics(
+      query.title,
+      trackArtistName || artist.name || "",
+      albumTitle !== "Unknown" ? albumTitle : undefined,
+      query.duration || undefined,
+    );
+    const text = l.synced || l.plain;
+    if (text) {
+      db.prepare(
+        "UPDATE tracks SET lyrics = ?, lyrics_synced = ? WHERE id = ?",
+      ).run(text, l.isSynced ? 1 : 0, trackId);
+    }
+  } catch (err: any) {
+    console.warn(`[worker] Letra não encontrada para ${query.title}:`, err.message);
   }
 
   try {

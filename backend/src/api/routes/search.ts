@@ -6,6 +6,244 @@ import {
   searchTrack,
 } from "../../infrastructure/providers/index.js";
 
+type ExternalDownloadStatus = "downloaded" | "downloading" | "queued";
+
+const norm = (value?: string | null) =>
+  String(value || "")
+    .trim()
+    .toLowerCase();
+
+function mergeActiveStatus(
+  current: "downloading" | "queued" | undefined,
+  incoming: "downloading" | "queued",
+): "downloading" | "queued" {
+  if (current === "downloading" || incoming === "downloading") {
+    return "downloading";
+  }
+  return "queued";
+}
+
+function enrichExternalResults(
+  db: ReturnType<typeof getDb>,
+  externalAlbums: any[],
+  externalTracks: any[],
+) {
+  const activeJobs = db
+    .prepare(
+      "SELECT status, payload FROM jobs WHERE type = 'download' AND status IN ('pending', 'running')",
+    )
+    .all() as Array<{ status: "pending" | "running"; payload: string }>;
+
+  const activeAlbumStatus = new Map<string, "downloading" | "queued">();
+  const activeTrackByIsrc = new Map<string, "downloading" | "queued">();
+  const activeTrackByKey = new Map<string, "downloading" | "queued">();
+
+  for (const job of activeJobs) {
+    let payload: any;
+    try {
+      payload = JSON.parse(job.payload);
+    } catch {
+      continue;
+    }
+    const q = payload?.query;
+    if (!q) continue;
+
+    const jobStatus: "downloading" | "queued" =
+      job.status === "running" ? "downloading" : "queued";
+
+    const albumTitle = norm(q.album);
+    const mainArtist = norm(q.artist);
+    const trackArtist = norm(q.trackArtist || q.artist);
+    const trackTitle = norm(q.title);
+    const isrc = norm(q.isrc);
+
+    if (albumTitle && mainArtist) {
+      const key = `${mainArtist}::${albumTitle}`;
+      activeAlbumStatus.set(
+        key,
+        mergeActiveStatus(activeAlbumStatus.get(key), jobStatus),
+      );
+    }
+
+    if (isrc) {
+      activeTrackByIsrc.set(
+        isrc,
+        mergeActiveStatus(activeTrackByIsrc.get(isrc), jobStatus),
+      );
+    }
+
+    if (trackTitle && mainArtist) {
+      const key = `${mainArtist}::${trackTitle}`;
+      activeTrackByKey.set(
+        key,
+        mergeActiveStatus(activeTrackByKey.get(key), jobStatus),
+      );
+    }
+    if (trackTitle && trackArtist && trackArtist !== mainArtist) {
+      const key = `${trackArtist}::${trackTitle}`;
+      activeTrackByKey.set(
+        key,
+        mergeActiveStatus(activeTrackByKey.get(key), jobStatus),
+      );
+    }
+  }
+
+  // Index local albums matching external album titles
+  const localAlbumByKey = new Map<string, string>();
+  const albumTitles = Array.from(
+    new Set(externalAlbums.map((a) => norm(a.title)).filter(Boolean)),
+  );
+  if (albumTitles.length > 0) {
+    const placeholders = albumTitles.map(() => "?").join(",");
+    const localAlbums = db
+      .prepare(
+        `SELECT al.id, al.title, ar.name as artist_name
+         FROM albums al
+         JOIN artists ar ON ar.id = al.artist_id
+         WHERE LOWER(TRIM(al.title)) IN (${placeholders})
+           AND EXISTS (
+             SELECT 1 FROM tracks t
+             WHERE t.album_id = al.id AND t.file_path IS NOT NULL
+           )`,
+      )
+      .all(...albumTitles) as Array<{
+      id: string;
+      title: string;
+      artist_name: string;
+    }>;
+
+    for (const row of localAlbums) {
+      localAlbumByKey.set(
+        `${norm(row.artist_name)}::${norm(row.title)}`,
+        row.id,
+      );
+    }
+  }
+
+  // Index local tracks matching external tracks (by isrc, spotify_id or title)
+  const localTrackByIsrc = new Map<string, { id: string; albumId: string }>();
+  const localTrackBySpotifyId = new Map<
+    string,
+    { id: string; albumId: string }
+  >();
+  const localTrackByKey = new Map<string, { id: string; albumId: string }>();
+
+  const trackIsrcs = Array.from(
+    new Set(externalTracks.map((t) => norm(t.isrc)).filter(Boolean)),
+  );
+  const trackSpotifyIds = Array.from(
+    new Set(externalTracks.map((t) => String(t.spotifyId || "").trim()).filter(Boolean)),
+  );
+  const trackTitles = Array.from(
+    new Set(externalTracks.map((t) => norm(t.title)).filter(Boolean)),
+  );
+
+  if (
+    trackIsrcs.length > 0 ||
+    trackSpotifyIds.length > 0 ||
+    trackTitles.length > 0
+  ) {
+    const conditions: string[] = [];
+    const params: any[] = [];
+
+    if (trackIsrcs.length > 0) {
+      conditions.push(
+        `LOWER(TRIM(t.isrc)) IN (${trackIsrcs.map(() => "?").join(",")})`,
+      );
+      params.push(...trackIsrcs);
+    }
+    if (trackSpotifyIds.length > 0) {
+      conditions.push(
+        `t.spotify_id IN (${trackSpotifyIds.map(() => "?").join(",")})`,
+      );
+      params.push(...trackSpotifyIds);
+    }
+    if (trackTitles.length > 0) {
+      conditions.push(
+        `LOWER(TRIM(t.title)) IN (${trackTitles.map(() => "?").join(",")})`,
+      );
+      params.push(...trackTitles);
+    }
+
+    const localTracks = db
+      .prepare(
+        `SELECT t.id, t.album_id, t.title, t.isrc, t.spotify_id,
+                COALESCE(t.artist_name, ar.name) as artist_name
+         FROM tracks t
+         JOIN albums al ON al.id = t.album_id
+         JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.file_path IS NOT NULL
+           AND (${conditions.join(" OR ")})`,
+      )
+      .all(...params) as Array<{
+      id: string;
+      album_id: string;
+      title: string;
+      isrc?: string | null;
+      spotify_id?: string | null;
+      artist_name: string;
+    }>;
+
+    for (const row of localTracks) {
+      const ref = { id: row.id, albumId: row.album_id };
+      if (row.isrc) localTrackByIsrc.set(norm(row.isrc), ref);
+      if (row.spotify_id) localTrackBySpotifyId.set(row.spotify_id, ref);
+      localTrackByKey.set(`${norm(row.artist_name)}::${norm(row.title)}`, ref);
+    }
+  }
+
+  const albums = externalAlbums.map((al) => {
+    const key = `${norm(al.artist)}::${norm(al.title)}`;
+    const activeStatus = activeAlbumStatus.get(key);
+    const localAlbumId = localAlbumByKey.get(key);
+    let downloadStatus: ExternalDownloadStatus | undefined;
+
+    if (activeStatus) {
+      downloadStatus = activeStatus;
+    } else if (localAlbumId) {
+      downloadStatus = "downloaded";
+    }
+
+    return {
+      ...al,
+      ...(downloadStatus ? { downloadStatus } : {}),
+      ...(localAlbumId ? { localAlbumId } : {}),
+    };
+  });
+
+  const tracks = externalTracks.map((t) => {
+    const isrc = norm(t.isrc);
+    const spotifyId = String(t.spotifyId || "").trim();
+    const key = `${norm(t.artist)}::${norm(t.title)}`;
+
+    const activeStatus =
+      (isrc ? activeTrackByIsrc.get(isrc) : undefined) ||
+      activeTrackByKey.get(key);
+
+    const localMatch =
+      (isrc ? localTrackByIsrc.get(isrc) : undefined) ||
+      (spotifyId ? localTrackBySpotifyId.get(spotifyId) : undefined) ||
+      localTrackByKey.get(key);
+
+    let downloadStatus: ExternalDownloadStatus | undefined;
+    if (activeStatus) {
+      downloadStatus = activeStatus;
+    } else if (localMatch) {
+      downloadStatus = "downloaded";
+    }
+
+    return {
+      ...t,
+      ...(downloadStatus ? { downloadStatus } : {}),
+      ...(localMatch
+        ? { localAlbumId: localMatch.albumId, localTrackId: localMatch.id }
+        : {}),
+    };
+  });
+
+  return { albums, tracks };
+}
+
 export async function searchRoutes(app: FastifyInstance) {
   app.get("/", async (req, rep) => {
     const { q, limit = "20" } = req.query as any;
@@ -25,7 +263,7 @@ export async function searchRoutes(app: FastifyInstance) {
         .all(pat, lim),
       tracks: db
         .prepare(
-          "SELECT t.*, ar.name as artist_name, al.title as album_title FROM tracks t JOIN albums al ON al.id = t.album_id JOIN artists ar ON ar.id = al.artist_id WHERE t.title LIKE ? LIMIT ?",
+          "SELECT t.*, COALESCE(t.artist_name, ar.name) as artist_name, al.title as album_title FROM tracks t JOIN albums al ON al.id = t.album_id JOIN artists ar ON ar.id = al.artist_id WHERE t.title LIKE ? LIMIT ?",
         )
         .all(pat, lim),
     };
@@ -35,10 +273,14 @@ export async function searchRoutes(app: FastifyInstance) {
       searchAlbum(q),
       searchTrack(q),
     ]);
+    const rawAlbums = al.status === "fulfilled" ? al.value : [];
+    const rawTracks = tr.status === "fulfilled" ? tr.value : [];
+    const enriched = enrichExternalResults(db, rawAlbums, rawTracks);
+
     const external = {
       artists: ar.status === "fulfilled" ? ar.value : [],
-      albums: al.status === "fulfilled" ? al.value : [],
-      tracks: tr.status === "fulfilled" ? tr.value : [],
+      albums: enriched.albums,
+      tracks: enriched.tracks,
     };
 
     return { query: q, local, external };

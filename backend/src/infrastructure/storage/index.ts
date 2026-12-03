@@ -1,8 +1,15 @@
 import { config } from "../../config/index.js";
 import type { StorageAdapter } from "../../core/contracts/storage.js";
 import { LocalStorageAdapter } from "./localStorage.js";
+import { RcloneStorageAdapter } from "./rcloneStorage.js";
 
 let storageInstance: StorageAdapter | null = null;
+
+function createDefaultStorageAdapter(): StorageAdapter {
+  return config.rcloneRemote
+    ? new RcloneStorageAdapter()
+    : new LocalStorageAdapter();
+}
 
 export async function loadStorageAdapter(): Promise<StorageAdapter> {
   if (storageInstance) return storageInstance;
@@ -31,13 +38,13 @@ export async function loadStorageAdapter(): Promise<StorageAdapter> {
     }
   }
 
-  storageInstance = new LocalStorageAdapter();
+  storageInstance = createDefaultStorageAdapter();
   return storageInstance;
 }
 
 export function getStorageAdapter(): StorageAdapter {
   if (!storageInstance) {
-    storageInstance = new LocalStorageAdapter();
+    storageInstance = createDefaultStorageAdapter();
   }
   return storageInstance;
 }

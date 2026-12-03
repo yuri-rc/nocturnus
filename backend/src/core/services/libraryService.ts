@@ -75,9 +75,9 @@ export async function deleteAlbum(albumId: string): Promise<void> {
     db.prepare(`DELETE FROM favorites WHERE track_id IN (${placeholders})`).run(
       ...trackIds,
     );
-    db.prepare(`DELETE FROM plays WHERE track_id IN (${placeholders})`).run(
-      ...trackIds,
-    );
+    db.prepare(
+      `UPDATE plays SET track_id = NULL WHERE track_id IN (${placeholders})`,
+    ).run(...trackIds);
     db.prepare(
       `DELETE FROM playback_history 
        WHERE (item_type = 'track' AND item_id IN (${placeholders})) 

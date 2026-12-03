@@ -14,12 +14,14 @@ export async function playlistRoutes(app: FastifyInstance) {
     const playlists = db
       .prepare(
         `SELECT p.*,
+                u.name AS ownerName,
                 COUNT(pt.track_id) AS track_count,
                 COALESCE(SUM(t.duration), 0) AS total_duration
          FROM playlists p
+         LEFT JOIN users u ON u.id = p.user_id
          LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
          LEFT JOIN tracks t ON t.id = pt.track_id
-         WHERE p.user_id = ?
+         WHERE p.user_id = ? OR p.is_shared = 1
          GROUP BY p.id
          ORDER BY p.created_at DESC`,
       )
@@ -93,13 +95,18 @@ export async function playlistRoutes(app: FastifyInstance) {
     const { id } = req.params as any;
     const db = getDb();
     const p = db
-      .prepare("SELECT * FROM playlists WHERE id = ? AND user_id = ?")
+      .prepare(
+        `SELECT p.*, u.name AS ownerName
+         FROM playlists p
+         LEFT JOIN users u ON u.id = p.user_id
+         WHERE p.id = ? AND (p.user_id = ? OR p.is_shared = 1)`,
+      )
       .get(id, uid(req)) as any;
     if (!p) return rep.code(404).send({ error: "Not Found" });
 
     const tracks = db
       .prepare(
-        `SELECT t.*, al.title AS album_title, al.cover_path AS album_cover, ar.name AS artist_name, ar.cover_path AS artist_cover, pt.position, pt.added_at
+        `SELECT t.*, al.title AS album_title, al.cover_path AS album_cover, COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover, pt.position, pt.added_at
          FROM tracks t
          JOIN albums al ON al.id = t.album_id
          LEFT JOIN artists ar ON ar.id = al.artist_id
@@ -140,30 +147,55 @@ export async function playlistRoutes(app: FastifyInstance) {
     };
   });
 
-  app.put("/:id", async (req, rep) => {
+  const updatePlaylistHandler = async (req: any, rep: any) => {
     const { id } = req.params as any;
-    const b = req.body as any;
+    const b = (req.body as any) || {};
     const db = getDb();
     const p = db
       .prepare("SELECT * FROM playlists WHERE id = ? AND user_id = ?")
       .get(id, uid(req)) as any;
     if (!p) return rep.code(404).send({ error: "Not Found" });
-    if (!b?.name?.trim())
-      return rep.code(400).send({ error: "name is required" });
 
-    const name = b.name.trim();
+    const rawShared =
+      b.is_shared !== undefined
+        ? b.is_shared
+        : b.isShared !== undefined
+          ? b.isShared
+          : undefined;
+    const hasSharedUpdate = rawShared !== undefined;
+
+    if (b.name !== undefined && !String(b.name).trim()) {
+      return rep.code(400).send({ error: "name is required" });
+    }
+    if (req.method === "PUT" && b.name === undefined && !hasSharedUpdate) {
+      return rep.code(400).send({ error: "name is required" });
+    }
+
+    const name = b.name !== undefined ? String(b.name).trim() : p.name;
     const description =
       b.description !== undefined
         ? b.description?.trim() || null
         : p.description;
     const coverPath =
       b.cover_path !== undefined ? b.cover_path?.trim() || null : p.cover_path;
+    const isShared = hasSharedUpdate ? (rawShared ? 1 : 0) : p.is_shared;
 
     db.prepare(
-      "UPDATE playlists SET name = ?, description = ?, cover_path = ? WHERE id = ?",
-    ).run(name, description, coverPath, id);
-    return db.prepare("SELECT * FROM playlists WHERE id = ?").get(id);
-  });
+      "UPDATE playlists SET name = ?, description = ?, cover_path = ?, is_shared = ? WHERE id = ?",
+    ).run(name, description, coverPath, isShared, id);
+
+    return db
+      .prepare(
+        `SELECT p.*, u.name AS ownerName
+         FROM playlists p
+         LEFT JOIN users u ON u.id = p.user_id
+         WHERE p.id = ?`,
+      )
+      .get(id);
+  };
+
+  app.put("/:id", updatePlaylistHandler);
+  app.patch("/:id", updatePlaylistHandler);
 
   app.delete("/:id", async (req, rep) => {
     const { id } = req.params as any;

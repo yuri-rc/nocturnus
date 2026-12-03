@@ -1,12 +1,17 @@
-import type { PlaybackState, DeviceInfo, SessionListItem } from "./protocol.js";
+import type {
+  PlaybackState,
+  DeviceInfo,
+  SessionListItem,
+  DeviceType,
+} from "./protocol.js";
 
 export interface Session {
   sessionId: string;
   ownerId: string;
+  ownerDeviceId: string;
   ownerName: string;
   devices: Map<string, DeviceConnection>;
   state: PlaybackState;
-  leaderId: string | null;
   createdAt: number;
 }
 
@@ -15,6 +20,8 @@ export interface DeviceConnection {
   deviceName: string;
   role: "player" | "controller";
   userId: string;
+  clientDeviceId?: string;
+  deviceType?: DeviceType;
   ws: any;
 }
 
@@ -23,16 +30,29 @@ const sessions = new Map<string, Session>();
 export function createSession(
   sid: string,
   oid: string,
+  ownerDeviceId: string,
   oname: string,
   state?: PlaybackState,
 ): Session {
   const s: Session = {
     sessionId: sid,
     ownerId: oid,
+    ownerDeviceId,
     ownerName: oname,
     devices: new Map(),
-    state: state || { currentTime: 0, isPlaying: false, queue: [] },
-    leaderId: null,
+    state: state
+      ? {
+          ...state,
+          seq: state.seq ?? 0,
+          timestamp: state.timestamp ?? Date.now(),
+        }
+      : {
+          currentTime: 0,
+          isPlaying: false,
+          queue: [],
+          seq: 0,
+          timestamp: Date.now(),
+        },
     createdAt: Date.now(),
   };
   sessions.set(sid, s);
@@ -56,13 +76,26 @@ export function addDeviceToSession(sid: string, d: DeviceConnection): void {
   if (s) s.devices.set(d.deviceId, d);
 }
 
-export function removeDeviceFromSession(sid: string, did: string): void {
+export function removeDeviceFromSession(
+  sid: string,
+  did: string,
+): Session | undefined {
   const s = sessions.get(sid);
-  if (!s) return;
+  if (!s) return undefined;
   s.devices.delete(did);
   if (s.devices.size === 0) {
     sessions.delete(sid);
+    return undefined;
   }
+  if (s.ownerDeviceId === did) {
+    const next = s.devices.values().next().value;
+    if (next) {
+      s.ownerDeviceId = next.deviceId;
+      s.ownerName = next.deviceName;
+      s.ownerId = next.userId;
+    }
+  }
+  return s;
 }
 
 export function broadcastToSession(
@@ -81,45 +114,13 @@ export function broadcastToSession(
   }
 }
 
-export function broadcastToControllers(
-  sid: string,
-  msg: object,
-  from: string,
-): void {
-  const s = sessions.get(sid);
-  if (!s) return;
-  const j = JSON.stringify(msg);
-  for (const [id, d] of s.devices) {
-    if (d.role !== "controller" || id === from) continue;
-    try {
-      d.ws.send(j);
-    } catch (e) {}
-  }
-}
-
-export function broadcastToPlayers(
-  sid: string,
-  msg: object,
-  from: string,
-): void {
-  const s = sessions.get(sid);
-  if (!s) return;
-  const j = JSON.stringify(msg);
-  for (const [id, d] of s.devices) {
-    if (d.role !== "player" || id === from) continue;
-    try {
-      d.ws.send(j);
-    } catch (e) {}
-  }
-}
-
 export function getDeviceList(s: Session): DeviceInfo[] {
   return Array.from(s.devices.values()).map((d) => ({
     deviceId: d.deviceId,
     deviceName: d.deviceName,
     role: d.role,
     userId: d.userId,
-    isLeader: s.leaderId === d.deviceId,
+    deviceType: d.deviceType,
   }));
 }
 

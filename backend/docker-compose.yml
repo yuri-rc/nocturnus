@@ -2,6 +2,7 @@ services:
   music-backend:
     build: .
     container_name: music-backend
+    shm_size: '512m'
     ports:
       - "${PORT:-3000}:3000"
     cap_add:
@@ -20,10 +21,10 @@ services:
       - PORT=3000
       - DB_PATH=/app/data/library.db
       - MUSIC_LIBRARY_PATH=${MUSIC_LIBRARY_PATH:-/mnt/gcrypt}
-      - DOWNLOADS_PATH=/app/music/.downloads
+      - DOWNLOADS_PATH=${DOWNLOADS_PATH:-/dev/shm/nocturnus-downloads}
       - DOWNLOAD_ADAPTER_PATH=${DOWNLOAD_ADAPTER_PATH}
       - RCLONE_REMOTE=${RCLONE_REMOTE:-gcrypt:}
-      - CACHE_ENABLED=${CACHE_ENABLED:-true}
+      - CACHE_ENABLED=${CACHE_ENABLED:-false}
       - CACHE_DIR=${CACHE_DIR:-/app/music/.cache}
       - COVERS_CACHE_DIR=${COVERS_CACHE_DIR:-/app/data/covers}
       - CACHE_WINDOW_FORWARD=${CACHE_WINDOW_FORWARD:-5}

@@ -1,7 +1,7 @@
 FROM node:22-alpine
 
 RUN apk add --no-cache python3 py3-pip ffmpeg chromaprint rclone fuse3
-RUN pip3 install beets spotdl --break-system-packages
+RUN pip3 install -U beets --break-system-packages
 
 WORKDIR /app
 

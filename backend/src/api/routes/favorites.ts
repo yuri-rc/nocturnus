@@ -8,7 +8,13 @@ export async function favoriteRoutes(app: FastifyInstance) {
     return {
       favorites: getDb()
         .prepare(
-          "SELECT t.* FROM tracks t JOIN favorites f ON f.track_id = t.id WHERE f.user_id = ? ORDER BY f.created_at DESC",
+          `SELECT t.*, al.title AS album_title, COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover
+           FROM tracks t
+           JOIN favorites f ON f.track_id = t.id
+           LEFT JOIN albums al ON al.id = t.album_id
+           LEFT JOIN artists ar ON ar.id = al.artist_id
+           WHERE f.user_id = ?
+           ORDER BY f.created_at DESC`,
         )
         .all(uid(req)),
     };

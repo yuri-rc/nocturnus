@@ -48,12 +48,12 @@ function findActiveTrackJob(db: any, userId: string, query: any): any {
 function upsertTrackJob(
   userId: string,
   query: any,
-  extra: { ytMusicUrl?: string } = {},
+  extra: { sourceUrl?: string } = {},
 ): any {
   const db = getDb();
   const existing = findActiveTrackJob(db, userId, query);
   const payload: any = { type: "track", query };
-  if (extra.ytMusicUrl) payload.ytMusicUrl = extra.ytMusicUrl;
+  if (extra.sourceUrl) payload.sourceUrl = extra.sourceUrl;
   if (existing) {
     if (existing.status === "failed") {
       const merged = { ...JSON.parse(existing.payload), ...payload };
@@ -180,6 +180,7 @@ export async function downloadRoutes(app: FastifyInstance) {
     const jobs = tracks.map((t) =>
       upsertTrackJob(uid(req), {
         artist: artistName,
+        trackArtist: t.artist || artistName,
         title: t.title,
         album: albumTitle,
         isrc: t.isrc,
@@ -203,12 +204,11 @@ export async function downloadRoutes(app: FastifyInstance) {
 
   app.get("/sessions", async (req, rep) => {
     const db = getDb();
-    const userId = uid(req);
     const rows = db
       .prepare(
-        "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' ORDER BY created_at DESC",
+        "SELECT * FROM jobs WHERE type = 'download' ORDER BY created_at DESC",
       )
-      .all(userId) as any[];
+      .all() as any[];
     const map = new Map<string, any>();
     for (const j of rows) {
       let p: any;
@@ -253,11 +253,11 @@ export async function downloadRoutes(app: FastifyInstance) {
         status: j.status,
         error: j.error_message,
         title: q.title || "(sem título)",
-        artist: q.artist || "",
+        artist: q.trackArtist || q.artist || "",
         album: q.album || "",
         isrc: q.isrc || null,
         duration: q.duration || null,
-        ytMusicUrl: p.ytMusicUrl || null,
+        sourceUrl: p.sourceUrl || null,
         query: q,
         retryCount: j.retry_count,
       });
@@ -320,8 +320,8 @@ export async function downloadRoutes(app: FastifyInstance) {
     const { id } = req.params as any;
     const db = getDb();
     const j = db
-      .prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ?")
-      .get(id, uid(req));
+      .prepare("SELECT * FROM jobs WHERE id = ?")
+      .get(id);
     if (!j) return rep.code(404).send({ error: "Not Found" });
     const ok = cancelJob(id);
     if (!ok) return rep.code(500).send({ error: "Failed to cancel" });
@@ -344,8 +344,8 @@ export async function downloadRoutes(app: FastifyInstance) {
     const { id } = req.params as any;
     const db = getDb();
     const j = db
-      .prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ?")
-      .get(id, uid(req)) as any;
+      .prepare("SELECT * FROM jobs WHERE id = ?")
+      .get(id) as any;
     if (!j) return rep.code(404).send({ error: "Not Found" });
     const job = retryJob(id);
     if (!job) {
@@ -365,27 +365,27 @@ export async function downloadRoutes(app: FastifyInstance) {
     const db = getDb();
     const userId = uid(req);
     const created: any[] = [];
-    const ytRe = /^https?:\/\/(music\.)?youtube\.com\//i;
+    const urlRe = /^https?:\/\/.+/i;
     for (const it of items) {
-      const ytMusicUrl = String(it?.ytMusicUrl || "").trim();
-      if (!ytMusicUrl || !ytRe.test(ytMusicUrl)) continue;
+      const sourceUrl = String(it?.sourceUrl || "").trim();
+      if (!sourceUrl || !urlRe.test(sourceUrl)) continue;
       if (!it?.query) continue;
       if (it.jobId) {
         const j = db
-          .prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ?")
-          .get(it.jobId, userId) as any;
+          .prepare("SELECT * FROM jobs WHERE id = ?")
+          .get(it.jobId) as any;
         if (!j) continue;
         const merged = {
           ...JSON.parse(j.payload),
           query: it.query,
-          ytMusicUrl,
+          sourceUrl,
         };
         db.prepare(
           "UPDATE jobs SET payload = ?, status = 'pending', retry_count = retry_count + 1, error_message = NULL, completed_at = NULL, started_at = NULL WHERE id = ?",
         ).run(JSON.stringify(merged), j.id);
         created.push(db.prepare("SELECT * FROM jobs WHERE id = ?").get(j.id));
       } else {
-        created.push(upsertTrackJob(userId, it.query, { ytMusicUrl }));
+        created.push(upsertTrackJob(userId, it.query, { sourceUrl }));
       }
     }
     return rep.code(201).send({ jobs: created });

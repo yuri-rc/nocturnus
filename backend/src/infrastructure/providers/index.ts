@@ -102,75 +102,71 @@ export async function searchAlbum(
   q: string,
   artist?: string,
 ): Promise<UnifiedAlbum[]> {
-  const [sp, lf] = await Promise.allSettled([
-    spotifySearchAlbum(q, artist),
-    lastfmSearchAlbum(q),
-  ]);
-  const spotify = sp.status === "fulfilled" ? sp.value : [];
-  const lastfm = lf.status === "fulfilled" ? lf.value : [];
-  const map = new Map<string, UnifiedAlbum>();
-  for (const a of spotify) {
-    const artistName = a.artists?.[0]?.name || "";
-    map.set(`${a.name}::${artistName}`.toLowerCase(), {
-      title: a.name,
-      artist: artistName,
-      spotifyId: a.id,
-      year: a.release_date
-        ? parseInt(a.release_date.slice(0, 4), 10)
-        : undefined,
-      image: a.images?.[0]?.url,
-      trackCount: a.total_tracks,
-    });
-  }
-  for (const a of lastfm) {
-    const k = `${a.name}::${a.artist}`.toLowerCase();
-    if (!map.has(k)) {
-      map.set(k, {
-        title: a.name,
-        artist: a.artist,
-        image: a.image?.find((i: any) => i.size === "large")?.["#text"],
-      });
+  try {
+    const spotify = await spotifySearchAlbum(q, artist);
+    const map = new Map<string, UnifiedAlbum>();
+    for (const a of spotify) {
+      if (!a.id) continue; // Descarta itens sem spotifyId
+      // Descarta singles de 1 faixa da seção de Álbuns (eles pertencem à seção de Músicas)
+      if (a.album_type === "single" && (a.total_tracks === 1 || !a.total_tracks)) {
+        continue;
+      }
+      const artistName = a.artists?.[0]?.name || "";
+      const k = `${a.name}::${artistName}`.toLowerCase();
+      if (!map.has(k)) {
+        map.set(k, {
+          title: a.name,
+          artist: artistName,
+          spotifyId: a.id,
+          year: a.release_date
+            ? parseInt(a.release_date.slice(0, 4), 10)
+            : undefined,
+          image: a.images?.[0]?.url,
+          trackCount: a.total_tracks,
+        });
+      }
     }
+    return Array.from(map.values()).slice(0, 10);
+  } catch (err: any) {
+    console.warn(`[searchAlbum] Erro ao buscar álbuns no Spotify:`, err.message);
+    return [];
   }
-  return Array.from(map.values()).slice(0, 10);
 }
 
 export async function searchTrack(
   q: string,
   artist?: string,
 ): Promise<UnifiedTrack[]> {
-  const [sp, lf] = await Promise.allSettled([
-    spotifySearchTrack(q, artist),
-    lastfmSearchTrack(q),
-  ]);
-  const spotify = sp.status === "fulfilled" ? sp.value : [];
-  const lastfm = lf.status === "fulfilled" ? lf.value : [];
-  const map = new Map<string, UnifiedTrack>();
-  for (const t of spotify) {
-    const artistName = t.artists?.[0]?.name || "";
-    map.set(`${t.name}::${artistName}`.toLowerCase(), {
-      title: t.name,
-      artist: artistName,
-      album: t.album?.name,
-      duration: Math.round((t.duration_ms || 0) / 1000),
-      isrc: t.external_ids?.isrc,
-      spotifyId: t.id,
-      previewUrl: t.preview_url,
-      popularity: t.popularity,
-      albumImage: t.album?.images?.[0]?.url,
-    });
-  }
-  for (const t of lastfm) {
-    const k = `${t.name}::${t.artist}`.toLowerCase();
-    if (!map.has(k)) {
-      map.set(k, {
-        title: t.name,
-        artist: t.artist,
-        duration: parseInt(t.duration, 10) || undefined,
-      });
+  try {
+    const spotify = await spotifySearchTrack(q, artist);
+    const map = new Map<string, UnifiedTrack>();
+    for (const t of spotify) {
+      if (!t.id) continue; // Descarta itens sem spotifyId
+      const artistName =
+        (t.artists || [])
+          .map((a: any) => a.name)
+          .filter(Boolean)
+          .join(", ") || "";
+      const k = `${t.name}::${artistName}`.toLowerCase();
+      if (!map.has(k)) {
+        map.set(k, {
+          title: t.name,
+          artist: artistName,
+          album: t.album?.name,
+          duration: Math.round((t.duration_ms || 0) / 1000),
+          isrc: t.external_ids?.isrc,
+          spotifyId: t.id,
+          previewUrl: t.preview_url,
+          popularity: t.popularity,
+          albumImage: t.album?.images?.[0]?.url,
+        });
+      }
     }
+    return Array.from(map.values()).slice(0, 10);
+  } catch (err: any) {
+    console.warn(`[searchTrack] Erro ao buscar faixas no Spotify:`, err.message);
+    return [];
   }
-  return Array.from(map.values()).slice(0, 10);
 }
 
 export async function getAlbumTracks(
@@ -179,7 +175,11 @@ export async function getAlbumTracks(
   const tracks = await spotifyGetAlbumTracks(spotifyAlbumId);
   return tracks.map((t: any) => ({
     title: t.name,
-    artist: t.artists?.[0]?.name || "",
+    artist:
+      (t.artists || [])
+        .map((a: any) => a.name)
+        .filter(Boolean)
+        .join(", ") || "",
     duration: Math.round((t.duration_ms || 0) / 1000),
     isrc: t.external_ids?.isrc,
     spotifyId: t.id,

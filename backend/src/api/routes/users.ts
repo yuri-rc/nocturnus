@@ -5,23 +5,51 @@ import {
   nowSeconds,
 } from "../../infrastructure/database/client.js";
 
+const PROFILE_COLORS = [
+  "#521A41",
+  "#2B4C7E",
+  "#1F6F5B",
+  "#7A3E26",
+  "#4A3F78",
+  "#6B2D5C",
+  "#2E5A44",
+  "#7C5222",
+  "#355C7D",
+  "#5C3D2E",
+];
+
+function pickProfileColor(db: any): string {
+  const rows = db
+    .prepare("SELECT color FROM users WHERE color IS NOT NULL AND color != ''")
+    .all() as Array<{ color: string }>;
+  const used = new Set(rows.map((r) => r.color.toUpperCase()));
+  const available = PROFILE_COLORS.filter((c) => !used.has(c.toUpperCase()));
+  const pool = available.length > 0 ? available : PROFILE_COLORS;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
 export async function userRoutes(app: FastifyInstance) {
   app.get("/", async (req, rep) => {
     const db = getDb();
     return {
-      users: db.prepare("SELECT * FROM users ORDER BY created_at DESC").all(),
+      users: db.prepare("SELECT * FROM users ORDER BY created_at ASC").all(),
     };
   });
 
   app.post("/", async (req, rep) => {
     const b = req.body as any;
-    if (!b?.name?.trim())
-      return rep.code(400).send({ error: "name is required" });
+    const name = typeof b?.name === "string" ? b.name.trim() : "";
+    if (!name || name.length > 32) {
+      return rep
+        .code(400)
+        .send({ error: "name is required and must be at most 32 characters" });
+    }
     const db = getDb(),
       id = generateId();
+    const color = pickProfileColor(db);
     db.prepare(
-      "INSERT INTO users (id, name, avatar_url, created_at) VALUES (?, ?, ?, ?)",
-    ).run(id, b.name.trim(), b.avatarUrl || null, nowSeconds());
+      "INSERT INTO users (id, name, avatar_url, color, created_at) VALUES (?, ?, ?, ?, ?)",
+    ).run(id, name, b.avatarUrl || null, color, nowSeconds());
     return rep
       .code(201)
       .send(db.prepare("SELECT * FROM users WHERE id = ?").get(id));

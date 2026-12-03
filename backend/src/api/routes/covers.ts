@@ -11,12 +11,28 @@ function serveCoverFromTrack(filePath: string, rep: any) {
     return rep.code(404).send({ error: "File not found" });
   }
   const dir = path.dirname(filePath);
-  const cover = getCachedCover(dir) || path.join(dir, "cover.jpg");
-  if (!fs.existsSync(cover)) {
+  const cached = getCachedCover(dir);
+  if (cached && fs.existsSync(cached) && fs.statSync(cached).size > 0) {
+    const buf = fs.readFileSync(cached);
+    const isPng =
+      buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a";
+    return rep
+      .header("Content-Type", isPng ? "image/png" : "image/jpeg")
+      .send(buf);
+  }
+
+  if (!fs.existsSync(config.coversCacheDir)) {
+    fs.mkdirSync(config.coversCacheDir, { recursive: true });
+  }
+  const rel = path.relative(config.musicLibraryPath, dir);
+  const safeName = rel.replace(/[/\\]/g, "__") + "__cover.jpg";
+  const targetCover = path.join(config.coversCacheDir, safeName);
+
+  if (!fs.existsSync(targetCover) || fs.statSync(targetCover).size === 0) {
     try {
       execFileSync(
         "ffmpeg",
-        ["-y", "-i", filePath, "-an", "-vcodec", "copy", cover],
+        ["-y", "-i", filePath, "-an", "-vcodec", "copy", targetCover],
         {
           timeout: 30000,
         },
@@ -25,8 +41,12 @@ function serveCoverFromTrack(filePath: string, rep: any) {
       return rep.code(404).send({ error: "No cover" });
     }
   }
-  if (!fs.existsSync(cover)) return rep.code(404).send({ error: "No cover" });
-  const buf = fs.readFileSync(cover);
+
+  if (!fs.existsSync(targetCover) || fs.statSync(targetCover).size === 0) {
+    return rep.code(404).send({ error: "No cover" });
+  }
+
+  const buf = fs.readFileSync(targetCover);
   const isPng =
     buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a";
   return rep
@@ -57,31 +77,6 @@ function serveAlbumCover(albumId: string, rep: any) {
 }
 
 export async function coverRoutes(app: FastifyInstance) {
-  app.get("/*", async (req, rep) => {
-    const url = req.url.replace("/covers/", "").replace("/covers", "");
-    if (!url) return rep.code(400).send({ error: "Bad Request" });
-    const lib = config.musicLibraryPath;
-    const reqPath = path.join(lib, url);
-    const resolved = path.resolve(reqPath);
-    const resolvedLib = path.resolve(lib);
-    if (!resolved.startsWith(resolvedLib))
-      return rep.code(403).send({ error: "Forbidden" });
-    if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {
-      return rep.code(404).send({ error: "Not Found" });
-    }
-    const ext = path.extname(resolved).toLowerCase();
-    const mime: Record<string, string> = {
-      ".jpg": "image/jpeg",
-      ".jpeg": "image/jpeg",
-      ".png": "image/png",
-      ".webp": "image/webp",
-      ".gif": "image/gif",
-    };
-    return rep
-      .header("Content-Type", mime[ext] || "application/octet-stream")
-      .send(fs.createReadStream(resolved));
-  });
-
   app.get("/track/:id", async (req, rep) => {
     const { id } = req.params as any;
     const t = getDb()
@@ -110,5 +105,70 @@ export async function coverRoutes(app: FastifyInstance) {
   app.get("/album/:id", async (req, rep) => {
     const { id } = req.params as any;
     return serveAlbumCover(id, rep);
+  });
+
+  app.get("/artist/:id", async (req, rep) => {
+    const { id } = req.params as any;
+    const a = getDb()
+      .prepare("SELECT cover_path FROM artists WHERE id = ?")
+      .get(id) as any;
+    if (a?.cover_path) {
+      const clean = a.cover_path.replace(/^(\/api)?\/covers\/?/, "");
+      const cached = path.join(config.coversCacheDir, clean);
+      if (fs.existsSync(cached) && fs.statSync(cached).isFile()) {
+        const buf = fs.readFileSync(cached);
+        const isPng =
+          buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a";
+        return rep
+          .header("Content-Type", isPng ? "image/png" : "image/jpeg")
+          .send(buf);
+      }
+    }
+    return rep.code(404).send({ error: "Artist cover not found" });
+  });
+
+  app.get("/*", async (req, rep) => {
+    const rawPath =
+      (req.params as any)["*"] ||
+      req.url.replace(/^(\/api)?\/covers\/?/, "");
+    if (!rawPath) return rep.code(400).send({ error: "Bad Request" });
+
+    // 1. Checa primeiro no cache local de capas permanente
+    const inCoversCache = path.join(config.coversCacheDir, rawPath);
+    if (fs.existsSync(inCoversCache) && fs.statSync(inCoversCache).isFile()) {
+      const ext = path.extname(inCoversCache).toLowerCase();
+      const mime: Record<string, string> = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+      };
+      return rep
+        .header("Content-Type", mime[ext] || "application/octet-stream")
+        .send(fs.createReadStream(inCoversCache));
+    }
+
+    // 2. Fallback para arquivos dentro da biblioteca de músicas
+    const lib = config.musicLibraryPath;
+    const reqPath = path.join(lib, rawPath);
+    const resolved = path.resolve(reqPath);
+    const resolvedLib = path.resolve(lib);
+    if (!resolved.startsWith(resolvedLib))
+      return rep.code(403).send({ error: "Forbidden" });
+    if (!fs.existsSync(resolved) || fs.statSync(resolved).isDirectory()) {
+      return rep.code(404).send({ error: "Not Found" });
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    const mime: Record<string, string> = {
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".png": "image/png",
+      ".webp": "image/webp",
+      ".gif": "image/gif",
+    };
+    return rep
+      .header("Content-Type", mime[ext] || "application/octet-stream")
+      .send(fs.createReadStream(resolved));
   });
 }

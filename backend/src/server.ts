@@ -2,7 +2,8 @@ import Fastify from "fastify";
 import cors from "@fastify/cors";
 import { config } from "./config/index.js";
 import { getDb } from "./infrastructure/database/client.js";
-import { loadStorageAdapter } from "./infrastructure/storage/index.js";
+import { runMigrations } from "./infrastructure/database/migrations/runner.js";
+import { loadStorageAdapter, getStorageAdapter } from "./infrastructure/storage/index.js";
 import { loadDownloadAdapter } from "./infrastructure/download/index.js";
 import {
   getWorkerStatus,
@@ -12,8 +13,6 @@ import {
   initCacheDir,
   initCoversCacheDir,
   startCleanupScheduler,
-  startRcloneMount,
-  stopRcloneMount,
 } from "./core/services/streamingService.js";
 import { wsRoutes } from "./api/ws/index.js";
 import { userRoutes } from "./api/routes/users.js";
@@ -30,12 +29,14 @@ import { coverRoutes } from "./api/routes/covers.js";
 import { deviceRoutes } from "./api/routes/devices.js";
 import { playbackRoutes } from "./api/routes/playback.js";
 import { homeRoutes } from "./api/routes/home.js";
+import { retrospectiveRoutes } from "./api/routes/retrospective.js";
+import { startRetrospectiveScheduler } from "./core/services/retrospectiveScheduler.js";
 
 const app = Fastify({ logger: true });
 
 await app.register(cors, {
   origin: true,
-  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
 });
 
 app.get("/health", async () => {
@@ -59,7 +60,13 @@ app.addHook("onRequest", async (req, rep) => {
   if (req.url.startsWith("/ws")) return;
   if (req.method === "OPTIONS") return;
   if (!req.url.startsWith("/api")) return;
-  if (req.method === "POST" && req.url === "/api/users") return;
+  const urlPath = req.url.split("?")[0];
+  if ((req.method === "POST" || req.method === "GET") && urlPath === "/api/users") {
+    return;
+  }
+  if (req.method === "DELETE" && urlPath.startsWith("/api/users/")) {
+    return;
+  }
   const userId =
     (req.headers["x-user-id"] as string | undefined) ||
     ((req.query as any).userId as string | undefined);
@@ -73,7 +80,7 @@ app.addHook("onRequest", async (req, rep) => {
   const db = getDb();
   const user = db.prepare("SELECT id FROM users WHERE id = ?").get(userId);
   if (!user) {
-    rep.code(401).send({ error: "Unauthorized", message: "User not found" });
+    rep.code(404).send({ error: "USER_NOT_FOUND", message: "User not found" });
     return;
   }
   (req as any).userId = userId;
@@ -91,32 +98,36 @@ app.register(downloadRoutes, { prefix: "/api/downloads" });
 app.register(searchRoutes, { prefix: "/api/search" });
 app.register(radioRoutes, { prefix: "/api/radio" });
 app.register(coverRoutes, { prefix: "/covers" });
+app.register(coverRoutes, { prefix: "/api/covers" });
 app.register(playbackRoutes, { prefix: "/api/playback" });
 app.register(homeRoutes, { prefix: "/api/home" });
+app.register(retrospectiveRoutes, { prefix: "/api/retrospective" });
 app.register(wsRoutes, { prefix: "/ws" });
 
 process.on("SIGTERM", async () => {
-  stopRcloneMount();
+  await getStorageAdapter().shutdown?.();
   await app.close();
   process.exit(0);
 });
 
 process.on("SIGINT", async () => {
-  stopRcloneMount();
+  await getStorageAdapter().shutdown?.();
   await app.close();
   process.exit(0);
 });
 
 async function start() {
   try {
-    getDb();
-    startRcloneMount();
+    const db = getDb();
+    runMigrations();
+    const storage = await loadStorageAdapter();
+    await storage.init?.();
     initCacheDir();
     initCoversCacheDir();
-    await loadStorageAdapter();
     await loadDownloadAdapter();
     startJobWorker();
     startCleanupScheduler();
+    startRetrospectiveScheduler(db);
     await app.listen({ port: config.port, host: "0.0.0.0" });
     console.log(`Music Backend: http://0.0.0.0:${config.port}`);
     console.log(`WebSocket: ws://0.0.0.0:${config.port}/ws`);

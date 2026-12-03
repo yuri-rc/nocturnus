@@ -181,4 +181,49 @@ export async function homeRoutes(app: FastifyInstance) {
     const items = enrichHistoryItems(db, rows);
     return { items };
   });
+
+  app.get("/discover", async (req, rep) => {
+    const db = getDb();
+    const albumRows = db
+      .prepare("SELECT id, created_at FROM albums ORDER BY created_at DESC LIMIT 12")
+      .all() as any[];
+    const artistRows = db
+      .prepare("SELECT id, created_at FROM artists ORDER BY created_at DESC LIMIT 12")
+      .all() as any[];
+    const sharedPlaylistRows = db
+      .prepare(
+        "SELECT id, created_at FROM playlists WHERE is_shared = 1 ORDER BY created_at DESC LIMIT 12",
+      )
+      .all() as any[];
+
+    return {
+      recentAlbums: enrichHistoryItems(
+        db,
+        albumRows.map((a) => ({
+          item_type: "album",
+          item_id: a.id,
+          play_count: 0,
+          last_played_at: a.created_at || 0,
+        })),
+      ),
+      artists: enrichHistoryItems(
+        db,
+        artistRows.map((a) => ({
+          item_type: "artist",
+          item_id: a.id,
+          play_count: 0,
+          last_played_at: a.created_at || 0,
+        })),
+      ),
+      sharedPlaylists: enrichHistoryItems(
+        db,
+        sharedPlaylistRows.map((p) => ({
+          item_type: "playlist",
+          item_id: p.id,
+          play_count: 0,
+          last_played_at: p.created_at || 0,
+        })),
+      ),
+    };
+  });
 }

@@ -9,6 +9,8 @@ export interface StorageStreamResult {
 
 export interface StorageAdapter {
   readonly name: string;
+  init?(): Promise<void> | void;
+  shutdown?(): Promise<void> | void;
   getTrackStream(
     filePath: string,
     range?: { start: number; end?: number },
@@ -17,4 +19,9 @@ export interface StorageAdapter {
   saveTrack(destinationRelPath: string, localSourcePath: string): Promise<void>;
   deleteTrack(filePath: string): Promise<void>;
   deleteAlbumFolder(albumRelPath: string): Promise<void>;
+  copyToLocal?(
+    sourcePath: string,
+    destPath: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
 }

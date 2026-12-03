@@ -3,8 +3,21 @@ import { migration001 } from "./001_initial_schema.js";
 import { migration002 } from "./002_fix_file_path_nullable.js";
 import { migration003 } from "./003_playlist_details.js";
 import { migration004 } from "./004_playback_history.js";
+import { migration005 } from "./005_add_track_artist_name.js";
+import { migration006 } from "./006_profiles_and_shared_playlists.js";
+import { migration007 } from "./007_plays_telemetry_and_dedup.js";
+import { migration008 } from "./008_retrospective_and_stats.js";
 
-const migrations = [migration001, migration002, migration003, migration004];
+const migrations = [
+  migration001,
+  migration002,
+  migration003,
+  migration004,
+  migration005,
+  migration006,
+  migration007,
+  migration008,
+];
 
 export function runMigrations(): void {
   const db = getDb();
@@ -21,9 +34,13 @@ export function runMigrations(): void {
   for (const m of migrations) {
     if (!applied.has(m.name)) {
       console.log(`[db] Applying migration: ${m.name}`);
-      db.exec(m.up);
+      if (typeof m.up === "function") {
+        m.up(db);
+      } else {
+        db.exec(m.up);
+      }
       db.prepare(
-        'INSERT INTO __migrations (name, applied_at) VALUES (?, strftime("%s","now"))',
+        "INSERT INTO __migrations (name, applied_at) VALUES (?, strftime('%s','now'))",
       ).run(m.name);
     }
   }

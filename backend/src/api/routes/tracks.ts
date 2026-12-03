@@ -2,8 +2,11 @@ import { FastifyInstance } from "fastify";
 import { getDb } from "../../infrastructure/database/client.js";
 import { lrclibGetLyrics } from "../../infrastructure/providers/lrclib.js";
 import { getCachedPath } from "../../core/services/streamingService.js";
-import fs from "fs";
-import path from "path";
+import { getDownloadAdapter } from "../../infrastructure/download/index.js";
+import { getStorageAdapter } from "../../infrastructure/storage/index.js";
+import https from "https";
+import http from "http";
+import { URL } from "url";
 
 export async function trackRoutes(app: FastifyInstance) {
   app.get("/", async (req, rep) => {
@@ -17,7 +20,8 @@ export async function trackRoutes(app: FastifyInstance) {
     const db = getDb(),
       lim = Math.min(parseInt(limit) || 20, 100),
       off = parseInt(offset) || 0;
-    const sel = "t.*, al.title AS album_title, ar.name AS artist_name";
+    const sel =
+      "t.*, al.title AS album_title, COALESCE(t.artist_name, ar.name) AS artist_name";
     let sql = `SELECT ${sel} FROM tracks t`,
       cs = "SELECT COUNT(*) as total FROM tracks t";
     const j: string[] = [],
@@ -59,9 +63,45 @@ export async function trackRoutes(app: FastifyInstance) {
     };
   });
 
+  app.post("/batch", async (req) => {
+    const body = (req.body || {}) as { ids?: unknown };
+    if (!Array.isArray(body.ids) || body.ids.length === 0) {
+      return { tracks: [] };
+    }
+    const uniqueIds = Array.from(
+      new Set(
+        body.ids.filter(
+          (id): id is string => typeof id === "string" && id.trim().length > 0,
+        ),
+      ),
+    ).slice(0, 200);
+    if (uniqueIds.length === 0) {
+      return { tracks: [] };
+    }
+    const placeholders = uniqueIds.map(() => "?").join(", ");
+    const rows = getDb()
+      .prepare(
+        `SELECT t.*, al.title AS album_title, COALESCE(t.artist_name, ar.name) AS artist_name
+         FROM tracks t
+         LEFT JOIN albums al ON al.id = t.album_id
+         LEFT JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.id IN (${placeholders})`,
+      )
+      .all(...uniqueIds);
+    return { tracks: rows };
+  });
+
   app.get("/:id", async (req, rep) => {
     const { id } = req.params as any;
-    const t = getDb().prepare("SELECT * FROM tracks WHERE id = ?").get(id);
+    const t = getDb()
+      .prepare(
+        `SELECT t.*, al.title AS album_title, COALESCE(t.artist_name, ar.name) AS artist_name
+         FROM tracks t
+         LEFT JOIN albums al ON al.id = t.album_id
+         LEFT JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.id = ?`,
+      )
+      .get(id);
     if (!t) return rep.code(404).send({ error: "Not Found" });
     return t;
   });
@@ -70,60 +110,72 @@ export async function trackRoutes(app: FastifyInstance) {
     const { id } = req.params as any;
     const db = getDb();
     const t = db
-      .prepare("SELECT file_path, file_size FROM tracks WHERE id = ?")
+      .prepare(
+        `SELECT t.id, t.title, t.file_path, t.duration, al.title AS album_title, COALESCE(t.artist_name, ar.name) AS artist_name
+         FROM tracks t
+         LEFT JOIN albums al ON al.id = t.album_id
+         LEFT JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.id = ?`,
+      )
       .get(id) as any;
+
     if (!t || !t.file_path) {
-      return rep.code(404).send({ error: "File not found" });
+      return rep.code(404).send({ error: "Track not found in database" });
     }
 
-    const cached = getCachedPath(id);
-    const filePath = cached || t.file_path;
-    const cacheStatus = cached ? "HIT" : "MISS";
+    const storage = getStorageAdapter();
+    const rangeHeader = req.headers.range;
+    let parsedRange: { start: number; end?: number } | undefined;
 
-    if (!fs.existsSync(filePath)) {
+    if (rangeHeader) {
+      const parts = rangeHeader.replace(/bytes=/, "").split("-");
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : undefined;
+      parsedRange = { start, end };
+    }
+
+    let result;
+    try {
+      result = await storage.getTrackStream(t.file_path, parsedRange);
+    } catch {
       return rep.code(404).send({ error: "File unavailable in storage" });
     }
 
-    const stat = fs.statSync(filePath);
-    const ext = path.extname(filePath).toLowerCase();
-    const mime =
-      ext === ".flac"
-        ? "audio/flac"
-        : ext === ".m4a"
-          ? "audio/mp4"
-          : ext === ".ogg" || ext === ".opus"
-            ? "audio/ogg"
-            : "audio/mpeg";
-    const range = req.headers.range;
-
-    if (!range) {
-      const s = fs.createReadStream(filePath);
-      return rep
-        .header("Content-Type", mime)
-        .header("Content-Length", stat.size)
-        .header("Accept-Ranges", "bytes")
-        .header("X-Cache-Status", cacheStatus)
-        .send(s);
-    }
-
-    const parts = range.replace(/bytes=/, "").split("-");
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
-    const chunksize = end - start + 1;
-
-    if (start >= stat.size || end >= stat.size) {
+    if (
+      parsedRange &&
+      (parsedRange.start >= result.totalSize ||
+        (parsedRange.end !== undefined && parsedRange.end >= result.totalSize))
+    ) {
+      result.stream.destroy();
       return rep.code(416).send({ error: "Range Not Satisfiable" });
     }
 
-    const s = fs.createReadStream(filePath, { start, end });
+    console.log(
+      `[stream:${storage.name}] "${t.artist_name} - ${t.title}" [Range: ${rangeHeader || "inicio"}]`,
+    );
+
+    if (!parsedRange) {
+      return rep
+        .header("Content-Type", result.contentType)
+        .header("Content-Length", result.totalSize)
+        .header("Accept-Ranges", "bytes")
+        .header("Cache-Control", "public, max-age=604800, immutable")
+        .header("ETag", `"${t.id}"`)
+        .header("X-Stream-Storage", storage.name)
+        .send(result.stream);
+    }
+
+    const end = parsedRange.end ?? result.totalSize - 1;
     return rep
       .code(206)
-      .header("Content-Type", mime)
-      .header("Content-Range", `bytes ${start}-${end}/${stat.size}`)
-      .header("Content-Length", chunksize)
+      .header("Content-Type", result.contentType)
+      .header("Content-Range", `bytes ${parsedRange.start}-${end}/${result.totalSize}`)
+      .header("Content-Length", result.contentLength)
       .header("Accept-Ranges", "bytes")
-      .header("X-Cache-Status", cacheStatus)
-      .send(s);
+      .header("Cache-Control", "public, max-age=604800, immutable")
+      .header("ETag", `"${t.id}"`)
+      .header("X-Stream-Storage", storage.name)
+      .send(result.stream);
   });
 
   app.get("/:id/preview", async (req, rep) => {
@@ -142,24 +194,21 @@ export async function trackRoutes(app: FastifyInstance) {
     const db = getDb();
     const t = db
       .prepare(
-        "SELECT t.id, t.title, t.album_id, t.duration, t.lyrics FROM tracks t WHERE t.id = ?",
+        `SELECT t.id, t.title, t.album_id, t.duration, t.lyrics, t.artist_name,
+                al.title AS album_title, ar.name AS album_artist_name
+         FROM tracks t
+         LEFT JOIN albums al ON al.id = t.album_id
+         LEFT JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.id = ?`,
       )
       .get(id) as any;
     if (!t) return rep.code(404).send({ error: "Not Found" });
 
-    const artist = db
-      .prepare(
-        "SELECT ar.name FROM tracks t JOIN albums al ON al.id = t.album_id JOIN artists ar ON ar.id = al.artist_id WHERE t.id = ?",
-      )
-      .get(id) as any;
-    const album = db
-      .prepare("SELECT title FROM albums WHERE id = ?")
-      .get(t.album_id) as any;
-
+    const trackArtist = t.artist_name || t.album_artist_name || "";
     const l = await lrclibGetLyrics(
       t.title,
-      artist?.name || "",
-      album?.title || "",
+      trackArtist,
+      t.album_title || "",
       t.duration || undefined,
     );
     const text = l.synced || l.plain;

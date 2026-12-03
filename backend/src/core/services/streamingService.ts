@@ -1,14 +1,13 @@
 import fs from "fs";
 import path from "path";
-import { spawn, type ChildProcess } from "child_process";
 import { config } from "../../config/index.js";
 import { getDb, nowSeconds } from "../../infrastructure/database/client.js";
+import { getStorageAdapter } from "../../infrastructure/storage/index.js";
 
 interface CacheQueueItem {
   trackId: string;
 }
 
-let mountProcess: ChildProcess | null = null;
 interface ActiveCopy {
   controller: AbortController;
   rs?: fs.ReadStream;
@@ -54,73 +53,12 @@ function abortCopy(trackId: string): void {
     try {
       active.ws?.destroy();
     } catch {}
-    if (fs.existsSync(active.tempPath)) {
-      try {
-        fs.rmSync(active.tempPath, { force: true });
-      } catch {}
-    }
+    
+    // Async delete to not block event loop
+    fs.promises.rm(active.tempPath, { force: true }).catch(() => {});
+    
     activeCopies.delete(trackId);
     console.log(`[CacheManager] Cancelado: ${trackId}`);
-  }
-}
-
-export function startRcloneMount(): void {
-  if (!config.rcloneRemote) return;
-  if (!fs.existsSync(config.musicLibraryPath)) {
-    fs.mkdirSync(config.musicLibraryPath, { recursive: true });
-  }
-  console.log(
-    `[rclone] Iniciando mount de ${config.rcloneRemote} em ${config.musicLibraryPath}...`,
-  );
-  const args = [
-    "mount",
-    config.rcloneRemote,
-    config.musicLibraryPath,
-    "--read-only",
-    "--allow-other",
-    "--dir-cache-time",
-    "9999h",
-    "--poll-interval",
-    "15s",
-    "--buffer-size",
-    "64M",
-    "--drive-chunk-size",
-    "64M",
-    "--vfs-read-chunk-size",
-    "32M",
-    "--vfs-read-chunk-size-limit",
-    "off",
-    "--vfs-read-ahead",
-    "128M",
-    "--vfs-cache-mode",
-    "off",
-  ];
-  try {
-    mountProcess = spawn("rclone", args, { stdio: ["ignore", "pipe", "pipe"] });
-    mountProcess.stdout?.on("data", (d: Buffer) =>
-      console.log(`[rclone] ${d.toString().trim()}`),
-    );
-    mountProcess.stderr?.on("data", (d: Buffer) =>
-      console.error(`[rclone] ${d.toString().trim()}`),
-    );
-    mountProcess.on("error", (err: any) =>
-      console.error(`[rclone] Erro no processo de mount:`, err.message),
-    );
-    mountProcess.on("close", (code: number | null) =>
-      console.log(`[rclone] Mount encerrado (código ${code})`),
-    );
-  } catch (e: any) {
-    console.error(`[rclone] Falha ao disparar rclone mount:`, e.message);
-  }
-}
-
-export function stopRcloneMount(): void {
-  if (mountProcess) {
-    console.log("[rclone] Encerrando mount...");
-    try {
-      mountProcess.kill("SIGTERM");
-    } catch (e) {}
-    mountProcess = null;
   }
 }
 
@@ -132,11 +70,19 @@ export function initCacheDir(): void {
   if (!fs.existsSync(config.cacheDir)) {
     fs.mkdirSync(config.cacheDir, { recursive: true });
   }
-  const files = fs
+  const files = fs.readdirSync(config.cacheDir);
+  for (const f of files) {
+    if (f.endsWith(".tmp")) {
+      try {
+        fs.rmSync(path.join(config.cacheDir, f), { force: true });
+      } catch {}
+    }
+  }
+  const validFiles = fs
     .readdirSync(config.cacheDir)
     .filter((f) => !f.endsWith(".tmp"));
   console.log(
-    `[CacheManager] Iniciado. ${files.length} arquivo(s) em cache em ${config.cacheDir}`,
+    `[CacheManager] Iniciado. ${validFiles.length} arquivo(s) em cache em ${config.cacheDir}`,
   );
 }
 
@@ -147,7 +93,7 @@ export function initCoversCacheDir(): void {
 }
 
 export function getCachedCover(albumFolderPath: string): string | null {
-  if (!(config as any).rcloneRemote) return null;
+  if (getStorageAdapter().name === "LocalStorageAdapter") return null;
 
   const coverInMount = path.join(albumFolderPath, "cover.jpg");
   const rel = path.relative(config.musicLibraryPath, albumFolderPath);
@@ -283,13 +229,12 @@ async function updateDeviceWindow(
 
   for (const file of fs.readdirSync(config.cacheDir)) {
     if (file.endsWith(".tmp")) {
-      fs.rmSync(path.join(config.cacheDir, file), { force: true });
       continue;
     }
     const tid = path.basename(file, path.extname(file));
     if (!globalDesired.has(tid) && !activeCopies.has(tid)) {
-      fs.rmSync(path.join(config.cacheDir, file), { force: true });
-      console.log(`[CacheManager] Removido: ${tid}`);
+      fs.promises.rm(path.join(config.cacheDir, file), { force: true }).catch(() => {});
+      console.log(`[CacheManager] Removido async: ${tid}`);
     }
   }
 
@@ -322,6 +267,13 @@ async function updateDeviceWindow(
     toFetch.push({ trackId: tid, filePath: row.file_path });
   }
 
+  // Delay starting the background cache by 2 seconds.
+  // This allows the currently requested track to monopolize the FUSE network bandwidth
+  // and fill the player's buffer instantly without fighting the background cache!
+  if (toFetch.length > 0) {
+    await new Promise(r => setTimeout(r, 2000));
+  }
+
   for (const item of toFetch) {
     const currentWin = deviceWindows.get(deviceId);
     if (!currentWin || currentWin.generation !== gen) return;
@@ -347,49 +299,51 @@ async function copyToCache(
   activeCopies.set(trackId, entry);
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      const rs = fs.createReadStream(sourcePath, {
-        signal: controller.signal,
-        highWaterMark: 1024 * 1024,
-      });
-      const ws = fs.createWriteStream(tempPath, {
-        highWaterMark: 1024 * 1024,
-      });
-      entry.rs = rs;
-      entry.ws = ws;
+    const storage = getStorageAdapter();
+    let copyPromise: Promise<void>;
 
-      rs.on("error", (err) => {
-        try {
-          ws.destroy();
-        } catch {}
-        reject(err);
+    if (storage.copyToLocal) {
+      copyPromise = storage.copyToLocal(sourcePath, tempPath, controller.signal);
+    } else {
+      // Fallback for local files
+      copyPromise = new Promise<void>((resolve, reject) => {
+        const rs = fs.createReadStream(sourcePath, {
+          signal: controller.signal,
+          highWaterMark: 1024 * 1024,
+        });
+        const ws = fs.createWriteStream(tempPath, {
+          highWaterMark: 1024 * 1024,
+        });
+        entry.rs = rs;
+        entry.ws = ws;
+
+        rs.on("error", (err) => {
+          try { ws.destroy(); } catch {}
+          reject(err);
+        });
+        ws.on("error", (err) => {
+          try { rs.destroy(); } catch {}
+          reject(err);
+        });
+        ws.on("finish", resolve);
+        rs.pipe(ws);
       });
-      ws.on("error", (err) => {
-        try {
-          rs.destroy();
-        } catch {}
-        reject(err);
-      });
-      ws.on("finish", resolve);
-      rs.pipe(ws);
-    });
+    }
+
+    await copyPromise;
 
     const globalDesired = getGlobalDesiredTracks();
     if (globalDesired.has(trackId)) {
       fs.renameSync(tempPath, destPath);
-      console.log(`[CacheManager] Cacheado para [${deviceId}]: ${trackId}`);
+      console.log(`[CacheManager] Cacheado rápido para [${deviceId}]: ${trackId}`);
     } else {
       if (fs.existsSync(tempPath)) {
-        try {
-          fs.rmSync(tempPath, { force: true });
-        } catch {}
+        try { fs.rmSync(tempPath, { force: true }); } catch {}
       }
     }
   } catch (err: any) {
     if (fs.existsSync(tempPath)) {
-      try {
-        fs.rmSync(tempPath, { force: true });
-      } catch {}
+      try { fs.rmSync(tempPath, { force: true }); } catch {}
     }
     if (err.name !== "AbortError") {
       console.warn(`[CacheManager] Falha ao cachear ${trackId}:`, err.message);
