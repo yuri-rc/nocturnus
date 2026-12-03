@@ -107,23 +107,102 @@ export async function coverRoutes(app: FastifyInstance) {
     return serveAlbumCover(id, rep);
   });
 
+function detectImageContentType(buf: Buffer, filePath?: string): string {
+  if (buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return "image/png";
+  }
+  if (
+    buf.length >= 12 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  if (buf.length >= 4 && buf.toString("ascii", 0, 4) === "GIF8") {
+    return "image/gif";
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (filePath) {
+    const ext = path.extname(filePath).toLowerCase();
+    const mime: Record<string, string> = {
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".png": "image/png",
+      ".webp": "image/webp",
+      ".gif": "image/gif",
+    };
+    if (mime[ext]) return mime[ext];
+  }
+  return "image/jpeg";
+}
+
+function sendImageFile(filePath: string, rep: any) {
+  const buf = fs.readFileSync(filePath);
+  return rep.header("Content-Type", detectImageContentType(buf, filePath)).send(buf);
+}
+
   app.get("/artist/:id", async (req, rep) => {
     const { id } = req.params as any;
     const a = getDb()
-      .prepare("SELECT cover_path FROM artists WHERE id = ?")
+      .prepare("SELECT id, cover_path FROM artists WHERE id = ?")
       .get(id) as any;
-    if (a?.cover_path) {
-      const clean = a.cover_path.replace(/^(\/api)?\/covers\/?/, "");
-      const cached = path.join(config.coversCacheDir, clean);
-      if (fs.existsSync(cached) && fs.statSync(cached).isFile()) {
-        const buf = fs.readFileSync(cached);
-        const isPng =
-          buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a";
-        return rep
-          .header("Content-Type", isPng ? "image/png" : "image/jpeg")
-          .send(buf);
+    if (!a?.cover_path) {
+      return rep.code(404).send({ error: "Artist cover not found" });
+    }
+
+    const coverPath: string = String(a.cover_path).trim();
+    if (/^https?:\/\//i.test(coverPath)) {
+      const artistsCacheDir = path.join(config.coversCacheDir, "artists");
+      const cachedImg = path.join(artistsCacheDir, `${id}.img`);
+      if (fs.existsSync(cachedImg) && fs.statSync(cachedImg).isFile() && fs.statSync(cachedImg).size > 0) {
+        return sendImageFile(cachedImg, rep);
+      }
+
+      try {
+        const res = await fetch(coverPath, { signal: AbortSignal.timeout(10000) });
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+        if (!res.ok || !contentType.startsWith("image/")) {
+          return rep.code(404).send({ error: "Artist cover not found" });
+        }
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length === 0) {
+          return rep.code(404).send({ error: "Artist cover not found" });
+        }
+        if (!fs.existsSync(artistsCacheDir)) {
+          fs.mkdirSync(artistsCacheDir, { recursive: true });
+        }
+        const tmpPath = path.join(artistsCacheDir, `${id}.tmp`);
+        fs.writeFileSync(tmpPath, buf);
+        fs.renameSync(tmpPath, cachedImg);
+        return rep.header("Content-Type", detectImageContentType(buf)).send(buf);
+      } catch {
+        return rep.code(404).send({ error: "Artist cover not found" });
       }
     }
+
+    const clean = coverPath.replace(/^(\/api)?\/covers\/?/, "");
+    if (!clean) {
+      return rep.code(404).send({ error: "Artist cover not found" });
+    }
+
+    const cached = path.join(config.coversCacheDir, clean);
+    if (fs.existsSync(cached) && fs.statSync(cached).isFile() && fs.statSync(cached).size > 0) {
+      return sendImageFile(cached, rep);
+    }
+
+    const resolvedLib = path.resolve(config.musicLibraryPath);
+    const resolved = path.resolve(path.join(resolvedLib, clean));
+    if (
+      resolved.startsWith(resolvedLib + path.sep) &&
+      fs.existsSync(resolved) &&
+      fs.statSync(resolved).isFile() &&
+      fs.statSync(resolved).size > 0
+    ) {
+      return sendImageFile(resolved, rep);
+    }
+
     return rep.code(404).send({ error: "Artist cover not found" });
   });
 

@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.player.PlaybackManager
+import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.components.NocturnusPlayButton
@@ -52,6 +54,7 @@ import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BrandAccentSurface
 import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.OutfitFontFamily
+import com.nocturnus.app.ui.theme.ProgressTrackDisabled
 import com.nocturnus.app.ui.theme.TextPrimary
 import com.nocturnus.app.ui.theme.TextSecondary
 import java.util.Locale
@@ -413,11 +416,18 @@ fun FullPlayerOverlay(
                     )
                 }
 
+                val isServerReachable by if (AppDependencies.isOfflineInitialized) {
+                    AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
+                } else {
+                    remember { mutableStateOf(true) }
+                }
+
                 Box(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(CircleShape)
                         .clickable(
+                            enabled = isServerReachable,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = onOpenDevices,
@@ -427,7 +437,11 @@ fun FullPlayerOverlay(
                     Icon(
                         painter = painterResource(NocturnusIcons.MonitorBold),
                         contentDescription = "Dispositivos",
-                        tint = if (isDeviceModalOpen) BrandPink else TextPrimary,
+                        tint = when {
+                            !isServerReachable -> ProgressTrackDisabled
+                            isDeviceModalOpen -> BrandPink
+                            else -> TextPrimary
+                        },
                         modifier = Modifier.size(22.dp),
                     )
                 }

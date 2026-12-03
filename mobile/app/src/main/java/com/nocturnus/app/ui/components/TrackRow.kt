@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -29,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.Track
+import com.nocturnus.app.ui.components.offline.OfflineStatusIcon
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.OutfitFontFamily
@@ -46,15 +48,21 @@ fun TrackRow(
     onClick: () -> Unit,
     onLikeClick: () -> Unit,
     showCover: Boolean = false,
+    isDownloaded: Boolean = false,
+    isDownloading: Boolean = false,
+    downloadProgress: Float? = null,
+    enabled: Boolean = true,
     onMoreClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(12.dp))
             .background(if (isActive) BrandPink.copy(alpha = 0.08f) else Color.Transparent)
             .clickable(
+                enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
@@ -128,9 +136,14 @@ fun TrackRow(
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            OfflineStatusIcon(
+                isDownloaded = isDownloaded,
+                isDownloading = isDownloading,
+                progress = downloadProgress,
+            )
             Text(
                 text = track.formattedDuration,
                 style = TextStyle(
@@ -177,7 +190,7 @@ fun TrackRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(NocturnusIcons.DotsThreeBold),
+                        painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
                         contentDescription = "Mais opções",
                         tint = TextSecondary,
                         modifier = Modifier.size(20.dp),

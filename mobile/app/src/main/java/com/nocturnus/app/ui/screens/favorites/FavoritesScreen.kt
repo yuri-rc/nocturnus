@@ -10,14 +10,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -34,16 +38,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nocturnus.app.data.model.Track
+import com.nocturnus.app.data.offline.OfflineCollectionMeta
+import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.player.PlaybackSource
+import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.TrackFilterInput
 import com.nocturnus.app.ui.components.TrackRow
+import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -58,6 +67,8 @@ import com.nocturnus.app.ui.theme.TextSecondary
 @Composable
 fun FavoritesScreen(
     playbackManager: PlaybackManager,
+    filterTrigger: Int = 0,
+    onFilterConsumed: () -> Unit = {},
     onBack: () -> Unit,
     onOpenHeaderMenu: (List<Track>) -> Unit,
     onOpenTrackMenu: (Track) -> Unit,
@@ -69,6 +80,58 @@ fun FavoritesScreen(
     val isPlaying by playbackManager.isPlaying.collectAsStateWithLifecycle()
     val shuffleEnabled by playbackManager.shuffleEnabled.collectAsStateWithLifecycle()
     val likedTrackIds by playbackManager.likedTrackIds.collectAsStateWithLifecycle()
+    val downloadedTrackIds by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.downloadedTrackIds.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptySet()) }
+    }
+    val inProgressTrackIds by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.inProgressTrackIds.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptySet()) }
+    }
+    val activeDownloadTrackId by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.activeTrackId.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf<String?>(null) }
+    }
+    val activeDownloadProgress by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.activeTrackProgress.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+    val isServerReachable by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(true) }
+    }
+    var isFilterVisible by remember { mutableStateOf(false) }
+    var wasOffline by remember { mutableStateOf(!isServerReachable) }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val extraImeDp = with(density) { (imeBottomPx - navBottomPx).coerceAtLeast(0).toDp() }
+
+    LaunchedEffect(filterTrigger) {
+        if (filterTrigger > 0) {
+            isFilterVisible = true
+            onFilterConsumed()
+        }
+    }
+
+    LaunchedEffect(isFilterVisible, imeBottomPx) {
+        if (isFilterVisible) {
+            listState.animateScrollToItem(1)
+        }
+    }
+
+    LaunchedEffect(isServerReachable) {
+        if (wasOffline && isServerReachable) {
+            viewModel.load()
+        }
+        wasOffline = !isServerReachable
+    }
 
     var previousLikedIds by remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(likedTrackIds) {
@@ -174,11 +237,12 @@ fun FavoritesScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundBase)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 24.dp + extraImeDp),
     ) {
         item(key = "top_bar") {
             FavoritesTopBar(
@@ -239,8 +303,13 @@ fun FavoritesScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                val canPlay = filteredTracks.isNotEmpty()
-                val isPlayingFromFavorites = isPlaying && filteredTracks.any { it.id == currentTrack?.id }
+                val playableFilteredTracks = if (isServerReachable) {
+                    filteredTracks
+                } else {
+                    filteredTracks.filter { downloadedTrackIds.contains(it.id) }
+                }
+                val canPlay = playableFilteredTracks.isNotEmpty()
+                val isPlayingFromFavorites = isPlaying && playableFilteredTracks.any { it.id == currentTrack?.id }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -261,8 +330,8 @@ fun FavoritesScreen(
                                         playbackManager.togglePlayPause(forcePause = true)
                                     } else {
                                         playbackManager.playTrack(
-                                            track = filteredTracks.first(),
-                                            contextQueue = filteredTracks,
+                                            track = playableFilteredTracks.first(),
+                                            contextQueue = playableFilteredTracks,
                                             startIndex = 0,
                                             source = source,
                                         )
@@ -292,7 +361,7 @@ fun FavoritesScreen(
                                 enabled = canPlay,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { playbackManager.playShuffle(filteredTracks, source) },
+                                onClick = { playbackManager.playShuffle(playableFilteredTracks, source) },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -303,20 +372,38 @@ fun FavoritesScreen(
                             modifier = Modifier.size(24.dp),
                         )
                     }
+
+                    OfflineDownloadButton(
+                        targetType = OfflineTargetType.FAVORITES,
+                        targetId = "favorites",
+                        title = "Músicas curtidas",
+                        tracks = state.tracks,
+                        collectionMeta = OfflineCollectionMeta(
+                            title = "Músicas curtidas",
+                            subtitle = "${state.tracks.size} músicas",
+                        ),
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+        }
 
-                if (state.tracks.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    TrackFilterInput(
-                        query = state.filterQuery,
-                        onQueryChange = viewModel::onFilterChange,
-                        placeholder = "Filtrar favoritas...",
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
+        if (state.tracks.isNotEmpty() && isFilterVisible) {
+            item(key = "filter_input") {
+                TrackFilterInput(
+                    query = state.filterQuery,
+                    onQueryChange = viewModel::onFilterChange,
+                    placeholder = "Filtrar favoritas...",
+                    autoFocus = true,
+                    onClose = {
+                        isFilterVisible = false
+                        viewModel.onFilterChange("")
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
             }
         }
 
@@ -359,14 +446,24 @@ fun FavoritesScreen(
                 contentType = { _, _ -> "track" },
             ) { index, track ->
                 val isActive = currentTrack?.id == track.id
-                val onRowClick = remember(track.id, index, filteredTracks) {
+                val isTrackDownloaded = downloadedTrackIds.contains(track.id)
+                val isRowEnabled = isServerReachable || isTrackDownloaded
+                val playableQueue = if (isServerReachable) {
+                    filteredTracks
+                } else {
+                    filteredTracks.filter { downloadedTrackIds.contains(it.id) }
+                }
+                val onRowClick = remember(track.id, playableQueue, isRowEnabled) {
                     {
-                        playbackManager.playTrack(
-                            track = track,
-                            contextQueue = filteredTracks,
-                            startIndex = index,
-                            source = source,
-                        )
+                        if (isRowEnabled) {
+                            val queueIndex = playableQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                            playbackManager.playTrack(
+                                track = track,
+                                contextQueue = playableQueue,
+                                startIndex = queueIndex,
+                                source = source,
+                            )
+                        }
                     }
                 }
                 val onLike = remember(track.id) {
@@ -383,6 +480,10 @@ fun FavoritesScreen(
                     isPlaying = isActive && isPlaying,
                     isLiked = likedTrackIds.contains(track.id),
                     showCover = true,
+                    isDownloaded = isTrackDownloaded,
+                    isDownloading = inProgressTrackIds.contains(track.id),
+                    downloadProgress = if (activeDownloadTrackId == track.id) activeDownloadProgress else null,
+                    enabled = isRowEnabled,
                     onClick = onRowClick,
                     onLikeClick = onLike,
                     onMoreClick = onMore,
@@ -436,7 +537,7 @@ private fun FavoritesTopBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(NocturnusIcons.DotsThreeBold),
+                    painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
                     contentDescription = "Mais opções",
                     tint = TextPrimary,
                     modifier = Modifier.size(22.dp),

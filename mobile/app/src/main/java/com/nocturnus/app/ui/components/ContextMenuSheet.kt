@@ -72,10 +72,14 @@ fun ContextMenuSheet(
     target: ContextMenuTarget,
     isTrackLiked: Boolean,
     activeUserId: String? = null,
+    isServerReachable: Boolean = true,
+    isOfflineDownloaded: Boolean = false,
     onDismiss: () -> Unit,
     onAddToPlaylist: (List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
     onAddToQueue: (List<Track>) -> Unit,
+    onFilterTracks: (() -> Unit)? = null,
+    onToggleOfflineDownload: ((ContextMenuTarget) -> Unit)? = null,
     onRemoveFromPlaylist: (playlistId: String, trackId: String) -> Unit,
     onRequestDeleteAlbum: (Album) -> Unit,
     onRequestDeletePlaylist: (Playlist) -> Unit,
@@ -138,6 +142,16 @@ fun ContextMenuSheet(
                             onDismiss()
                         },
                     )
+                    if (onToggleOfflineDownload != null) {
+                        ContextMenuItemRow(
+                            iconRes = if (isOfflineDownloaded) NocturnusIcons.CheckCircleBold else NocturnusIcons.DownloadSimpleBold,
+                            label = if (isOfflineDownloaded) "Remover download" else "Baixar no dispositivo",
+                            onClick = {
+                                onDismiss()
+                                onToggleOfflineDownload(target)
+                            },
+                        )
+                    }
                     val playlistId = target.playlistId
                     if (!playlistId.isNullOrBlank()) {
                         ContextMenuItemRow(
@@ -168,14 +182,36 @@ fun ContextMenuSheet(
                             onDismiss()
                         },
                     )
-                    ContextMenuItemRow(
-                        iconRes = NocturnusIcons.TrashBold,
-                        label = "Remover do servidor",
-                        onClick = {
-                            onDismiss()
-                            onRequestDeleteAlbum(target.album)
-                        },
-                    )
+                    if (onFilterTracks != null) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.MagnifyingGlassBold,
+                            label = "Filtrar músicas",
+                            onClick = {
+                                onDismiss()
+                                onFilterTracks()
+                            },
+                        )
+                    }
+                    if (onToggleOfflineDownload != null) {
+                        ContextMenuItemRow(
+                            iconRes = if (isOfflineDownloaded) NocturnusIcons.CheckCircleBold else NocturnusIcons.DownloadSimpleBold,
+                            label = if (isOfflineDownloaded) "Remover download" else "Baixar no dispositivo",
+                            onClick = {
+                                onDismiss()
+                                onToggleOfflineDownload(target)
+                            },
+                        )
+                    }
+                    if (isServerReachable) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.TrashBold,
+                            label = "Remover do servidor",
+                            onClick = {
+                                onDismiss()
+                                onRequestDeleteAlbum(target.album)
+                            },
+                        )
+                    }
                 }
 
                 is ContextMenuTarget.FavoritesTarget -> {
@@ -187,6 +223,26 @@ fun ContextMenuSheet(
                             onDismiss()
                         },
                     )
+                    if (onFilterTracks != null) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.MagnifyingGlassBold,
+                            label = "Filtrar músicas",
+                            onClick = {
+                                onDismiss()
+                                onFilterTracks()
+                            },
+                        )
+                    }
+                    if (onToggleOfflineDownload != null) {
+                        ContextMenuItemRow(
+                            iconRes = if (isOfflineDownloaded) NocturnusIcons.CheckCircleBold else NocturnusIcons.DownloadSimpleBold,
+                            label = if (isOfflineDownloaded) "Remover download" else "Baixar no dispositivo",
+                            onClick = {
+                                onDismiss()
+                                onToggleOfflineDownload(target)
+                            },
+                        )
+                    }
                 }
 
                 is ContextMenuTarget.PlaylistTarget -> {
@@ -198,8 +254,28 @@ fun ContextMenuSheet(
                             onDismiss()
                         },
                     )
+                    if (onFilterTracks != null) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.MagnifyingGlassBold,
+                            label = "Filtrar músicas",
+                            onClick = {
+                                onDismiss()
+                                onFilterTracks()
+                            },
+                        )
+                    }
+                    if (onToggleOfflineDownload != null) {
+                        ContextMenuItemRow(
+                            iconRes = if (isOfflineDownloaded) NocturnusIcons.CheckCircleBold else NocturnusIcons.DownloadSimpleBold,
+                            label = if (isOfflineDownloaded) "Remover download" else "Baixar no dispositivo",
+                            onClick = {
+                                onDismiss()
+                                onToggleOfflineDownload(target)
+                            },
+                        )
+                    }
                     val isOwner = activeUserId != null && target.playlist.userId == activeUserId
-                    if (isOwner) {
+                    if (isOwner && isServerReachable) {
                         ContextMenuItemRow(
                             iconRes = NocturnusIcons.UserRegular,
                             label = if (target.playlist.isShared) {
@@ -212,6 +288,9 @@ fun ContextMenuSheet(
                                 onTogglePlaylistSharing(target.playlist)
                             },
                         )
+                    }
+                    val canDeletePlaylist = isOwner && (isServerReachable || target.playlist.id.startsWith("local_"))
+                    if (canDeletePlaylist) {
                         ContextMenuItemRow(
                             iconRes = NocturnusIcons.TrashBold,
                             label = "Excluir playlist",

@@ -10,14 +10,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,13 +29,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -43,12 +51,16 @@ import coil.compose.AsyncImage
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.Album
 import com.nocturnus.app.data.model.Track
+import com.nocturnus.app.data.offline.OfflineCollectionMeta
+import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.player.PlaybackSource
+import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.components.TrackFilterInput
 import com.nocturnus.app.ui.components.TrackRow
+import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -64,6 +76,8 @@ import java.util.Locale
 fun AlbumDetailScreen(
     albumId: String,
     playbackManager: PlaybackManager,
+    filterTrigger: Int = 0,
+    onFilterConsumed: () -> Unit = {},
     onBack: () -> Unit,
     onArtistClick: (String) -> Unit = {},
     onOpenAlbumMenu: ((Album, List<Track>) -> Unit)? = null,
@@ -78,6 +92,58 @@ fun AlbumDetailScreen(
     val currentTrack by playbackManager.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by playbackManager.isPlaying.collectAsStateWithLifecycle()
     val likedTrackIds by playbackManager.likedTrackIds.collectAsStateWithLifecycle()
+    val downloadedTrackIds by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.downloadedTrackIds.collectAsStateWithLifecycle()
+    } else {
+        remember { androidx.compose.runtime.mutableStateOf(emptySet()) }
+    }
+    val inProgressTrackIds by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.inProgressTrackIds.collectAsStateWithLifecycle()
+    } else {
+        remember { androidx.compose.runtime.mutableStateOf(emptySet()) }
+    }
+    val activeDownloadTrackId by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.activeTrackId.collectAsStateWithLifecycle()
+    } else {
+        remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    }
+    val activeDownloadProgress by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.activeTrackProgress.collectAsStateWithLifecycle()
+    } else {
+        remember { androidx.compose.runtime.mutableStateOf(0f) }
+    }
+    val isServerReachable by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(true) }
+    }
+    var isFilterVisible by remember { mutableStateOf(false) }
+    var wasOffline by remember { mutableStateOf(!isServerReachable) }
+    val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val imeBottomPx = WindowInsets.ime.getBottom(density)
+    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+    val extraImeDp = with(density) { (imeBottomPx - navBottomPx).coerceAtLeast(0).toDp() }
+
+    LaunchedEffect(filterTrigger) {
+        if (filterTrigger > 0) {
+            isFilterVisible = true
+            onFilterConsumed()
+        }
+    }
+
+    LaunchedEffect(isFilterVisible, imeBottomPx) {
+        if (isFilterVisible) {
+            listState.animateScrollToItem(1)
+        }
+    }
+
+    LaunchedEffect(isServerReachable) {
+        if (wasOffline && isServerReachable) {
+            viewModel.load()
+        }
+        wasOffline = !isServerReachable
+    }
 
     val album = state.album
     val tracks = state.tracks
@@ -134,11 +200,12 @@ fun AlbumDetailScreen(
     val source = remember(album.id) { PlaybackSource("album", album.id) }
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundBase)
             .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = 24.dp + extraImeDp),
     ) {
         item(key = "back_bar") {
             AlbumBackBar(
@@ -270,6 +337,7 @@ fun AlbumDetailScreen(
 
                 Spacer(Modifier.height(16.dp))
 
+                val playableTracks = if (isServerReachable) tracks else tracks.filter { downloadedTrackIds.contains(it.id) }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -280,13 +348,13 @@ fun AlbumDetailScreen(
                             .clip(CircleShape)
                             .background(Brush.verticalGradient(listOf(BrandPink, BrandPurple)))
                             .clickable(
-                                enabled = tracks.isNotEmpty(),
+                                enabled = playableTracks.isNotEmpty(),
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = {
                                     playbackManager.playTrack(
-                                        track = tracks.first(),
-                                        contextQueue = tracks,
+                                        track = playableTracks.first(),
+                                        contextQueue = playableTracks,
                                         startIndex = 0,
                                         source = source,
                                     )
@@ -309,9 +377,14 @@ fun AlbumDetailScreen(
                             .background(SurfaceElevated)
                             .border(1.dp, BorderSubtle, CircleShape)
                             .clickable(
+                                enabled = playableTracks.isNotEmpty(),
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { playbackManager.playShuffle(tracks, source) },
+                                onClick = {
+                                    if (playableTracks.isNotEmpty()) {
+                                        playbackManager.playShuffle(playableTracks, source)
+                                    }
+                                },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -322,19 +395,43 @@ fun AlbumDetailScreen(
                             modifier = Modifier.size(22.dp),
                         )
                     }
+
+                    OfflineDownloadButton(
+                        targetType = OfflineTargetType.ALBUM,
+                        targetId = album.id,
+                        title = album.title,
+                        tracks = tracks,
+                        collectionMeta = OfflineCollectionMeta(
+                            title = album.title,
+                            subtitle = album.artist?.name,
+                            artistId = album.artist?.id,
+                            artistName = album.artist?.name,
+                            artistCoverUrl = album.artist?.coverPath,
+                            year = album.year,
+                            remoteCoverUrl = ApiClient.coverUrl(album.coverPath, albumId = album.id),
+                        ),
+                    )
                 }
 
                 Spacer(Modifier.height(16.dp))
                 HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
-                Spacer(Modifier.height(12.dp))
-                if (tracks.isNotEmpty()) {
-                    TrackFilterInput(
-                        query = state.filterQuery,
-                        onQueryChange = viewModel::onFilterChange,
-                        placeholder = "Filtrar músicas",
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+
+        if (tracks.isNotEmpty() && isFilterVisible) {
+            item(key = "filter_input") {
+                TrackFilterInput(
+                    query = state.filterQuery,
+                    onQueryChange = viewModel::onFilterChange,
+                    placeholder = "Filtrar músicas",
+                    autoFocus = true,
+                    onClose = {
+                        isFilterVisible = false
+                        viewModel.onFilterChange("")
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
             }
         }
 
@@ -358,20 +455,30 @@ fun AlbumDetailScreen(
                 }
             }
         } else {
+            val playableFilteredTracks = if (isServerReachable) {
+                filteredTracks
+            } else {
+                filteredTracks.filter { downloadedTrackIds.contains(it.id) }
+            }
             itemsIndexed(
                 items = filteredTracks,
                 key = { _, t -> t.id },
                 contentType = { _, _ -> "track" },
             ) { index, track ->
                 val isActive = currentTrack?.id == track.id
-                val onRowClick = remember(track.id, index, filteredTracks) {
+                val isTrackDownloaded = downloadedTrackIds.contains(track.id)
+                val isRowEnabled = isServerReachable || isTrackDownloaded
+                val onRowClick = remember(track.id, playableFilteredTracks, isRowEnabled) {
                     {
-                        playbackManager.playTrack(
-                            track = track,
-                            contextQueue = filteredTracks,
-                            startIndex = index,
-                            source = source,
-                        )
+                        if (isRowEnabled) {
+                            val queueIndex = playableFilteredTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                            playbackManager.playTrack(
+                                track = track,
+                                contextQueue = playableFilteredTracks,
+                                startIndex = queueIndex,
+                                source = source,
+                            )
+                        }
                     }
                 }
                 val onLike = remember(track.id) { { playbackManager.toggleLike(track) } }
@@ -384,6 +491,10 @@ fun AlbumDetailScreen(
                     isActive = isActive,
                     isPlaying = isActive && isPlaying,
                     isLiked = likedTrackIds.contains(track.id),
+                    isDownloaded = isTrackDownloaded,
+                    isDownloading = inProgressTrackIds.contains(track.id),
+                    downloadProgress = if (activeDownloadTrackId == track.id) activeDownloadProgress else null,
+                    enabled = isRowEnabled,
                     onClick = onRowClick,
                     onLikeClick = onLike,
                     onMoreClick = onMore,
@@ -439,7 +550,7 @@ private fun AlbumBackBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(NocturnusIcons.DotsThreeBold),
+                    painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
                     contentDescription = "Mais opções",
                     tint = TextPrimary,
                     modifier = Modifier.size(22.dp),

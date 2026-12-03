@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,8 +40,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.Playlist
+import com.nocturnus.app.player.PlaybackSource
+import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
+import com.nocturnus.app.ui.components.offline.OfflineStatusIcon
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -72,6 +76,12 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val inProgressCollectionKeys by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.inProgressCollectionKeys.collectAsStateWithLifecycle()
+    } else {
+        remember { androidx.compose.runtime.mutableStateOf(emptySet()) }
+    }
 
     LaunchedEffect(refreshSignal) {
         if (refreshSignal > 0) {
@@ -80,8 +90,18 @@ fun LibraryScreen(
     }
 
     val displayedEntries = state.filteredEntries
-    val showFavoritesPinned = state.selectedFilter == LibraryFilter.ALL ||
-        state.selectedFilter == LibraryFilter.PLAYLISTS
+    val isDownloadedTab = state.selectedFilter == LibraryFilter.DOWNLOADED
+    val showFavoritesPinned = when {
+        state.isOfflineMode -> state.downloadedFavoritesCount != null &&
+            (state.selectedFilter == LibraryFilter.ALL ||
+                state.selectedFilter == LibraryFilter.PLAYLISTS ||
+                state.selectedFilter == LibraryFilter.DOWNLOADED)
+        isDownloadedTab -> state.downloadedFavoritesCount != null
+        else -> state.selectedFilter == LibraryFilter.ALL || state.selectedFilter == LibraryFilter.PLAYLISTS
+    }
+    val isDownloadedEmpty = (isDownloadedTab || state.isOfflineMode) &&
+        state.downloadedFavoritesCount == null &&
+        displayedEntries.isEmpty()
 
     Column(
         modifier = modifier
@@ -260,7 +280,7 @@ fun LibraryScreen(
                 }
             }
 
-            state.selectedFilter == LibraryFilter.DOWNLOADED -> {
+            isDownloadedEmpty -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -295,7 +315,15 @@ fun LibraryScreen(
                     if (showFavoritesPinned) {
                         item(key = "pinned_favorites", contentType = "pinned_favorites") {
                             PinnedFavoritesRow(
-                                favoritesCount = state.favoritesCount,
+                                favoritesCount = if (isDownloadedTab && !state.isOfflineMode) {
+                                    state.favoritesCount
+                                } else if (state.isOfflineMode) {
+                                    state.downloadedFavoritesCount ?: state.favoritesCount
+                                } else {
+                                    state.favoritesCount
+                                },
+                                isDownloaded = state.downloadedCollectionKeys.contains("favorites"),
+                                isDownloading = inProgressCollectionKeys.contains("favorites"),
                                 onClick = onFavoritesClick,
                             )
                         }
@@ -358,6 +386,8 @@ fun LibraryScreen(
                                         coverSrc = playlist.coverPath,
                                         coverMosaic = playlist.covers,
                                         shape = NocturnusCoverShape.Square,
+                                        isDownloaded = state.downloadedCollectionKeys.contains(entry.uniqueKey),
+                                        isDownloading = inProgressCollectionKeys.contains(entry.uniqueKey),
                                         onClick = onRowClick,
                                         onMoreClick = onMore,
                                     )
@@ -374,6 +404,8 @@ fun LibraryScreen(
                                         subtitle = "Álbum • ${album.artist.name}",
                                         coverSrc = coverUrl,
                                         shape = NocturnusCoverShape.Square,
+                                        isDownloaded = state.downloadedCollectionKeys.contains(entry.uniqueKey),
+                                        isDownloading = inProgressCollectionKeys.contains(entry.uniqueKey),
                                         onClick = onRowClick,
                                     )
                                 }
@@ -401,6 +433,8 @@ fun LibraryScreen(
 @Composable
 private fun PinnedFavoritesRow(
     favoritesCount: Int,
+    isDownloaded: Boolean = false,
+    isDownloading: Boolean = false,
     onClick: () -> Unit,
 ) {
     Row(
@@ -442,6 +476,10 @@ private fun PinnedFavoritesRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        OfflineStatusIcon(
+            isDownloaded = isDownloaded,
+            isDownloading = isDownloading,
+        )
     }
 }
 
@@ -452,6 +490,8 @@ private fun LibraryListRow(
     coverSrc: String?,
     coverMosaic: List<String> = emptyList(),
     shape: NocturnusCoverShape,
+    isDownloaded: Boolean = false,
+    isDownloading: Boolean = false,
     onClick: () -> Unit,
     onMoreClick: (() -> Unit)? = null,
 ) {
@@ -487,6 +527,10 @@ private fun LibraryListRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        OfflineStatusIcon(
+            isDownloaded = isDownloaded,
+            isDownloading = isDownloading,
+        )
         if (onMoreClick != null) {
             Box(
                 modifier = Modifier
@@ -499,7 +543,7 @@ private fun LibraryListRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(NocturnusIcons.DotsThreeBold),
+                    painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
                     contentDescription = "Mais opções",
                     tint = TextSecondary,
                     modifier = Modifier.size(20.dp),

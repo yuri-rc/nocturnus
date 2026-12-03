@@ -38,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nocturnus.app.player.PlaybackManager
+import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCard
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
@@ -87,6 +89,23 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     var isFocused by remember { mutableStateOf(false) }
+
+    val isServerReachable by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(true) }
+    }
+
+    var wasOffline by remember { mutableStateOf(!isServerReachable) }
+    LaunchedEffect(isServerReachable) {
+        if (!isServerReachable && state.externalEnabled) {
+            viewModel.setExternalEnabled(false)
+        }
+        if (wasOffline && isServerReachable && state.query.isNotBlank()) {
+            viewModel.submitSearch()
+        }
+        wasOffline = !isServerReachable
+    }
 
     val hasLocalResults = state.localAlbums.isNotEmpty() ||
         state.localTracks.isNotEmpty() ||
@@ -222,14 +241,26 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Conteúdo externo",
-                    style = NocturnusTypography.bodyMedium,
-                    color = TextPrimary,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Conteúdo externo",
+                        style = NocturnusTypography.bodyMedium,
+                        color = if (isServerReachable) TextPrimary else TextSecondary,
+                    )
+                    if (!isServerReachable) {
+                        Text(
+                            text = "Indisponível no modo offline",
+                            style = NocturnusTypography.labelSmall,
+                            color = TextSecondary,
+                        )
+                    }
+                }
                 Switch(
-                    checked = state.externalEnabled,
-                    onCheckedChange = viewModel::setExternalEnabled,
+                    checked = state.externalEnabled && isServerReachable,
+                    onCheckedChange = { enabled ->
+                        if (isServerReachable) viewModel.setExternalEnabled(enabled)
+                    },
+                    enabled = isServerReachable,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = BrandPink,
                         checkedTrackColor = BrandAccentSurface,
@@ -237,6 +268,9 @@ fun SearchScreen(
                         uncheckedThumbColor = TextSecondary,
                         uncheckedTrackColor = SurfaceElevated,
                         uncheckedBorderColor = BorderSubtle,
+                        disabledUncheckedThumbColor = TextSecondary.copy(alpha = 0.5f),
+                        disabledUncheckedTrackColor = SurfaceElevated.copy(alpha = 0.5f),
+                        disabledUncheckedBorderColor = BorderSubtle.copy(alpha = 0.5f),
                     ),
                 )
             }
@@ -396,6 +430,26 @@ private fun LocalSearchResultsList(
     val currentTrack by playbackManager.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by playbackManager.isPlaying.collectAsStateWithLifecycle()
     val likedTrackIds by playbackManager.likedTrackIds.collectAsStateWithLifecycle()
+    val downloadedTrackIds by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.downloadedTrackIds.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptySet()) }
+    }
+    val inProgressTrackIds by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.inProgressTrackIds.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(emptySet()) }
+    }
+    val activeDownloadTrackId by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.activeTrackId.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf<String?>(null) }
+    }
+    val activeDownloadProgress by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.activeTrackProgress.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(0f) }
+    }
     val activeTrackId = currentTrack?.id
 
     LazyColumn(
@@ -473,6 +527,9 @@ private fun LocalSearchResultsList(
                     onClick = onRowClick,
                     onLikeClick = onLikeClick,
                     showCover = true,
+                    isDownloaded = downloadedTrackIds.contains(track.id),
+                    isDownloading = inProgressTrackIds.contains(track.id),
+                    downloadProgress = if (activeDownloadTrackId == track.id) activeDownloadProgress else null,
                     onMoreClick = if (onTrackMoreClick != null && track.id.isNotBlank()) {
                         { onTrackMoreClick(track) }
                     } else {

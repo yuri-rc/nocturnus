@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
@@ -40,9 +43,18 @@ fun TrackFilterInput(
     query: String,
     onQueryChange: (String) -> Unit,
     placeholder: String = "Filtrar músicas",
+    autoFocus: Boolean = false,
+    onClose: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            focusRequester.requestFocus()
+        }
+    }
 
     Row(
         modifier = modifier
@@ -89,18 +101,24 @@ fun TrackFilterInput(
                 cursorBrush = SolidColor(BrandPink),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(focusRequester)
                     .onFocusChanged { isFocused = it.isFocused },
             )
         }
 
-        if (query.isNotEmpty()) {
+        if (query.isNotEmpty() || onClose != null) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { onQueryChange("") },
+                        onClick = {
+                            if (query.isNotEmpty()) {
+                                onQueryChange("")
+                            }
+                            onClose?.invoke()
+                        },
                     ),
                 contentAlignment = Alignment.Center,
             ) {

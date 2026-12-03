@@ -106,7 +106,7 @@ export async function playlistRoutes(app: FastifyInstance) {
 
     const tracks = db
       .prepare(
-        `SELECT t.*, al.title AS album_title, al.cover_path AS album_cover, COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover, pt.position, pt.added_at
+        `SELECT t.*, al.title AS album_title, al.cover_path AS album_cover, al.artist_id AS artist_id, COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover, pt.position, pt.added_at
          FROM tracks t
          JOIN albums al ON al.id = t.album_id
          LEFT JOIN artists ar ON ar.id = al.artist_id

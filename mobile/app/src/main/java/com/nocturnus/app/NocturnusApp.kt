@@ -6,12 +6,14 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.nocturnus.app.data.api.ApiClient
+import com.nocturnus.app.ui.AppDependencies
 
 class NocturnusApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
         ApiClient.init(this)
+        AppDependencies.initOffline(this)
     }
 
     override fun newImageLoader(): ImageLoader {

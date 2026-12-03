@@ -55,7 +55,7 @@ export async function albumRoutes(app: FastifyInstance) {
     const { id } = req.params as any;
     const tracks = getDb()
       .prepare(
-        `SELECT t.*, al.title AS album_title, COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover
+        `SELECT t.*, al.title AS album_title, al.artist_id AS artist_id, COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover
          FROM tracks t
          JOIN albums al ON al.id = t.album_id
          LEFT JOIN artists ar ON ar.id = al.artist_id
