@@ -6,8 +6,10 @@ import {
   deletePlaylist,
   getPlaylist,
   removeTrackFromPlaylist,
+  updatePlaylistSharing,
 } from "../../api/client";
 import { PlaylistContext } from "../../context/PlaylistContext";
+import { ProfileContext } from "../../context/ProfileContext";
 import { Track } from "../Album";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
@@ -26,6 +28,7 @@ export function PlaylistComponent() {
     toggleFavorite,
     isFavorite,
   } = useContext(PlaylistContext);
+  const { activeProfile, profileVersion } = useContext(ProfileContext);
 
   const [playlist, setPlaylist] = useState<AppPlaylistDetails | null>(null);
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
@@ -35,7 +38,7 @@ export function PlaylistComponent() {
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
 
   const fetchPlaylistDetails = async () => {
-    if (!playlistId) return;
+    if (!playlistId || !activeProfile) return;
     try {
       const data = await getPlaylist(playlistId);
       setPlaylist(data);
@@ -46,7 +49,7 @@ export function PlaylistComponent() {
 
   useEffect(() => {
     fetchPlaylistDetails();
-  }, [playlistId]);
+  }, [playlistId, activeProfile?.id, profileVersion]);
 
   function formatTotalDuration(seconds: number): string {
     const hours = Math.floor(seconds / 3600);
@@ -106,7 +109,28 @@ export function PlaylistComponent() {
     }
   };
 
+  const handleToggleSharing = async () => {
+    if (!playlistId || !playlist) return;
+    try {
+      const res = await updatePlaylistSharing(playlistId, !playlist.isShared);
+      setPlaylist((prev) =>
+        prev ? { ...prev, isShared: res.isShared } : prev,
+      );
+    } catch (err) {
+      console.error("Erro ao alterar compartilhamento da playlist:", err);
+    }
+  };
+
   if (!playlist) return null;
+
+  const isOwner = Boolean(
+    activeProfile && playlist.userId && playlist.userId === activeProfile.id,
+  );
+  const sharedLabel = playlist.isShared
+    ? isOwner || !playlist.ownerName
+      ? "Compartilhada"
+      : `Compartilhada por ${playlist.ownerName}`
+    : null;
 
   const tracks = (playlist.tracks || []) as Track[];
 
@@ -183,6 +207,7 @@ export function PlaylistComponent() {
             <p>
               {tracks.length} músicas •{" "}
               {formatTotalDuration(playlist.totalDurationSeconds)}
+              {sharedLabel ? ` • ${sharedLabel}` : ""}
             </p>
           </div>
 
@@ -223,12 +248,24 @@ export function PlaylistComponent() {
                 >
                   Adicionar à fila
                 </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  icon={<Ph.Trash size={18} weight="bold" />}
-                  onClick={handleDeletePlaylist}
-                >
-                  Excluir playlist
-                </DropdownMenu.Item>
+                {isOwner && (
+                  <DropdownMenu.Item
+                    icon={<Ph.Users size={18} weight="bold" />}
+                    onClick={handleToggleSharing}
+                  >
+                    {playlist.isShared
+                      ? "Tornar privada"
+                      : "Compartilhar com todos"}
+                  </DropdownMenu.Item>
+                )}
+                {isOwner && (
+                  <DropdownMenu.Item
+                    icon={<Ph.Trash size={18} weight="bold" />}
+                    onClick={handleDeletePlaylist}
+                  >
+                    Excluir playlist
+                  </DropdownMenu.Item>
+                )}
               </DropdownMenu.Content>
             </DropdownMenu>
           </div>

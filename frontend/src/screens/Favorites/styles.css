@@ -1,0 +1,29 @@
+@import "../../style/theme.css";
+
+.favorites-header-cover {
+  width: 260px;
+  height: 260px;
+  min-width: 260px;
+  border-radius: 16px;
+  background: linear-gradient(
+    135deg,
+    var(--color-primary) 0%,
+    var(--color-background-gradient) 100%
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.favorites-actions-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.favorites-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}

@@ -1,4 +1,4 @@
-import React, { ReactNode, MouseEvent, CSSProperties } from "react";
+import React, { ReactNode, MouseEvent, CSSProperties, useState, useEffect } from "react";
 import logomark from "../../assets/nocturnos_logomark.svg";
 import "./styles.css";
 
@@ -87,6 +87,12 @@ function CardCover({
     ...style,
   };
 
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
   // 1. Mosaico 2x2 para playlists (quando houver 4 ou mais capas distintas)
   if (covers && covers.length >= 4) {
     return (
@@ -105,13 +111,17 @@ function CardCover({
 
   // 2. Capa única explícita ou primeira capa
   const singleImage = src || (covers && covers.length > 0 ? covers[0] : null);
-  if (singleImage) {
+  if (singleImage && !imgError) {
     return (
       <div
         className={`nocturnus-card-cover shape-${shape} ${className}`.trim()}
         style={customStyle}
       >
-        <img src={singleImage} alt={alt} />
+        <img
+          src={singleImage}
+          alt={alt}
+          onError={() => setImgError(true)}
+        />
       </div>
     );
   }

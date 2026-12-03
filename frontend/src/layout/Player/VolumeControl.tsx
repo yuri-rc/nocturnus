@@ -6,6 +6,7 @@ interface VolumeControlProps {
   muted: boolean;
   onToggleMute: () => void;
   onVolumeChange: (value: number) => void;
+  disabled?: boolean;
 }
 
 export function VolumeControl({
@@ -13,17 +14,28 @@ export function VolumeControl({
   muted,
   onToggleMute,
   onVolumeChange,
+  disabled = false,
 }: VolumeControlProps) {
-  const display = muted ? 0 : volume;
+  const effectiveMuted = disabled || muted;
+  const display = effectiveMuted ? 0 : volume;
 
   return (
     <div className="volume-container">
       <button
         className="volume-button"
-        onClick={onToggleMute}
-        aria-label={muted ? "Desmutar" : "Mutar"}
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) onToggleMute();
+        }}
+        aria-label={
+          disabled
+            ? "Áudio desativado no modo Controle"
+            : effectiveMuted
+              ? "Desmutar"
+              : "Mutar"
+        }
       >
-        {muted || volume === 0 ? (
+        {effectiveMuted || volume === 0 ? (
           <Ph.SpeakerSlash size={24} weight="bold" />
         ) : (
           <Ph.SpeakerHigh size={24} weight="bold" />
@@ -33,7 +45,10 @@ export function VolumeControl({
         value={display}
         max={1}
         step={0.01}
-        onChange={onVolumeChange}
+        disabled={disabled}
+        onChange={(v) => {
+          if (!disabled) onVolumeChange(v);
+        }}
         className="volume-slider"
         ariaLabel="Volume"
       />

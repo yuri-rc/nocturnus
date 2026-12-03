@@ -134,8 +134,12 @@ export function AlbumComponent() {
           </div>
 
           <div className="album-meta-row">
-            <p>{album.year}</p>
-            <div className="album-dot" />
+            {album.year > 0 && (
+              <>
+                <p>{album.year}</p>
+                <div className="album-dot" />
+              </>
+            )}
             <p>
               {tracks.length} músicas • {formatTotalDuration(tracks)}
             </p>

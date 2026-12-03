@@ -13,6 +13,12 @@
     box-shadow: 0 5px 20px 5px #fd59ca26;
     border-radius: 8px;
     width: 100px;
+    height: 100px;
+    min-width: 100px;
+    min-height: 100px;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    flex-shrink: 0;
   }
 
   > section {
@@ -78,6 +84,10 @@
     border: none;
     color: inherit;
     cursor: pointer;
+
+    &:disabled {
+      cursor: not-allowed;
+    }
   }
 
   .volume-slider {
@@ -113,11 +123,11 @@
     color: var(--color-primary);
   }
 
-  .queue-button.active {
+  .queue-button.active > svg {
     color: var(--color-primary);
   }
 
-  .player-action.active-session > svg {
+  .player-action.active > svg {
     color: var(--color-primary);
   }
 }

@@ -1,12 +1,15 @@
-import React, { useEffect, useState } from "react";
+import React, { useContext, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import logomark from "../../assets/nocturnos_logomark.svg";
 import { AppPlaylist, createPlaylist, getPlaylists } from "../../api/client";
+import { Input } from "../../components/Input";
+import { ProfileContext } from "../../context/ProfileContext";
 import "./styles.css";
 
 export function Playlists() {
   const navigate = useNavigate();
+  const { activeProfile, profileVersion } = useContext(ProfileContext);
   const [playlists, setPlaylists] = useState<AppPlaylist[]>([]);
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -14,6 +17,7 @@ export function Playlists() {
   const [newDesc, setNewDesc] = useState("");
 
   const fetchPlaylists = async () => {
+    if (!activeProfile) return;
     try {
       const data = await getPlaylists();
       setPlaylists(data || []);
@@ -24,7 +28,7 @@ export function Playlists() {
 
   useEffect(() => {
     fetchPlaylists();
-  }, []);
+  }, [activeProfile?.id, profileVersion]);
 
   const filtered = playlists.filter(
     (p) =>
@@ -124,20 +128,20 @@ export function Playlists() {
           </button>
         </div>
 
-        <div className="playlists-search">
-          <Ph.MagnifyingGlass size={24} weight="bold" color="#ffffff" />
-          <input
-            type="text"
+        <Input.Root size="md" className="playlists-search">
+          <Input.Icon icon={Ph.MagnifyingGlass} size={22} />
+          <Input.Field
             placeholder="Pesquisar playlist"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           {search && (
-            <button className="clear-search" onClick={() => setSearch("")}>
-              <Ph.X size={16} weight="bold" />
-            </button>
+            <Input.Clear
+              onClick={() => setSearch("")}
+              title="Limpar pesquisa"
+            />
           )}
-        </div>
+        </Input.Root>
       </div>
 
       {/* Grid de Playlists */}
@@ -167,6 +171,14 @@ export function Playlists() {
 
               {item.description ? (
                 <p className="playlist-desc">{item.description}</p>
+              ) : null}
+
+              {item.isShared ? (
+                <p className="playlist-desc" style={{ color: "#888888" }}>
+                  {item.userId === activeProfile?.id || !item.ownerName
+                    ? "Compartilhada"
+                    : `Compartilhada por ${item.ownerName}`}
+                </p>
               ) : null}
 
               <div className="playlist-stats">
@@ -217,21 +229,22 @@ export function Playlists() {
 
                 {/* Campos de Input */}
                 <div className="modal-fields">
-                  <input
-                    type="text"
-                    autoFocus
-                    placeholder="Nome da playlist"
-                    className="modal-input"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                    required
-                  />
-                  <textarea
-                    placeholder="Descrição da playlist"
-                    className="modal-textarea"
-                    value={newDesc}
-                    onChange={(e) => setNewDesc(e.target.value)}
-                  />
+                  <Input.Root size="md" className="modal-input">
+                    <Input.Field
+                      autoFocus
+                      placeholder="Nome da playlist"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                      required
+                    />
+                  </Input.Root>
+                  <Input.Root multiline className="modal-textarea">
+                    <Input.Textarea
+                      placeholder="Descrição da playlist"
+                      value={newDesc}
+                      onChange={(e) => setNewDesc(e.target.value)}
+                    />
+                  </Input.Root>
                 </div>
               </div>
 

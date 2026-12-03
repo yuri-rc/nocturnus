@@ -1,0 +1,152 @@
+.manual-link-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.manual-link-modal-box {
+  width: 520px;
+  max-width: 90vw;
+  background: #202020;
+  border: 1px solid #2a2a2a;
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  font-family: "Outfit", sans-serif;
+}
+
+.manual-link-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.manual-link-header h2 {
+  font-family: "Outfit", sans-serif;
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0;
+}
+
+.manual-link-close-btn {
+  background: transparent;
+  border: none;
+  color: #888888;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 50%;
+  transition: color 0.15s;
+}
+
+.manual-link-close-btn:hover:not(:disabled) {
+  color: #ffffff;
+}
+
+.manual-link-close-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.manual-link-track-context {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.manual-link-track-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.manual-link-track-artist {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: #888888;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.manual-link-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.manual-link-error {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #ffffff;
+}
+
+.manual-link-error svg {
+  color: #888888;
+  flex-shrink: 0;
+}
+
+.manual-link-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.manual-link-btn-cancel,
+.manual-link-btn-submit {
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+
+.manual-link-btn-cancel {
+  background: transparent;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.manual-link-btn-cancel:hover:not(:disabled) {
+  border-color: #888888;
+}
+
+.manual-link-btn-submit {
+  background: #521a41;
+  border: 1px solid #fd59ca;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.manual-link-btn-submit:disabled,
+.manual-link-btn-cancel:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

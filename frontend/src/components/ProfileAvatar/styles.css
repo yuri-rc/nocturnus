@@ -1,0 +1,40 @@
+.profile-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-weight: 700;
+  user-select: none;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease;
+}
+
+.profile-avatar--lg {
+  width: 128px;
+  height: 128px;
+  border-radius: 12px;
+  font-size: 48px;
+  line-height: 1;
+}
+
+.profile-avatar--modal {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+  font-size: 28px;
+  line-height: 1;
+}
+
+.profile-avatar--sm {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.profile-avatar--active {
+  border: 2px solid #fd59ca;
+}

@@ -4,6 +4,7 @@ import * as Ph from "phosphor-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useContext } from "react";
 import { SearchContext } from "../../context/SearchContext";
+import { Input } from "../../components/Input";
 
 export default function Header() {
   const navigate = useNavigate();
@@ -86,31 +87,21 @@ export default function Header() {
         </div>
 
         {/* Input de Pesquisa */}
-        <div className="titlebar-search-box">
-          <Ph.MagnifyingGlass
-            size={24}
-            weight="bold"
-            className="search-box-icon"
-          />
-          <input
-            type="text"
-            className="search-box-input"
+        <Input.Root size="lg" className="titlebar-search-box">
+          <Input.Icon icon={Ph.MagnifyingGlass} size={24} />
+          <Input.Field
             placeholder="Pesquisar música/álbum/artista"
             value={query}
             onChange={(e) => handleSearchChange(e.target.value)}
             onFocus={handleSearchFocus}
           />
           {query && (
-            <button
-              type="button"
-              className="search-clear-btn"
+            <Input.Clear
               onClick={() => setQuery("")}
               title="Limpar pesquisa"
-            >
-              <Ph.X size={14} weight="bold" />
-            </button>
+            />
           )}
-        </div>
+        </Input.Root>
       </div>
 
       {/* Direita: Controles de Janela */}

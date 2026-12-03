@@ -4,7 +4,14 @@ import * as Ph from "phosphor-react";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { useWs } from "../../context/WsContext";
 import { useNavigate, useLocation } from "react-router-dom";
-import { streamUrl, syncPlaybackQueue } from "../../api/client";
+import {
+  streamUrl,
+  syncPlaybackQueue,
+  coverUrl,
+  getTracksBatch,
+  recordPlay,
+} from "../../api/client";
+import { Track } from "../../screens/Album";
 import { ProgressBar } from "../../components/ProgressBar";
 import { VolumeControl } from "./VolumeControl";
 
@@ -17,6 +24,7 @@ export function Player() {
   const {
     playing,
     playlist,
+    setPlaylist,
     setPlaying,
     currentTime,
     setCurrentTime,
@@ -25,6 +33,7 @@ export function Player() {
   } = useContext(PlaylistContext);
 
   const {
+    deviceId,
     sessionId,
     role,
     remoteState,
@@ -32,6 +41,9 @@ export function Player() {
     setDeviceModalOpen,
     sendCommand,
     sendStateUpdate,
+    getServerNow,
+    lastCommand,
+    playInstanceId,
   } = useWs();
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -44,7 +56,59 @@ export function Player() {
     () => localStorage.getItem("muted") === "1",
   );
 
+  const isApplyingRemote = useRef(false);
+  const pendingRemoteSeekRef = useRef<number | null>(null);
+  const lastStateSyncAt = useRef(0);
+  const lastTrackChangeAtRef = useRef(0);
+  const trackCacheRef = useRef<Map<string, Track>>(new Map());
+  const inFlightBatchRef = useRef<Set<string>>(new Set());
+  const [controllerTime, setControllerTime] = useState(0);
   const isController = sessionId !== null && role === "controller";
+  const prefetch1Ref = useRef<HTMLAudioElement>(null);
+  const prefetch2Ref = useRef<HTMLAudioElement>(null);
+  const prefetchedIds = useRef<{ next1: string | null; next2: string | null }>({
+    next1: null,
+    next2: null,
+  });
+
+  const isStubTrack = (t: Track | null | undefined): boolean =>
+    !t || !t.title || t.title === t.id || t.title === "Faixa" || !t.artist?.name;
+
+  const hydrateMissingTracks = (ids: string[]) => {
+    const missing = ids.filter(
+      (id) =>
+        id &&
+        !inFlightBatchRef.current.has(id) &&
+        !trackCacheRef.current.has(id),
+    );
+    if (missing.length === 0) return;
+    missing.forEach((id) => inFlightBatchRef.current.add(id));
+    getTracksBatch(missing)
+      .then((tracks) => {
+        if (tracks.length === 0) return;
+        const map = new Map<string, Track>();
+        for (const t of tracks) {
+          trackCacheRef.current.set(t.id, t);
+          map.set(t.id, t);
+        }
+        setPlaylist((prev) => prev.map((item) => map.get(item.id) ?? item));
+        setPlaying((prev) => (prev && map.has(prev.id) ? map.get(prev.id)! : prev));
+      })
+      .finally(() => {
+        missing.forEach((id) => inFlightBatchRef.current.delete(id));
+      });
+  };
+
+  const buildTrackPayload = (t: Track, fallbackDuration = 0) => ({
+    trackId: t.id,
+    title: t.title,
+    artist: t.artist?.name || "",
+    album: t.album?.title || "",
+    coverUrl: t.coverPath
+      ? t.coverPath.replace(/^http:\/\/(localhost|127\.0\.0\.1):3000/, "")
+      : undefined,
+    duration: t.duration || fallbackDuration || 0,
+  });
 
   const canSkip = playlist.length > 1;
   const currentIndex = playlist.findIndex((t) => t.id === playing?.id);
@@ -83,6 +147,9 @@ export function Player() {
       if (audioRef.current) {
         audioRef.current.currentTime = newTime;
       }
+      if (sessionId && !isApplyingRemote.current) {
+        sendCommand("SEEK", { currentTime: newTime });
+      }
     }
   };
 
@@ -99,11 +166,282 @@ export function Player() {
     } else {
       if (isPlaying) {
         audioRef.current?.pause();
+        if (sessionId && !isApplyingRemote.current) sendCommand("PAUSE");
       } else {
-        audioRef.current?.play();
+        audioRef.current?.play().catch(() => {});
+        if (sessionId && !isApplyingRemote.current && playing) {
+          sendCommand("PLAY", {
+            ...buildTrackPayload(playing, duration),
+            currentTime: audioRef.current?.currentTime ?? currentTime,
+            queue: playlist.map((t) => t.id),
+          });
+        }
       }
     }
   };
+
+  const buildStubOrCachedTrack = (
+    tid: string,
+    rt?: {
+      trackId: string;
+      title: string;
+      artist: string;
+      album: string;
+      coverUrl?: string;
+      duration: number;
+    },
+  ): Track => {
+    const cached = trackCacheRef.current.get(tid);
+    if (cached && !isStubTrack(cached)) return cached;
+    const existing = playlist.find((t) => t.id === tid && !isStubTrack(t));
+    if (existing) {
+      trackCacheRef.current.set(tid, existing);
+      return existing;
+    }
+    const isCurrent = rt && tid === rt.trackId;
+    return {
+      id: tid,
+      title: isCurrent && rt.title && rt.title !== tid ? rt.title : "Carregando...",
+      artist: {
+        id: "",
+        name: isCurrent ? rt.artist : "",
+        coverPath: "",
+      },
+      album: {
+        id: "",
+        title: isCurrent ? rt.album : "",
+        coverPath: "",
+      },
+      coverPath:
+        coverUrl(isCurrent ? rt.coverUrl : undefined, { trackId: tid }) || "",
+      duration: isCurrent ? rt.duration : 0,
+      formattedDuration: formatTime(isCurrent ? rt.duration : 0),
+      filePath: "",
+      trackNumber: 1,
+      fileSize: null,
+      bitrate: null,
+      spotifyId: null,
+      deezerId: null,
+      isrc: null,
+      popularity: null,
+      previewUrl: null,
+      createdAt: "",
+      lyrics: null,
+    } as Track;
+  };
+
+  const syncQueueFromIds = (
+    queueIds: string[],
+    rt?: {
+      trackId: string;
+      title: string;
+      artist: string;
+      album: string;
+      coverUrl?: string;
+      duration: number;
+    },
+  ) => {
+    if (!queueIds || queueIds.length === 0) return;
+    const currentIds = playlist.map((t) => t.id);
+    if (JSON.stringify(currentIds) !== JSON.stringify(queueIds)) {
+      const missingIds: string[] = [];
+      const newPlaylist = queueIds.map((tid) => {
+        const resolved = buildStubOrCachedTrack(tid, rt);
+        if (isStubTrack(resolved)) missingIds.push(tid);
+        return resolved;
+      });
+      setPlaylist(newPlaylist);
+      if (missingIds.length > 0) {
+        hydrateMissingTracks(missingIds);
+      }
+    }
+  };
+
+  // Synchronize remoteState updates on Player and Controller devices
+  useEffect(() => {
+    if (!remoteState || !sessionId) return;
+    if (
+      !isController &&
+      remoteState.fromDeviceId &&
+      deviceId &&
+      remoteState.fromDeviceId === deviceId
+    ) {
+      return; // Ignore our own echo in player mode
+    }
+
+    const rt = remoteState.currentTrack;
+
+    if (isController) {
+      if (rt && (rt.trackId !== playing?.id || isStubTrack(playing))) {
+        const resolved = buildStubOrCachedTrack(rt.trackId, rt);
+        setPlaying(resolved);
+        if (isStubTrack(resolved)) {
+          hydrateMissingTracks([rt.trackId]);
+        }
+      }
+      if (remoteState.queue && remoteState.queue.length > 0) {
+        syncQueueFromIds(remoteState.queue, rt);
+      }
+      return;
+    }
+
+    isApplyingRemote.current = true;
+    const delta =
+      remoteState.isPlaying && remoteState.timestamp
+        ? Math.max(0, (getServerNow() - remoteState.timestamp) / 1000)
+        : 0;
+    const rawSyncedTime = (remoteState.currentTime ?? 0) + delta;
+    const syncedTime =
+      rt?.duration && rt.duration > 0
+        ? Math.min(rawSyncedTime, rt.duration)
+        : rawSyncedTime;
+
+    if (rt && rt.trackId !== playing?.id) {
+      pendingRemoteSeekRef.current = syncedTime > 0 ? syncedTime : null;
+      const resolved = buildStubOrCachedTrack(rt.trackId, rt);
+      setPlaying(resolved);
+      if (isStubTrack(resolved)) {
+        hydrateMissingTracks([rt.trackId]);
+      }
+      if (typeof remoteState.currentTime === "number") {
+        setCurrentTime(syncedTime);
+      }
+      setIsPlaying(remoteState.isPlaying);
+    } else {
+      if (rt && isStubTrack(playing)) {
+        const resolved = buildStubOrCachedTrack(rt.trackId, rt);
+        if (!isStubTrack(resolved)) setPlaying(resolved);
+        else hydrateMissingTracks([rt.trackId]);
+      }
+      if (remoteState.isPlaying !== isPlaying) {
+        if (remoteState.isPlaying) {
+          audioRef.current?.play().catch(() => {});
+          setIsPlaying(true);
+        } else {
+          audioRef.current?.pause();
+          setIsPlaying(false);
+        }
+      }
+      if (
+        typeof remoteState.currentTime === "number" &&
+        audioRef.current &&
+        Math.abs(audioRef.current.currentTime - syncedTime) > 2.0
+      ) {
+        const recentlyChanged = Date.now() - lastTrackChangeAtRef.current < 1500;
+        if (
+          !(
+            recentlyChanged &&
+            syncedTime < 1.0 &&
+            audioRef.current.currentTime > 0.5
+          )
+        ) {
+          audioRef.current.currentTime = syncedTime;
+          setCurrentTime(syncedTime);
+        }
+      }
+    }
+
+    // Synchronize Queue if remoteState has a queue
+    if (remoteState.queue && remoteState.queue.length > 0) {
+      syncQueueFromIds(remoteState.queue, rt);
+    }
+
+    const timer = setTimeout(() => {
+      isApplyingRemote.current = false;
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [remoteState, sessionId, isController, deviceId]);
+
+  // React to incoming remote COMMANDs on Player device
+  useEffect(() => {
+    if (!lastCommand || isController || !sessionId) return;
+    isApplyingRemote.current = true;
+    const { action, payload, timestamp } = lastCommand;
+    const delta = timestamp
+      ? Math.max(0, (getServerNow() - timestamp) / 1000)
+      : 0;
+
+    if (action === "PAUSE") {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+    } else if (action === "PLAY") {
+      if (Array.isArray(payload?.queue) && payload.queue.length > 0) {
+        syncQueueFromIds(payload.queue, payload?.trackId ? payload : undefined);
+      }
+      if (payload?.trackId && payload.trackId !== playing?.id) {
+        const targetPos =
+          typeof payload?.currentTime === "number"
+            ? payload.currentTime + delta
+            : 0;
+        pendingRemoteSeekRef.current = targetPos > 0 ? targetPos : null;
+        const resolved = buildStubOrCachedTrack(payload.trackId, payload);
+        setPlaying(resolved);
+        if (isStubTrack(resolved)) {
+          hydrateMissingTracks([payload.trackId]);
+        }
+        setCurrentTime(targetPos);
+        setIsPlaying(true);
+      } else {
+        if (
+          typeof payload?.currentTime === "number" &&
+          audioRef.current &&
+          (!payload?.trackId || payload.trackId === playing?.id)
+        ) {
+          const target = payload.currentTime + delta;
+          audioRef.current.currentTime = target;
+          setCurrentTime(target);
+        }
+        audioRef.current?.play().catch(() => {});
+        setIsPlaying(true);
+      }
+    } else if (action === "REORDER_QUEUE" && Array.isArray(payload?.queue)) {
+      syncQueueFromIds(payload.queue);
+    } else if (action === "SEEK" && typeof payload?.currentTime === "number") {
+      const target = payload.currentTime + delta;
+      if (audioRef.current) audioRef.current.currentTime = target;
+      setCurrentTime(target);
+    } else if (action === "NEXT" && playlist.length > 0) {
+      const next = playlist[currentIndex + 1];
+      if (next) setPlaying(next);
+    } else if (action === "PREV" && playlist.length > 0) {
+      const prev = playlist[currentIndex - 1];
+      if (prev) setPlaying(prev);
+    }
+
+    const timer = setTimeout(() => {
+      isApplyingRemote.current = false;
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [lastCommand, isController, sessionId]);
+
+  // Smooth real-time timeline interpolation in Controller mode
+  useEffect(() => {
+    if (!isController) return;
+    const baseTime = remoteState?.currentTime ?? 0;
+    const baseTs = remoteState?.timestamp ?? getServerNow();
+    const maxDur = remoteState?.currentTrack?.duration || 0;
+
+    const update = () => {
+      if (!remoteState?.isPlaying) {
+        setControllerTime(baseTime);
+        return;
+      }
+      const elapsed = Math.max(0, (getServerNow() - baseTs) / 1000);
+      const next = baseTime + elapsed;
+      setControllerTime(maxDur > 0 ? Math.min(next, maxDur) : next);
+    };
+
+    update();
+    if (!remoteState?.isPlaying) return;
+    const interval = window.setInterval(update, 500);
+    return () => clearInterval(interval);
+  }, [
+    isController,
+    remoteState?.currentTime,
+    remoteState?.isPlaying,
+    remoteState?.timestamp,
+    remoteState?.currentTrack?.duration,
+  ]);
 
   const toggleMute = () => setMuted((m) => !m);
 
@@ -129,26 +467,75 @@ export function Player() {
     localStorage.setItem("muted", muted ? "1" : "0");
   }, [volume, muted]);
 
-  const canNext = useMemo(
-    () => currentIndex >= 0 && currentIndex < playlist.length - 1,
-    [currentIndex, playlist.length],
-  );
-  const canPrev = useMemo(
-    () => currentIndex > 0 && playlist.length > 0,
-    [currentIndex, playlist.length],
-  );
+  const canNext = useMemo(() => {
+    if (isController) {
+      const q = remoteState?.queue ?? [];
+      const tid = remoteState?.currentTrack?.trackId;
+      const idx = tid ? q.indexOf(tid) : -1;
+      return idx >= 0 && idx < q.length - 1;
+    }
+    return currentIndex >= 0 && currentIndex < playlist.length - 1;
+  }, [
+    isController,
+    remoteState?.queue,
+    remoteState?.currentTrack?.trackId,
+    currentIndex,
+    playlist.length,
+  ]);
+
+  const canPrev = useMemo(() => {
+    if (isController) {
+      const q = remoteState?.queue ?? [];
+      const tid = remoteState?.currentTrack?.trackId;
+      const idx = tid ? q.indexOf(tid) : -1;
+      return idx > 0 && q.length > 0;
+    }
+    return currentIndex > 0 && playlist.length > 0;
+  }, [
+    isController,
+    remoteState?.queue,
+    remoteState?.currentTrack?.trackId,
+    currentIndex,
+    playlist.length,
+  ]);
 
   useEffect(() => {
     if (isController || !audioRef.current || !playing) return;
+    lastTrackChangeAtRef.current = Date.now();
     const url = streamUrl(playing.id);
     audioRef.current.src = url;
     audioRef.current.load();
-    audioRef.current.play().catch(() => {});
+    const shouldPlay =
+      !isApplyingRemote.current || remoteState?.isPlaying !== false;
+    if (shouldPlay) {
+      audioRef.current.play().catch(() => {});
+    } else {
+      audioRef.current.pause();
+    }
 
-    setCurrentTime(0);
-    audioRef.current.addEventListener("loadedmetadata", () => {
-      setDuration(audioRef.current?.duration || 0);
+    const initialSeek = pendingRemoteSeekRef.current ?? 0;
+    pendingRemoteSeekRef.current = null;
+    setCurrentTime(initialSeek);
+
+    const onLoadedMetadata = () => {
+      if (!audioRef.current) return;
+      setDuration(audioRef.current.duration || playing.duration || 0);
+      if (initialSeek > 0) {
+        audioRef.current.currentTime = initialSeek;
+      }
+    };
+    audioRef.current.addEventListener("loadedmetadata", onLoadedMetadata, {
+      once: true,
     });
+
+    if (sessionId && !isApplyingRemote.current) {
+      const trackPayload = buildTrackPayload(playing, duration);
+      sendCommand("PLAY", {
+        ...trackPayload,
+        currentTime: 0,
+        queue: playlist.map((t) => t.id),
+      });
+    }
   }, [playing?.id, isController]);
 
   useEffect(() => {
@@ -158,36 +545,73 @@ export function Player() {
         playlist.map((t) => ({ trackId: t.id })),
       );
     }
+    if (
+      sessionId &&
+      !isController &&
+      !isApplyingRemote.current &&
+      playlist.length > 0
+    ) {
+      const ids = playlist.map((t) => t.id);
+      const remoteIds = remoteState?.queue ?? [];
+      if (JSON.stringify(ids) !== JSON.stringify(remoteIds)) {
+        sendCommand("REORDER_QUEUE", { queue: ids });
+      }
+    }
   }, [playlist, currentIndex]);
 
+  // Pré-carregamento imediato na RAM: Pool Deslizante (Next +1 e Next +2)
   useEffect(() => {
-    if (sessionId && role === "player" && playing && isPlaying) {
-      sendStateUpdate({
-        currentTrack: {
-          trackId: playing.id,
-          title: playing.title,
-          artist: playing.artist?.name || "",
-          album: playing.album?.title || "",
-          coverUrl: playing.coverPath,
-          duration: duration || 0,
-        },
-        currentTime: Math.floor(currentTime),
-        isPlaying: true,
-        queue: playlist.map((t) => t.id),
-      });
+    if (isController || currentIndex < 0 || playlist.length <= 1) {
+      if (prefetch1Ref.current) {
+        prefetch1Ref.current.removeAttribute("src");
+        prefetch1Ref.current.load();
+      }
+      if (prefetch2Ref.current) {
+        prefetch2Ref.current.removeAttribute("src");
+        prefetch2Ref.current.load();
+      }
+      prefetchedIds.current = { next1: null, next2: null };
+      return;
     }
-  }, [currentTime, isPlaying, playing?.id, sessionId, role]);
 
-  useEffect(() => {
-    let interval: NodeJS.Timeout;
-
-    if (!isController && isPlaying && audioRef.current) {
-      interval = setInterval(() => {
-        setCurrentTime((prev) => prev + 1);
-      }, 1000);
+    // Next +1
+    const next1 = playlist[currentIndex + 1];
+    if (next1 && next1.id !== prefetchedIds.current.next1) {
+      prefetchedIds.current.next1 = next1.id;
+      if (prefetch1Ref.current) {
+        prefetch1Ref.current.src = streamUrl(next1.id);
+        prefetch1Ref.current.load();
+      }
+    } else if (!next1 && prefetch1Ref.current && prefetchedIds.current.next1) {
+      prefetchedIds.current.next1 = null;
+      prefetch1Ref.current.removeAttribute("src");
+      prefetch1Ref.current.load();
     }
-    return () => clearInterval(interval);
-  }, [isPlaying, duration, isController]);
+
+    // Next +2
+    const next2 = playlist[currentIndex + 2];
+    if (next2 && next2.id !== prefetchedIds.current.next2) {
+      prefetchedIds.current.next2 = next2.id;
+      if (prefetch2Ref.current) {
+        prefetch2Ref.current.src = streamUrl(next2.id);
+        prefetch2Ref.current.load();
+      }
+    } else if (!next2 && prefetch2Ref.current && prefetchedIds.current.next2) {
+      prefetchedIds.current.next2 = null;
+      prefetch2Ref.current.removeAttribute("src");
+      prefetch2Ref.current.load();
+    }
+  }, [currentIndex, playlist, isController]);
+
+  const handleTimeUpdate = () => {
+    if (!audioRef.current || isController) return;
+    const curr = audioRef.current.currentTime;
+    const dur = audioRef.current.duration;
+    setCurrentTime(curr);
+    if (dur && !isNaN(dur) && dur !== duration) {
+      setDuration(dur);
+    }
+  };
 
   const displayTrack =
     isController && remoteState?.currentTrack
@@ -208,23 +632,171 @@ export function Player() {
     ? (remoteState?.isPlaying ?? false)
     : isPlaying;
 
-  const effectiveCurrentTime = isController
-    ? (remoteState?.currentTime ?? 0)
-    : currentTime;
+  const effectiveCurrentTime = isController ? controllerTime : currentTime;
 
   const effectiveDuration =
     isController && remoteState?.currentTrack?.duration
       ? remoteState.currentTrack.duration
       : duration;
 
+  const activeTrackId = isController
+    ? (remoteState?.currentTrack?.trackId ?? null)
+    : (playing?.id ?? null);
+
+  const playAccRef = useRef<{
+    trackId: string;
+    duration: number;
+    accumulatedSec: number;
+    clientEventId: string;
+    playInstanceId: string | null;
+    initialFlushed: boolean;
+    finalFlushed: boolean;
+  } | null>(null);
+
+  const genClientEventId = () =>
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+  const flushPlayAcc = (
+    acc: NonNullable<typeof playAccRef.current>,
+    final: boolean,
+  ) => {
+    const listenedSeconds = Math.floor(acc.accumulatedSec);
+    const minThreshold =
+      acc.duration > 0 ? Math.min(30, Math.floor(acc.duration * 0.5)) : 30;
+    if (listenedSeconds < minThreshold) return;
+    if (final && acc.finalFlushed) return;
+    if (!final && acc.initialFlushed) return;
+
+    if (final) {
+      acc.finalFlushed = true;
+    } else {
+      acc.initialFlushed = true;
+    }
+
+    const completed =
+      acc.duration > 0 && listenedSeconds >= acc.duration * 0.85;
+    recordPlay({
+      trackId: acc.trackId,
+      listenedSeconds,
+      completed,
+      deviceId: deviceId || undefined,
+      playInstanceId: acc.playInstanceId || undefined,
+      clientEventId: acc.clientEventId,
+    });
+  };
+
+  useEffect(() => {
+    if (playAccRef.current && playAccRef.current.trackId !== activeTrackId) {
+      flushPlayAcc(playAccRef.current, true);
+      playAccRef.current = null;
+    }
+    if (activeTrackId && !playAccRef.current) {
+      playAccRef.current = {
+        trackId: activeTrackId,
+        duration: effectiveDuration || playing?.duration || 0,
+        accumulatedSec: 0,
+        clientEventId: genClientEventId(),
+        playInstanceId: playInstanceId || null,
+        initialFlushed: false,
+        finalFlushed: false,
+      };
+    }
+  }, [activeTrackId]);
+
+  useEffect(() => {
+    if (!playAccRef.current || playAccRef.current.trackId !== activeTrackId) {
+      return;
+    }
+    const dur = effectiveDuration || playing?.duration || 0;
+    if (dur > 0) playAccRef.current.duration = dur;
+    if (playInstanceId && !playAccRef.current.playInstanceId) {
+      playAccRef.current.playInstanceId = playInstanceId;
+    }
+  }, [activeTrackId, effectiveDuration, playing?.duration, playInstanceId]);
+
+  useEffect(() => {
+    if (!activeTrackId) return;
+    if (!effectiveIsPlaying) {
+      const pauseTimer = window.setTimeout(() => {
+        if (playAccRef.current) {
+          flushPlayAcc(playAccRef.current, false);
+        }
+      }, 10_000);
+      return () => clearTimeout(pauseTimer);
+    }
+
+    let lastTick = Date.now();
+    const interval = window.setInterval(() => {
+      const now = Date.now();
+      const deltaSec = Math.min(1.5, Math.max(0, (now - lastTick) / 1000));
+      lastTick = now;
+
+      if (!isController) {
+        const audio = audioRef.current;
+        if (!audio || audio.paused || audio.seeking || audio.readyState < 2) {
+          return;
+        }
+      }
+
+      const acc = playAccRef.current;
+      if (!acc || acc.trackId !== activeTrackId) return;
+
+      acc.accumulatedSec += deltaSec;
+      const minThreshold =
+        acc.duration > 0 ? Math.min(30, Math.floor(acc.duration * 0.5)) : 30;
+      if (!acc.initialFlushed && acc.accumulatedSec >= minThreshold) {
+        flushPlayAcc(acc, false);
+      }
+    }, 500);
+
+    return () => clearInterval(interval);
+  }, [activeTrackId, effectiveIsPlaying, isController]);
+
+  useEffect(() => {
+    const handlePauseLocal = () => {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+    };
+    window.addEventListener("nocturnus:pause-local-audio", handlePauseLocal);
+    return () => {
+      window.removeEventListener("nocturnus:pause-local-audio", handlePauseLocal);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      if (playAccRef.current) {
+        flushPlayAcc(playAccRef.current, true);
+      }
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      if (playAccRef.current) {
+        flushPlayAcc(playAccRef.current, true);
+      }
+    };
+  }, []);
+
   return (
     <footer className="main-footer">
       <audio
         ref={audioRef}
+        onTimeUpdate={handleTimeUpdate}
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
-        onEnded={playNext}
+        onEnded={() => {
+          if (playAccRef.current) {
+            flushPlayAcc(playAccRef.current, true);
+          }
+          playNext();
+        }}
       />
+      <audio ref={prefetch1Ref} preload="auto" muted style={{ display: "none" }} />
+      <audio ref={prefetch2Ref} preload="auto" muted style={{ display: "none" }} />
       <section style={{ flex: 1, overflow: "hidden" }}>
         {!!displayTrack && (
           <>
@@ -244,7 +816,7 @@ export function Player() {
         <div>
           <Ph.Shuffle size={32} weight="bold" />
           <div>
-            <button onClick={playPrevious} disabled={!canPrev && !isController}>
+            <button onClick={playPrevious} disabled={!canPrev}>
               <Ph.SkipBack size={32} weight="fill" />
             </button>
             <button
@@ -260,7 +832,7 @@ export function Player() {
                 <Ph.Square size={32} weight="fill" />
               )}
             </button>
-            <button onClick={playNext} disabled={!canNext && !isController}>
+            <button onClick={playNext} disabled={!canNext}>
               <Ph.SkipForward size={32} weight="fill" />
             </button>
           </div>
@@ -292,27 +864,37 @@ export function Player() {
           className={`queue-button${queueOpen ? " active" : ""}`}
           aria-pressed={queueOpen}
           aria-label="Fila"
-          onClick={() => setQueueOpen(!queueOpen)}
+          onClick={() => {
+            const next = !queueOpen;
+            setQueueOpen(next);
+            if (next) setDeviceModalOpen(false);
+          }}
         >
           <Ph.Queue size={24} weight="bold" />
         </button>
         <button
-          className={`player-action${sessionId ? " active-session" : ""}`}
+          className={`player-action${deviceModalOpen ? " active" : ""}`}
+          aria-pressed={deviceModalOpen}
           aria-label="Dispositivos"
           title={
             sessionId
               ? `Conectado à sessão (${role === "player" ? "🔊 Player" : "🔇 Controller"})`
               : "Conectar a um dispositivo"
           }
-          onClick={() => setDeviceModalOpen(!deviceModalOpen)}
+          onClick={() => {
+            const next = !deviceModalOpen;
+            setDeviceModalOpen(next);
+            if (next) setQueueOpen(false);
+          }}
         >
-          <Ph.Monitor size={24} weight={sessionId ? "fill" : "bold"} />
+          <Ph.Monitor size={24} weight="bold" />
         </button>
         <VolumeControl
           volume={volume}
           muted={muted}
           onToggleMute={toggleMute}
           onVolumeChange={handleVolume}
+          disabled={isController}
         />
       </section>
     </footer>

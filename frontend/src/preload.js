@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   toggleMaximize: () => ipcRenderer.send('window-toggle-maximize'),
   close: () => ipcRenderer.send('window-close'),
   isMaximized: () => ipcRenderer.invoke('window-is-maximized'),
+  getDeviceInfo: () => ipcRenderer.invoke('get-device-info'),
   onMaximize: (cb) => ipcRenderer.on('window-maximized', cb),
   onUnmaximize: (cb) => ipcRenderer.on('window-unmaximized', cb),
   removeAllWindowListeners: () => {

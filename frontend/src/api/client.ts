@@ -3,12 +3,101 @@ import type { Album as AppAlbum, Artist as AppArtist } from "../screens/Home";
 import type { Track as AppTrack } from "../screens/Album";
 
 export const API_BASE = "http://localhost:3000";
-export const USER_ID = "IIOBkClq89zH";
+export const ACTIVE_PROFILE_STORAGE_KEY = "nocturnus_active_profile";
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  color: string;
+  avatar_url?: string | null;
+  created_at?: number;
+}
+
+export function getStoredProfile(): UserProfile | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.id === "string" && typeof parsed.name === "string") {
+      return {
+        id: parsed.id,
+        name: parsed.name,
+        color: parsed.color || "#521A41",
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function setStoredProfile(profile: UserProfile | null): void {
+  if (profile) {
+    localStorage.setItem(
+      ACTIVE_PROFILE_STORAGE_KEY,
+      JSON.stringify({ id: profile.id, name: profile.name, color: profile.color }),
+    );
+  } else {
+    localStorage.removeItem(ACTIVE_PROFILE_STORAGE_KEY);
+  }
+}
+
+let onUserNotFoundCallback: (() => void) | null = null;
+export function setOnUserNotFoundHandler(cb: (() => void) | null): void {
+  onUserNotFoundCallback = cb;
+}
 
 const http = axios.create({
   baseURL: API_BASE,
-  headers: { "X-User-Id": USER_ID },
 });
+
+http.interceptors.request.use((config) => {
+  const profile = getStoredProfile();
+  if (profile?.id) {
+    config.headers = config.headers || {};
+    config.headers["X-User-Id"] = profile.id;
+  }
+  return config;
+});
+
+http.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const errCode = error?.response?.data?.error;
+    if (status === 404 && errCode === "USER_NOT_FOUND") {
+      setStoredProfile(null);
+      onUserNotFoundCallback?.();
+    }
+    return Promise.reject(error);
+  },
+);
+
+export async function getUsers(): Promise<UserProfile[]> {
+  const { data } = await http.get("/api/users");
+  return (data.users || []).map((u: any) => ({
+    id: u.id,
+    name: u.name,
+    color: u.color || "#521A41",
+    avatar_url: u.avatar_url ?? null,
+    created_at: u.created_at,
+  }));
+}
+
+export async function createUser(name: string): Promise<UserProfile> {
+  const { data: u } = await http.post("/api/users", { name: name.trim() });
+  return {
+    id: u.id,
+    name: u.name,
+    color: u.color || "#521A41",
+    avatar_url: u.avatar_url ?? null,
+    created_at: u.created_at,
+  };
+}
+
+export async function deleteUser(id: string): Promise<void> {
+  await http.delete(`/api/users/${encodeURIComponent(id)}`);
+}
 
 function formatDuration(sec?: number | null): string {
   if (!sec || sec <= 0) return "0:00";
@@ -164,12 +253,38 @@ export async function getAlbumTracks(id: string): Promise<AppTrack[]> {
   );
 }
 
+export async function getTracksBatch(ids: string[]): Promise<AppTrack[]> {
+  const cleanIds = Array.from(
+    new Set(ids.filter((id) => typeof id === "string" && id.trim().length > 0)),
+  );
+  if (cleanIds.length === 0) return [];
+  const results: AppTrack[] = [];
+  for (let i = 0; i < cleanIds.length; i += 100) {
+    const chunk = cleanIds.slice(i, i + 100);
+    try {
+      const { data } = await http.post("/api/tracks/batch", { ids: chunk });
+      for (const t of data.tracks || []) {
+        results.push(
+          mapTrack(t, {
+            artistName: t.artist_name || "Desconhecido",
+            albumTitle: t.album_title || "Álbum",
+          }),
+        );
+      }
+    } catch {
+      // ignore batch error
+    }
+  }
+  return results;
+}
+
 export async function deleteAlbum(id: string): Promise<void> {
   await http.delete(`/api/albums/${id}`);
 }
 
 export function streamUrl(id: string): string {
-  return `${API_BASE}/api/tracks/${id}/stream?userId=${encodeURIComponent(USER_ID)}`;
+  const userId = getStoredProfile()?.id || "";
+  return `${API_BASE}/api/tracks/${id}/stream?userId=${encodeURIComponent(userId)}`;
 }
 
 export async function getArtists(): Promise<AppArtist[]> {
@@ -245,6 +360,9 @@ export interface AppPlaylist {
   trackCount: number;
   totalDurationSeconds: number;
   createdAt: string;
+  userId?: string;
+  isShared?: boolean;
+  ownerName?: string | null;
 }
 
 export interface AppPlaylistDetails extends AppPlaylist {
@@ -268,6 +386,9 @@ export async function getPlaylists(): Promise<AppPlaylist[]> {
     trackCount: p.track_count || 0,
     totalDurationSeconds: p.total_duration || 0,
     createdAt: p.created_at ? new Date(p.created_at * 1000).toISOString() : "",
+    userId: p.user_id,
+    isShared: Boolean(p.is_shared),
+    ownerName: p.ownerName ?? null,
   }));
 }
 
@@ -296,6 +417,9 @@ export async function createPlaylist(
     trackCount: p.track_count || 0,
     totalDurationSeconds: p.total_duration || 0,
     createdAt: p.created_at ? new Date(p.created_at * 1000).toISOString() : "",
+    userId: p.user_id,
+    isShared: Boolean(p.is_shared),
+    ownerName: p.ownerName ?? null,
   };
 }
 
@@ -324,8 +448,21 @@ export async function getPlaylist(id: string): Promise<AppPlaylistDetails> {
     totalDurationSeconds:
       p.total_duration || tracks.reduce((sum, t) => sum + (t.duration || 0), 0),
     createdAt: p.created_at ? new Date(p.created_at * 1000).toISOString() : "",
+    userId: p.user_id,
+    isShared: Boolean(p.is_shared),
+    ownerName: p.ownerName ?? null,
     tracks,
   };
+}
+
+export async function updatePlaylistSharing(
+  id: string,
+  isShared: boolean,
+): Promise<{ isShared: boolean }> {
+  const { data } = await http.patch(`/api/playlists/${id}`, {
+    is_shared: isShared,
+  });
+  return { isShared: Boolean(data.is_shared) };
 }
 
 export async function deletePlaylist(id: string): Promise<void> {
@@ -375,6 +512,30 @@ export async function recordPlayback(
   }
 }
 
+export interface RecordPlayPayload {
+  trackId: string;
+  listenedSeconds: number;
+  completed?: boolean;
+  sourceType?:
+    | "album"
+    | "playlist"
+    | "search"
+    | "favorites"
+    | "tracks"
+    | "track";
+  deviceId?: string;
+  playInstanceId?: string;
+  clientEventId?: string;
+}
+
+export async function recordPlay(payload: RecordPlayPayload): Promise<void> {
+  try {
+    await http.post("/api/plays", payload);
+  } catch (err) {
+    console.warn("Failed to record play:", err);
+  }
+}
+
 export async function getRecentlyPlayed(): Promise<HomeActivityItem[]> {
   const { data } = await http.get("/api/home/recently-played");
   return (data.items || []).map((item: any) => ({
@@ -405,12 +566,43 @@ export async function getFrequentlyPlayed(): Promise<HomeActivityItem[]> {
   }));
 }
 
+export interface HomeDiscoverData {
+  recentAlbums: HomeActivityItem[];
+  artists: HomeActivityItem[];
+  sharedPlaylists: HomeActivityItem[];
+}
+
+function mapHomeItems(items: any[]): HomeActivityItem[] {
+  return (items || []).map((item: any) => ({
+    ...item,
+    coverPath: item.coverPath
+      ? item.coverPath.startsWith("http")
+        ? item.coverPath
+        : coverUrl(item.coverPath)
+      : null,
+    covers: (item.covers || []).map((c: string) =>
+      c.startsWith("http") ? c : coverUrl(c),
+    ),
+  }));
+}
+
+export async function getHomeDiscover(): Promise<HomeDiscoverData> {
+  const { data } = await http.get("/api/home/discover");
+  return {
+    recentAlbums: mapHomeItems(data.recentAlbums || []),
+    artists: mapHomeItems(data.artists || []),
+    sharedPlaylists: mapHomeItems(data.sharedPlaylists || []),
+  };
+}
+
 export interface SearchArtistItem {
   kind: "artist";
   name: string;
   image?: string;
   local: boolean;
 }
+export type ExternalDownloadStatus = "downloaded" | "downloading" | "queued";
+
 export interface SearchAlbumItem {
   kind: "album";
   id?: string;
@@ -419,6 +611,8 @@ export interface SearchAlbumItem {
   cover?: string;
   spotifyId?: string;
   local: boolean;
+  downloadStatus?: ExternalDownloadStatus;
+  localAlbumId?: string;
 }
 export interface SearchTrackItem {
   kind: "track";
@@ -427,10 +621,14 @@ export interface SearchTrackItem {
   artist: string;
   album?: string;
   cover?: string;
+  spotifyId?: string;
   isrc?: string;
   duration?: number;
   albumId?: string;
   local: boolean;
+  downloadStatus?: ExternalDownloadStatus;
+  localAlbumId?: string;
+  localTrackId?: string;
 }
 export type SearchItem = SearchArtistItem | SearchAlbumItem | SearchTrackItem;
 
@@ -465,6 +663,8 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
       cover: coverUrl(al.cover_path || al.image, { albumId: al.id }),
       spotifyId: al.spotifyId,
       local,
+      downloadStatus: al.downloadStatus,
+      localAlbumId: al.localAlbumId,
     });
   }
   for (const t of group?.tracks || []) {
@@ -477,10 +677,14 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
       cover: coverUrl(t.cover_path || t.image || t.albumImage, {
         trackId: t.id,
       }),
+      spotifyId: t.spotifyId || t.id,
       isrc: t.isrc,
       duration: t.duration,
       albumId: t.album_id,
       local,
+      downloadStatus: t.downloadStatus,
+      localAlbumId: t.localAlbumId,
+      localTrackId: t.localTrackId,
     });
   }
   return items;
@@ -511,7 +715,7 @@ export interface DownloadTrackItem {
   album?: string;
   isrc?: string | null;
   duration?: number | null;
-  ytMusicUrl?: string | null;
+  sourceUrl?: string | null;
   query: any;
   retryCount: number;
 }
@@ -547,7 +751,7 @@ export async function getWorkerStatus(): Promise<WorkerStatus> {
 }
 
 export async function retryWithLinks(
-  items: { jobId?: string; query: any; ytMusicUrl: string }[],
+  items: { jobId?: string; query: any; sourceUrl: string }[],
 ): Promise<any> {
   const { data } = await http.post("/api/downloads/retry-with-link", { items });
   return data;
@@ -562,13 +766,243 @@ export async function cancelDownload(jobId: string): Promise<void> {
   await http.post(`/api/downloads/${jobId}/cancel`);
 }
 
+function getDeviceId(): string {
+  let id = localStorage.getItem("nocturnus_device_id");
+  if (!id) {
+    id = "dev_" + Math.random().toString(36).substr(2, 9) + "_" + Date.now();
+    localStorage.setItem("nocturnus_device_id", id);
+  }
+  return id;
+}
+
 export async function syncPlaybackQueue(
   currentIndex: number,
   queue: Array<{ trackId: string }>,
 ): Promise<void> {
   try {
-    await http.post("/api/playback/queue", { currentIndex, queue });
+    const deviceId = getDeviceId();
+    await http.post(
+      "/api/playback/queue",
+      { currentIndex, queue },
+      { headers: { "x-device-id": deviceId } }
+    );
   } catch (err) {
     console.warn("[client] syncPlaybackQueue error:", err);
   }
+}
+
+export type RetrospectivePeriodType = "monthly" | "annual";
+
+export interface RetrospectiveAvailableItem {
+  periodType: RetrospectivePeriodType;
+  periodKey: string;
+  periodLabel: string;
+  generatedAt: number;
+  seenAt: number | null;
+}
+
+export interface RetrospectiveHighlight {
+  periodType: RetrospectivePeriodType;
+  periodKey: string;
+  periodLabel: string;
+  reason: "unseen" | "recent";
+}
+
+export interface RetrospectiveAvailableResponse {
+  available: RetrospectiveAvailableItem[];
+  highlight: RetrospectiveHighlight | null;
+}
+
+export interface SoundtrackItem {
+  trackId: string;
+  title: string;
+  artistName: string;
+  startSeconds: number;
+}
+
+export interface RetrospectiveSoundtrack {
+  intro: SoundtrackItem | null;
+  topTrack: SoundtrackItem | null;
+  topArtist: SoundtrackItem | null;
+  topAlbum: SoundtrackItem | null;
+  summary: SoundtrackItem | null;
+  chapters?: Record<string, SoundtrackItem | null>;
+}
+
+export interface RetrospectiveTopTrackItem {
+  rank: number;
+  trackId: string;
+  title: string;
+  artistName: string;
+  albumTitle: string;
+  coverUrl: string | null;
+  plays: number;
+  totalSeconds: number;
+  duration: number;
+  completionRate: number;
+  peakDay: string;
+  peakDayPlays: number;
+}
+
+export interface RetrospectiveTopArtistItem {
+  rank: number;
+  artistId: string | null;
+  name: string;
+  coverUrl: string | null;
+  plays: number;
+  totalSeconds: number;
+  sharePercent: number;
+  topTrackId: string | null;
+  topTrackTitle: string | null;
+}
+
+export interface RetrospectiveTopAlbumItem {
+  rank: number;
+  albumId: string | null;
+  title: string;
+  artistName: string;
+  coverUrl: string | null;
+  year: number | null;
+  plays: number;
+  totalSeconds: number;
+  distinctTracksHeard: number;
+  totalAlbumTracks: number;
+  coverageRatio: number;
+  topTrackId: string | null;
+}
+
+export interface ArtistSprintMonthData {
+  month: string;
+  cumulativeSeconds: number;
+  rank: number;
+}
+
+export interface ArtistSprintEntry {
+  artistName: string;
+  coverUrl: string | null;
+  history: ArtistSprintMonthData[];
+}
+
+export interface ListeningAge {
+  averageYear: number;
+  dominantDecadeLabel: string;
+  tagline: string;
+}
+
+export interface PeakPeriodInfo {
+  period: "madrugada" | "manha" | "tarde" | "noite";
+  sharePercent: number;
+}
+
+export interface RecordDayInfo {
+  date: string;
+  totalMinutes: number;
+  totalPlays: number;
+  signatureTrack: {
+    trackId: string;
+    title: string;
+    artistName: string;
+    coverUrl: string | null;
+  } | null;
+}
+
+export interface RhythmInfo {
+  peakPeriod: PeakPeriodInfo;
+  longestStreakDays: number;
+  recordDay: RecordDayInfo | null;
+}
+
+export interface HonorableMentions {
+  nearMissArtist: { name: string; subtitle: string; coverUrl: string | null; plays: number } | null;
+  nearMissTrack: { name: string; subtitle: string; coverUrl: string | null; plays: number } | null;
+  infiniteReplay: {
+    trackId: string;
+    title: string;
+    artistName: string;
+    coverUrl: string | null;
+    date: string;
+    playsInDay: number;
+  } | null;
+  noSkipTrack: {
+    trackId: string;
+    title: string;
+    artistName: string;
+    coverUrl: string | null;
+    completionRate: number;
+    totalPlays: number;
+  } | null;
+}
+
+export interface ArchetypeInfo {
+  id: string;
+  title: string;
+  subtitle: string;
+  highlightStat: string;
+}
+
+export interface RetrospectiveTotals {
+  totalSeconds: number;
+  totalMinutes: number;
+  totalHours: number;
+  totalPlays: number;
+  uniqueTracks: number;
+  uniqueArtists: number;
+  uniqueAlbums: number;
+  activeDays: number;
+  deltaVsPreviousPercent: number | null;
+}
+
+export interface RetrospectivePayload {
+  version: 1;
+  periodType: RetrospectivePeriodType;
+  periodKey: string;
+  periodLabel: string;
+  generatedAt: number;
+  totals: RetrospectiveTotals;
+  topTracks: RetrospectiveTopTrackItem[];
+  topArtists: RetrospectiveTopArtistItem[];
+  topAlbums: RetrospectiveTopAlbumItem[];
+  artistSprint: ArtistSprintEntry[];
+  listeningAge: ListeningAge | null;
+  rhythm: RhythmInfo;
+  honorableMentions: HonorableMentions;
+  archetype: ArchetypeInfo;
+  soundtrack: RetrospectiveSoundtrack;
+  topPlaylistTrackIds: string[];
+}
+
+export async function getAvailableRetrospectives(): Promise<RetrospectiveAvailableResponse> {
+  const { data } = await http.get("/api/retrospective/available");
+  return {
+    available: data?.available || [],
+    highlight: data?.highlight || null,
+  };
+}
+
+export async function getRetrospective(
+  type: RetrospectivePeriodType,
+  key: string,
+): Promise<{ payload: RetrospectivePayload; seenAt: number | null }> {
+  const { data } = await http.get(
+    `/api/retrospective/${encodeURIComponent(type)}/${encodeURIComponent(key)}`,
+  );
+  return data;
+}
+
+export async function markRetrospectiveSeen(
+  type: RetrospectivePeriodType,
+  key: string,
+): Promise<void> {
+  await http.post(
+    `/api/retrospective/${encodeURIComponent(type)}/${encodeURIComponent(key)}/seen`,
+  );
+}
+
+export async function getDebugMockRetrospective(
+  type: RetrospectivePeriodType,
+): Promise<RetrospectivePayload> {
+  const { data } = await http.get("/api/retrospective/debug-mock", {
+    params: { type },
+  });
+  return data;
 }

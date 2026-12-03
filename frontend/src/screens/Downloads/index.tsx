@@ -11,6 +11,8 @@ import {
   type DownloadTrackItem,
   type WorkerStatus,
 } from "../../api/client";
+import { Card } from "../../components/Card";
+import { ManualLinkModal } from "../../components/ManualLinkModal";
 import "./styles.css";
 
 const STATUS_LABEL: Record<DownloadTrackItem["status"], string> = {
@@ -21,14 +23,33 @@ const STATUS_LABEL: Record<DownloadTrackItem["status"], string> = {
   cancelled: "Cancelado",
 };
 
-const YT_RE = /^https?:\/\/(music\.)?youtube\.com\//i;
+function renderStatusIcon(status: DownloadTrackItem["status"]) {
+  switch (status) {
+    case "failed":
+      return <Ph.WarningCircle size={18} weight="bold" color="#ffffff" />;
+    case "running":
+      return (
+        <Ph.Spinner
+          size={18}
+          weight="bold"
+          color="#fd59ca"
+          className="spin"
+        />
+      );
+    case "pending":
+      return <Ph.Clock size={18} weight="bold" color="#888888" />;
+    case "completed":
+      return <Ph.Check size={18} weight="bold" color="#ffffff" />;
+    case "cancelled":
+      return <Ph.Prohibit size={18} weight="bold" color="#888888" />;
+  }
+}
 
 export function Downloads() {
   const [sessions, setSessions] = useState<DownloadSession[]>([]);
   const [worker, setWorker] = useState<WorkerStatus>({ running: false });
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [linkInputs, setLinkInputs] = useState<Record<string, string>>({});
-  const [openInputJobId, setOpenInputJobId] = useState<string | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [modalTrack, setModalTrack] = useState<DownloadTrackItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const timer = useRef<number | null>(null);
@@ -41,6 +62,13 @@ export function Downloads() {
       ]);
       setSessions(s);
       setWorker(w);
+      setSelectedKey((prev) => {
+        if (s.length === 0) return null;
+        if (prev === null || !s.some((item) => item.key === prev)) {
+          return s[0].key;
+        }
+        return prev;
+      });
     } catch (e: any) {
       setMsg(e?.message || "Erro ao carregar downloads");
     }
@@ -53,32 +81,6 @@ export function Downloads() {
       if (timer.current) window.clearInterval(timer.current);
     };
   }, []);
-
-  const setLink = (jobId: string, v: string) =>
-    setLinkInputs((p) => ({ ...p, [jobId]: v }));
-
-  const sendOne = async (track: DownloadTrackItem) => {
-    const url = (linkInputs[track.jobId] || "").trim();
-    if (!url || !YT_RE.test(url)) {
-      setMsg("Cole um link válido do YouTube Music (music.youtube.com/...).");
-      return;
-    }
-    setBusy(true);
-    setMsg("");
-    try {
-      await retryWithLinks([
-        { jobId: track.jobId, query: track.query, ytMusicUrl: url },
-      ]);
-      setLinkInputs((p) => ({ ...p, [track.jobId]: "" }));
-      setOpenInputJobId(null);
-      setMsg("Link enviado. O download foi enfileirado para processamento.");
-      await loadData();
-    } catch (e: any) {
-      setMsg(e?.message || "Falha ao enviar link");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const handleRetry = async (jobId: string) => {
     setBusy(true);
@@ -108,42 +110,28 @@ export function Downloads() {
     }
   };
 
-  const sendAll = async () => {
-    const items = sessions
-      .flatMap((s) => s.tracks)
-      .filter(
-        (t) => linkInputs[t.jobId] && YT_RE.test(linkInputs[t.jobId].trim()),
-      )
-      .map((t) => ({
-        jobId: t.jobId,
-        query: t.query,
-        ytMusicUrl: linkInputs[t.jobId].trim(),
-      }));
-    if (!items.length) {
-      setMsg("Nenhum link preenchido.");
-      return;
-    }
+  const handleManualLinkSubmit = async (
+    track: DownloadTrackItem,
+    sourceUrl: string,
+  ) => {
     setBusy(true);
     setMsg("");
     try {
-      await retryWithLinks(items);
-      setLinkInputs({});
-      setOpenInputJobId(null);
-      setMsg(
-        `Enviados ${items.length} link(s). Os downloads serão processados na fila.`,
-      );
+      await retryWithLinks([
+        { jobId: track.jobId, query: track.query, sourceUrl },
+      ]);
+      setModalTrack(null);
+      setMsg("Link enviado. O download foi enfileirado para processamento.");
       await loadData();
     } catch (e: any) {
-      setMsg(e?.message || "Falha ao enviar links");
+      setMsg(e?.message || "Falha ao enviar link");
     } finally {
       setBusy(false);
     }
   };
 
-  const failedCount = sessions.reduce((a, s) => a + s.failed, 0);
-  const hasFilledLinks = sessions
-    .flatMap((s) => s.tracks)
-    .some((t) => linkInputs[t.jobId] && YT_RE.test(linkInputs[t.jobId].trim()));
+  const activeSession =
+    sessions.find((s) => s.key === selectedKey) ?? null;
 
   return (
     <section className="downloads">
@@ -157,7 +145,12 @@ export function Downloads() {
         >
           {worker.running && worker.currentJobId ? (
             <>
-              <Ph.Spinner size={16} className="spin" weight="bold" />
+              <Ph.Spinner
+                size={16}
+                className="spin"
+                weight="bold"
+                color="#fd59ca"
+              />
               <span>Baixando: {worker.currentTitle || "..."}</span>
             </>
           ) : (
@@ -169,165 +162,207 @@ export function Downloads() {
         </div>
       </div>
 
-      {msg && <p className="dl-msg">{msg}</p>}
-
-      {sessions.length === 0 && (
-        <p className="dl-hint">Nenhum download iniciado.</p>
-      )}
-
-      <div className="dl-sessions">
-        {sessions.map((s) => {
-          const cover = coverUrl(s.coverPath, {
-            albumId: s.albumId || undefined,
-          });
-          const open = expanded === s.key;
-          return (
-            <div className="dl-session" key={s.key}>
-              <div
-                className="dl-session-head"
-                onClick={() => setExpanded(open ? null : s.key)}
-              >
-                {cover ? (
-                  <img src={cover} alt="" className="dl-cover" />
-                ) : (
-                  <div className="dl-cover fallback" />
-                )}
-                <div className="dl-session-meta">
-                  <p className="dl-session-title">{s.title}</p>
-                  <p className="dl-session-artist">{s.artist}</p>
-                  <div className="dl-badges">
-                    {s.failed > 0 && (
-                      <span className="badge bad">{s.failed} falha(s)</span>
-                    )}
-                    {s.running > 0 && (
-                      <span className="badge run">{s.running} baixando</span>
-                    )}
-                    {s.pending > 0 && (
-                      <span className="badge pend">{s.pending} na fila</span>
-                    )}
-                    <span className="badge ok">{s.completed} ok</span>
-                  </div>
-                </div>
-                <Ph.CaretDown
-                  size={20}
-                  className={"dl-caret " + (open ? "open" : "")}
-                />
-              </div>
-
-              {open && (
-                <div className="dl-tracks">
-                  {s.tracks.map((t) => {
-                    const isActionable =
-                      t.status === "failed" || t.status === "completed";
-                    const isProgressing =
-                      t.status === "running" || t.status === "pending";
-
-                    return (
-                      <div
-                        className={"dl-track status-" + t.status}
-                        key={t.jobId}
-                      >
-                        <div className="dl-track-info">
-                          <p className="dl-track-title">{t.title}</p>
-                          <p className="dl-track-sub">
-                            {STATUS_LABEL[t.status]}
-                            {t.error ? ` — ${t.error}` : ""}
-                          </p>
-                        </div>
-
-                        {/* Se o input de link estiver aberto para esta faixa */}
-                        {openInputJobId === t.jobId ? (
-                          <div className="dl-track-retry">
-                            <input
-                              type="text"
-                              placeholder="Cole o link do YouTube Music"
-                              value={linkInputs[t.jobId] || ""}
-                              onChange={(e) => setLink(t.jobId, e.target.value)}
-                              onKeyDown={(e) => e.key === "Enter" && sendOne(t)}
-                              autoFocus
-                            />
-                            <button
-                              type="button"
-                              className="primary"
-                              disabled={busy}
-                              onClick={() => sendOne(t)}
-                            >
-                              OK
-                            </button>
-                            <button
-                              type="button"
-                              className="cancel-btn"
-                              onClick={() => setOpenInputJobId(null)}
-                              title="Cancelar"
-                            >
-                              <Ph.X size={16} />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="dl-track-actions">
-                            {/* Ações apenas para Faixas Concluídas ou com Falha */}
-                            {isActionable && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="dl-track-action-btn"
-                                  title="Tentar download novamente (Retry)"
-                                  disabled={busy}
-                                  onClick={() => handleRetry(t.jobId)}
-                                >
-                                  <Ph.ArrowCounterClockwise
-                                    size={18}
-                                    weight="bold"
-                                  />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="dl-track-action-btn"
-                                  title="Inserir link manual do YouTube Music"
-                                  disabled={busy}
-                                  onClick={() => setOpenInputJobId(t.jobId)}
-                                >
-                                  <Ph.LinkSimple size={18} weight="bold" />
-                                </button>
-                              </>
-                            )}
-
-                            {/* Cancelamento para faixas em andamento ou na fila */}
-                            {isProgressing && (
-                              <button
-                                type="button"
-                                className="dl-track-action-btn cancel-action"
-                                title="Cancelar download"
-                                disabled={busy}
-                                onClick={() => handleCancel(t.jobId)}
-                              >
-                                <Ph.X size={18} weight="bold" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {(failedCount > 0 || hasFilledLinks) && (
-        <div className="dl-footer">
+      {msg && (
+        <div className="dl-msg">
+          <span>{msg}</span>
           <button
-            className="primary"
-            disabled={busy || !hasFilledLinks}
-            onClick={sendAll}
+            type="button"
+            className="dl-msg-close"
+            onClick={() => setMsg("")}
+            title="Fechar mensagem"
           >
-            <Ph.PaperPlaneTilt size={16} weight="bold" /> Enviar links
-            preenchidos
+            <Ph.X size={16} weight="bold" />
           </button>
         </div>
       )}
+
+      {sessions.length === 0 ? (
+        <div className="dl-empty">
+          <p className="dl-hint">Nenhum download iniciado.</p>
+        </div>
+      ) : (
+        <div className="dl-layout">
+          <aside className="dl-master">
+            {sessions.map((s) => {
+              const cover = coverUrl(s.coverPath, {
+                albumId: s.albumId || undefined,
+              });
+              const isActive = s.key === selectedKey;
+              const progressPct =
+                s.total > 0 ? Math.round((s.completed / s.total) * 100) : 0;
+
+              return (
+                <button
+                  type="button"
+                  key={s.key}
+                  className={"dl-session-item" + (isActive ? " active" : "")}
+                  onClick={() => setSelectedKey(s.key)}
+                >
+                  <Card.Cover
+                    src={cover}
+                    size={48}
+                    alt={s.title}
+                    className="dl-master-cover"
+                  />
+                  <div className="dl-session-meta">
+                    <p className="dl-session-title" title={s.title}>
+                      {s.title}
+                    </p>
+                    <p className="dl-session-artist" title={s.artist}>
+                      {s.artist}
+                    </p>
+                    <div className="dl-session-summary">
+                      <div className="dl-progress-track">
+                        <div
+                          className="dl-progress-fill"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                      <p className="dl-session-counts">
+                        <span>
+                          {s.completed}/{s.total} concluídas
+                        </span>
+                        {s.running > 0 && (
+                          <span className="dl-count-running">
+                            {" "}
+                            • {s.running} baixando
+                          </span>
+                        )}
+                        {s.failed > 0 && (
+                          <span className="dl-count-failed">
+                            {" "}
+                            • {s.failed} falha(s)
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </aside>
+
+          {activeSession && (
+            <div className="dl-detail">
+              <div className="dl-detail-header">
+                <Card.Cover
+                  src={coverUrl(activeSession.coverPath, {
+                    albumId: activeSession.albumId || undefined,
+                  })}
+                  size={64}
+                  alt={activeSession.title}
+                  className="dl-detail-cover"
+                />
+                <div className="dl-detail-info">
+                  <h2 className="dl-detail-title">{activeSession.title}</h2>
+                  <p className="dl-detail-artist">{activeSession.artist}</p>
+                </div>
+                <div className="dl-detail-badges">
+                  <span className="dl-detail-badge">
+                    {activeSession.completed}/{activeSession.total} concluídas
+                  </span>
+                  {activeSession.running > 0 && (
+                    <span className="dl-detail-badge running">
+                      {activeSession.running} baixando
+                    </span>
+                  )}
+                  {activeSession.pending > 0 && (
+                    <span className="dl-detail-badge">
+                      {activeSession.pending} na fila
+                    </span>
+                  )}
+                  {activeSession.failed > 0 && (
+                    <span className="dl-detail-badge failed">
+                      {activeSession.failed} falha(s)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="dl-detail-tracks">
+                {activeSession.tracks.map((t) => {
+                  const isActionable =
+                    t.status === "failed" || t.status === "completed";
+                  const isProgressing =
+                    t.status === "running" || t.status === "pending";
+
+                  return (
+                    <div
+                      className={"dl-track status-" + t.status}
+                      key={t.jobId}
+                    >
+                      <div className="dl-track-status-icon">
+                        {renderStatusIcon(t.status)}
+                      </div>
+
+                      <div className="dl-track-info">
+                        <p className="dl-track-title" title={t.title}>
+                          {t.title}
+                        </p>
+                        <p className="dl-track-sub">
+                          <span className="dl-track-status-label">
+                            {STATUS_LABEL[t.status]}
+                          </span>
+                          {t.error ? (
+                            <span className="dl-track-error">
+                              {" "}
+                              — {t.error}
+                            </span>
+                          ) : null}
+                        </p>
+                      </div>
+
+                      <div className="dl-track-actions">
+                        {isActionable && (
+                          <>
+                            <button
+                              type="button"
+                              className="dl-track-action-btn"
+                              title="Tentar download novamente"
+                              disabled={busy}
+                              onClick={() => handleRetry(t.jobId)}
+                            >
+                              <Ph.DownloadSimple size={18} weight="bold" />
+                            </button>
+                            <button
+                              type="button"
+                              className="dl-track-action-btn"
+                              title="Inserir link manual"
+                              disabled={busy}
+                              onClick={() => setModalTrack(t)}
+                            >
+                              <Ph.Link size={18} weight="bold" />
+                            </button>
+                          </>
+                        )}
+
+                        {isProgressing && (
+                          <button
+                            type="button"
+                            className="dl-track-action-btn"
+                            title="Cancelar download"
+                            disabled={busy}
+                            onClick={() => handleCancel(t.jobId)}
+                          >
+                            <Ph.X size={18} weight="bold" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      <ManualLinkModal
+        track={modalTrack}
+        busy={busy}
+        onClose={() => setModalTrack(null)}
+        onSubmit={handleManualLinkSubmit}
+      />
     </section>
   );
 }

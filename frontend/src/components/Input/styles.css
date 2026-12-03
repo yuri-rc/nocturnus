@@ -1,0 +1,106 @@
+.nocturnus-input-root {
+  display: flex;
+  align-items: center;
+  background: #202020;
+  border: none;
+  border-radius: 9999px;
+  box-sizing: border-box;
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+
+.nocturnus-input-full {
+  width: 100%;
+}
+
+.nocturnus-input-root:hover:not(.nocturnus-input-disabled) {
+  background: #262626;
+}
+
+.nocturnus-input-root:focus-within:not(.nocturnus-input-disabled) {
+  background: #202020;
+  box-shadow: 0 0 0 1px rgba(253, 89, 202, 0.4);
+}
+
+.nocturnus-input-root.nocturnus-input-disabled {
+  opacity: 0.6;
+}
+
+/* Tamanhos */
+.nocturnus-input-lg {
+  height: 44px;
+  padding: 0 16px;
+  gap: 14px;
+}
+
+.nocturnus-input-md {
+  height: 40px;
+  padding: 0 16px;
+  gap: 12px;
+}
+
+.nocturnus-input-sm {
+  height: 32px;
+  padding: 0 12px;
+  gap: 8px;
+}
+
+.nocturnus-input-multiline {
+  height: auto;
+  align-items: stretch;
+  border-radius: 22px;
+  padding: 14px 18px;
+}
+
+/* Slots */
+.nocturnus-input-icon {
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.nocturnus-input-field,
+.nocturnus-input-textarea {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.nocturnus-input-sm .nocturnus-input-field {
+  font-size: 14px;
+}
+
+.nocturnus-input-textarea {
+  resize: none;
+}
+
+.nocturnus-input-field::placeholder,
+.nocturnus-input-textarea::placeholder {
+  color: #999999;
+  font-weight: 400;
+}
+
+.nocturnus-input-clear {
+  background: transparent;
+  border: none;
+  color: #888888;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  transition: color 0.15s;
+}
+
+.nocturnus-input-clear:hover {
+  color: #ffffff;
+}

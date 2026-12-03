@@ -9,6 +9,8 @@ import { Search } from "../../screens/Search";
 import { Downloads } from "../../screens/Downloads";
 import { Playlists } from "../../screens/Playlists";
 import { PlaylistComponent } from "../../screens/Playlist";
+import { Favorites } from "../../screens/Favorites";
+import { Retrospectives } from "../../screens/Retrospectives";
 import Menu from "../Menu";
 import "./styles.css";
 
@@ -26,6 +28,8 @@ export function MainContent() {
         <Route path="/playlists/:playlistId" element={<PlaylistComponent />} />
         <Route path="/search" element={<Search />} />
         <Route path="/downloads" element={<Downloads />} />
+        <Route path="/favorites" element={<Favorites />} />
+        <Route path="/retrospectives" element={<Retrospectives />} />
         <Route path="/lyrics" element={<Lyrics />} />
       </Routes>
     </div>

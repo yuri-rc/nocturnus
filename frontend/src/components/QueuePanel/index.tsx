@@ -104,8 +104,12 @@ export function QueuePanel() {
         alt=""
       />
       <div className="queue-meta">
-        <p className="queue-title">{t.title}</p>
-        <p className="queue-artist">{t.artist.name?.replace(/\//g, ", ")}</p>
+        <p className="queue-title">{t.title || "Faixa"}</p>
+        <p className="queue-artist">
+          {typeof t.artist === "object"
+            ? t.artist?.name?.replace(/\//g, ", ") || ""
+            : String(t.artist || "")}
+        </p>
       </div>
       <button
         className="queue-more"

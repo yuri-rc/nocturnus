@@ -1,0 +1,110 @@
+@import "../../style/theme.css";
+
+.retrospectives-screen {
+  width: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.retrospectives-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.retrospectives-debug-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.retro-debug-btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #2a2a2a;
+  background: #202020;
+  color: #888888;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.retro-debug-btn.active {
+  border-color: #fd59ca;
+  color: #ffffff;
+  background: #521a41;
+}
+
+.retrospectives-empty {
+  color: var(--color-secondary-text);
+}
+
+.retrospectives-empty-box {
+  background: #202020;
+  border: 1px solid #2a2a2a;
+  border-radius: 16px;
+  padding: 36px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  color: #888888;
+}
+
+.retrospectives-empty-box p {
+  margin: 0;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.retrospectives-empty-box span {
+  font-size: 14px;
+}
+
+.retrospectives-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.retrospective-history-card {
+  background: #202020;
+  border: 1px solid #2a2a2a;
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  color: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.retrospective-history-card:hover {
+  border-color: #521a41;
+}
+
+.retro-card-type {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #fd59ca;
+}
+
+.retrospective-history-card strong {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.retro-card-status {
+  font-size: 13px;
+  color: #888888;
+}

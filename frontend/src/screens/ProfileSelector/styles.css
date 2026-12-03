@@ -1,0 +1,334 @@
+.profile-selector-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100vw;
+  height: 100vh;
+  background: linear-gradient(160deg, #151515 60%, #521a41 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  font-family: "Outfit", sans-serif;
+}
+
+.profile-selector-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 780px;
+}
+
+.profile-selector-logotype {
+  height: 36px;
+  width: auto;
+  margin-bottom: 32px;
+}
+
+.profile-selector-title {
+  font-size: 28px;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 0 0 36px 0;
+  text-align: center;
+}
+
+.profile-selector-subtitle {
+  font-size: 14px;
+  font-weight: 400;
+  color: #888888;
+  margin: -24px 0 32px 0;
+  text-align: center;
+}
+
+.profile-selector-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 28px;
+  max-width: 780px;
+}
+
+.profile-tile-wrapper {
+  display: flex;
+}
+
+.profile-tile {
+  width: 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
+}
+
+.profile-avatar-box {
+  position: relative;
+  width: 128px;
+  height: 128px;
+}
+
+.profile-delete-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.profile-tile-name {
+  width: 100%;
+  font-family: "Outfit", sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  color: #888888;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: color 0.15s ease;
+}
+
+.profile-tile:hover .profile-avatar,
+.profile-tile:focus-visible .profile-avatar {
+  border: 2px solid #fd59ca;
+}
+
+.profile-tile:hover .profile-tile-name,
+.profile-tile:focus-visible .profile-tile-name {
+  color: #ffffff;
+}
+
+.profile-new-box {
+  width: 128px;
+  height: 128px;
+  border-radius: 12px;
+  background-color: #202020;
+  border: 1px solid #2a2a2a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #888888;
+  box-sizing: border-box;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.profile-tile--new:hover .profile-new-box,
+.profile-tile--new:focus-visible .profile-new-box {
+  border: 2px solid #fd59ca;
+  color: #ffffff;
+}
+
+.profile-tile-skeleton {
+  width: 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile-tile-skeleton-box {
+  width: 128px;
+  height: 128px;
+  border-radius: 12px;
+  background-color: #202020;
+}
+
+.profile-tile-skeleton-label {
+  width: 80px;
+  height: 16px;
+  border-radius: 4px;
+  background-color: #202020;
+}
+
+.profile-selector-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  color: #888888;
+  font-size: 15px;
+  text-align: center;
+}
+
+.profile-retry-btn {
+  background-color: #202020;
+  border: 1px solid #2a2a2a;
+  border-radius: 22px;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 10px 20px;
+  cursor: pointer;
+}
+
+.profile-selector-footer-actions {
+  margin-top: 36px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.profile-selector-secondary-btn {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 20px;
+  background-color: #202020;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.profile-selector-cancel {
+  background: transparent;
+  border: none;
+  color: #888888;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 8px 16px;
+}
+
+.profile-selector-cancel:hover {
+  color: #ffffff;
+}
+
+/* Modal Novo Perfil (alinhado ao create-modal oficial) */
+.profile-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  padding: 16px;
+}
+
+.profile-modal-card {
+  width: 440px;
+  max-width: 92vw;
+  background: #1a1a1a;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+.profile-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.profile-modal-header h2 {
+  margin: 0;
+  font-family: "Outfit", sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.profile-modal-close {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 50%;
+  opacity: 0.8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.15s;
+}
+
+.profile-modal-close:hover {
+  opacity: 1;
+}
+
+.profile-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.profile-modal-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.profile-modal-hint {
+  margin: 0;
+  font-size: 13px;
+  color: #888888;
+  text-align: center;
+}
+
+.profile-modal-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.profile-modal-counter {
+  font-size: 12px;
+  color: #888888;
+  flex-shrink: 0;
+}
+
+.profile-modal-error {
+  margin: 0;
+  font-size: 12px;
+  color: #888888;
+  padding-left: 8px;
+}
+
+.profile-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+}
+
+.profile-modal-confirm-btn {
+  min-width: 136px;
+  height: 44px;
+  padding: 0 24px;
+  border-radius: 22px;
+  background: linear-gradient(90deg, #fd59ca 0%, #9514d1 100%);
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-weight: 600;
+  font-size: 15px;
+  border: none;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.profile-modal-confirm-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

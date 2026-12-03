@@ -1,4 +1,10 @@
-import React, { createContext, ReactNode, useState, useEffect } from "react";
+import React, {
+  createContext,
+  ReactNode,
+  useState,
+  useEffect,
+  useContext,
+} from "react";
 import { Track } from "src/screens/Album";
 import {
   addToFavorites,
@@ -8,12 +14,14 @@ import {
   recordPlayback,
   HomeItemType,
 } from "../api/client";
+import { ProfileContext } from "./ProfileContext";
 
 export interface PlaybackSource {
   type:
     | "album"
     | "playlist"
     | "artist"
+    | "favorites"
     | "track"
     | "queue"
     | "search"
@@ -23,6 +31,7 @@ export interface PlaybackSource {
 
 interface PlaylistContextType {
   playlist: Track[];
+  setPlaylist: React.Dispatch<React.SetStateAction<Track[]>>;
   playbackSource: PlaybackSource | null;
   setPlaybackSource: React.Dispatch<
     React.SetStateAction<PlaybackSource | null>
@@ -68,14 +77,19 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   const [queueOpen, setQueueOpen] = useState(false);
   const [recentlyPlayed, setRecentlyPlayed] = useState<Track[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
+  const { activeProfile, profileVersion } = useContext(ProfileContext);
 
   useEffect(() => {
+    if (!activeProfile) {
+      setFavoriteIds(new Set());
+      return;
+    }
     getFavorites()
       .then((favs) => {
         setFavoriteIds(new Set(favs.map((f) => f.id)));
       })
       .catch(() => {});
-  }, []);
+  }, [activeProfile?.id, profileVersion]);
 
   useEffect(() => {
     if (!playing) return;
@@ -205,6 +219,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     <PlaylistContext.Provider
       value={{
         playlist,
+        setPlaylist,
         playbackSource,
         setPlaybackSource,
         playAlbum,

@@ -100,65 +100,6 @@
 /* Caixa de Pesquisa */
 .titlebar-search-box {
   width: 360px;
-  height: 44px;
-  border-radius: 9999px;
-  background: #202020;
-  border: none;
-  display: flex;
-  align-items: center;
-  padding: 0 16px;
-  gap: 14px;
-  box-sizing: border-box;
-  transition:
-    background 0.15s,
-    box-shadow 0.15s;
-}
-
-.titlebar-search-box:hover {
-  background: #262626;
-}
-
-.titlebar-search-box:focus-within {
-  background: #202020;
-  box-shadow: 0 0 0 1px rgba(253, 89, 202, 0.4);
-}
-
-.search-box-icon {
-  color: #ffffff;
-  flex-shrink: 0;
-}
-
-.search-box-input {
-  background: transparent;
-  border: none;
-  outline: none;
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
-  font-size: 15px;
-  font-weight: 400;
-  width: 100%;
-}
-
-.search-box-input::placeholder {
-  color: #999999;
-  font-weight: 400;
-}
-
-.search-clear-btn {
-  background: transparent;
-  border: none;
-  color: #888888;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px;
-  border-radius: 50%;
-  transition: color 0.15s;
-}
-
-.search-clear-btn:hover {
-  color: #ffffff;
 }
 
 /* Controles de Janela */

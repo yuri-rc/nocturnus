@@ -32,3 +32,15 @@
 .progress-bar::-moz-range-track {
   background: transparent;
 }
+
+.progress-bar:disabled {
+  cursor: not-allowed;
+}
+
+.progress-bar:disabled:hover::-webkit-slider-thumb {
+  display: none;
+}
+
+.progress-bar:disabled::-moz-range-thumb {
+  display: none;
+}

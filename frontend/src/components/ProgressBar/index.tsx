@@ -8,6 +8,7 @@ interface ProgressBarProps {
   onChange: (value: number) => void;
   className?: string;
   ariaLabel?: string;
+  disabled?: boolean;
 }
 
 export function ProgressBar({
@@ -18,6 +19,7 @@ export function ProgressBar({
   onChange,
   className = "",
   ariaLabel,
+  disabled = false,
 }: ProgressBarProps) {
   const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
 
@@ -28,11 +30,16 @@ export function ProgressBar({
       max={max}
       step={step}
       value={value}
+      disabled={disabled}
       aria-label={ariaLabel}
-      onChange={(e) => onChange(parseFloat(e.target.value))}
+      onChange={(e) => {
+        if (!disabled) onChange(parseFloat(e.target.value));
+      }}
       className={`progress-bar ${className}`.trim()}
       style={{
-        background: `linear-gradient(90deg, var(--color-primary) ${pct}%, #BBBBBB ${pct}%)`,
+        background: disabled
+          ? "#555555"
+          : `linear-gradient(90deg, var(--color-primary) ${pct}%, #BBBBBB ${pct}%)`,
       }}
     />
   );

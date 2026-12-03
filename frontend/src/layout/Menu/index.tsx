@@ -1,10 +1,14 @@
+import { useContext } from "react";
 import * as Ph from "phosphor-react";
 import "./styles.css";
 import { useNavigate, useLocation } from "react-router-dom";
+import { ProfileContext } from "../../context/ProfileContext";
+import { ProfileAvatar } from "../../components/ProfileAvatar";
 
 export default function Menu() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { activeProfile, openProfileSelector } = useContext(ProfileContext);
 
   const isActive = (path: string) => {
     if (path === "/") {
@@ -55,11 +59,17 @@ export default function Menu() {
             <p>Downloads</p>
           </button>
         </li>
+        <li className={isActive("/retrospectives") ? "selected" : ""}>
+          <button onClick={() => navigate("/retrospectives")}>
+            <Ph.Clock size={24} weight="bold" />
+            <p>Retrospectivas</p>
+          </button>
+        </li>
       </ul>
       <h2>Playlists e álbuns</h2>
       <ul>
-        <li>
-          <button>
+        <li className={isActive("/favorites") ? "selected" : ""}>
+          <button onClick={() => navigate("/favorites")}>
             <div>
               <Ph.Heart size={24} weight="fill" />
             </div>
@@ -67,6 +77,27 @@ export default function Menu() {
           </button>
         </li>
       </ul>
+      {activeProfile && (
+        <div className="menu-profile-footer">
+          <button
+            type="button"
+            className="menu-profile-btn"
+            onClick={openProfileSelector}
+          >
+            <ProfileAvatar
+              name={activeProfile.name}
+              color={activeProfile.color}
+              size="sm"
+            />
+            <div className="menu-profile-info">
+              <span className="menu-profile-name" title={activeProfile.name}>
+                {activeProfile.name}
+              </span>
+              <span className="menu-profile-action">Trocar perfil</span>
+            </div>
+          </button>
+        </div>
+      )}
     </nav>
   );
 }

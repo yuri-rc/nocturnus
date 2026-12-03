@@ -1,16 +1,25 @@
-import { useContext } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { SearchContext } from "../../context/SearchContext";
 import {
   getTrack,
+  getSearch,
+  getDownloadSessions,
   downloadAlbum,
   downloadTrack,
   type SearchItem,
+  type ExternalDownloadStatus,
+  type DownloadSession,
 } from "../../api/client";
 import { Card } from "../../components/Card";
 import "./styles.css";
+
+const norm = (s?: string | null) =>
+  String(s || "")
+    .trim()
+    .toLowerCase();
 
 export function Search() {
   const navigate = useNavigate();
@@ -25,7 +34,20 @@ export function Search() {
     error,
   } = useContext(SearchContext);
 
-  const items = externalEnabled ? externalResults : localResults;
+  const [submittingKeys, setSubmittingKeys] = useState<Record<string, boolean>>({});
+  const [queuedKeys, setQueuedKeys] = useState<Record<string, boolean>>({});
+  const [refreshedExternal, setRefreshedExternal] = useState<SearchItem[] | null>(
+    null,
+  );
+  const [sessions, setSessions] = useState<DownloadSession[]>([]);
+
+  useEffect(() => {
+    setRefreshedExternal(null);
+    setQueuedKeys({});
+  }, [externalResults, query]);
+
+  const effectiveExternal = refreshedExternal ?? externalResults;
+  const items = externalEnabled ? effectiveExternal : localResults;
   const albums = items.filter((i) => i.kind === "album");
   const tracks = items.filter((i) => i.kind === "track");
   const artists = !externalEnabled
@@ -39,30 +61,134 @@ export function Search() {
     setPlaybackSource({ type: "search" });
   };
 
-  const downloadExternalAlbum = async (
-    spotifyId: string | undefined,
-    btn: HTMLButtonElement,
-  ) => {
-    if (!spotifyId) return;
-    await downloadAlbum(spotifyId);
-    btn.textContent = "✅ Na fila";
-    btn.disabled = true;
+  const getExternalItemKey = (item: SearchItem, fallbackIndex: number) => {
+    if (item.kind === "album") {
+      return `album:${item.spotifyId ?? `${item.artist}-${item.title}-${fallbackIndex}`}`;
+    }
+    if (item.kind === "track") {
+      return `track:${item.isrc ?? item.spotifyId ?? `${item.artist}-${item.title}-${fallbackIndex}`}`;
+    }
+    return `artist:${item.name}-${fallbackIndex}`;
   };
 
-  const downloadExternalTrack = async (
+  const hasActiveDownloads = useMemo(() => {
+    if (!externalEnabled) return false;
+    if (Object.keys(queuedKeys).length > 0) return true;
+    return effectiveExternal.some(
+      (i) =>
+        i.kind !== "artist" &&
+        (i.downloadStatus === "queued" || i.downloadStatus === "downloading"),
+    );
+  }, [externalEnabled, queuedKeys, effectiveExternal]);
+
+  useEffect(() => {
+    if (!externalEnabled || !query.trim() || !hasActiveDownloads) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const activeSessions = await getDownloadSessions();
+        if (cancelled) return;
+        setSessions(activeSessions);
+
+        const stillActive = activeSessions.some(
+          (s) => s.pending > 0 || s.running > 0,
+        );
+        if (!stillActive) {
+          const fresh = await getSearch(query.trim());
+          if (!cancelled) {
+            setRefreshedExternal(fresh.external);
+            setQueuedKeys({});
+          }
+        }
+      } catch {
+        // Ignore transient polling errors
+      }
+    };
+
+    poll();
+    const id = window.setInterval(poll, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [externalEnabled, query, hasActiveDownloads]);
+
+  const sessionStatusByKey = useMemo(() => {
+    const map = new Map<string, ExternalDownloadStatus>();
+    for (const s of sessions) {
+      if (s.running === 0 && s.pending === 0) continue;
+      const albumStatus: ExternalDownloadStatus =
+        s.running > 0 ? "downloading" : "queued";
+      if (s.artist && s.title) {
+        map.set(`album:${norm(s.artist)}::${norm(s.title)}`, albumStatus);
+      }
+      for (const t of s.tracks) {
+        if (t.status !== "running" && t.status !== "pending") continue;
+        const trackStatus: ExternalDownloadStatus =
+          t.status === "running" ? "downloading" : "queued";
+        if (t.isrc) {
+          map.set(`isrc:${norm(t.isrc)}`, trackStatus);
+        }
+        if (t.artist && t.title) {
+          map.set(`track:${norm(t.artist)}::${norm(t.title)}`, trackStatus);
+        }
+      }
+    }
+    return map;
+  }, [sessions]);
+
+  const resolveExternalStatus = (
     item: SearchItem,
-    btn: HTMLButtonElement,
-  ) => {
-    if (item.kind !== "track") return;
-    await downloadTrack({
-      artist: item.artist,
-      title: item.title,
-      album: item.album,
-      isrc: item.isrc,
-      duration: item.duration,
-    });
-    btn.textContent = "✅ Na fila";
-    btn.disabled = true;
+    itemKey: string,
+  ): ExternalDownloadStatus | undefined => {
+    if (item.local || item.kind === "artist") return undefined;
+
+    if (item.kind === "album") {
+      const live = sessionStatusByKey.get(
+        `album:${norm(item.artist)}::${norm(item.title)}`,
+      );
+      if (live) return live;
+    } else {
+      const liveIsrc = item.isrc
+        ? sessionStatusByKey.get(`isrc:${norm(item.isrc)}`)
+        : undefined;
+      const liveKey = sessionStatusByKey.get(
+        `track:${norm(item.artist)}::${norm(item.title)}`,
+      );
+      if (liveIsrc || liveKey) return liveIsrc || liveKey;
+    }
+
+    if (queuedKeys[itemKey]) return "queued";
+    return item.downloadStatus;
+  };
+
+  const handleExternalDownload = async (item: SearchItem, itemKey: string) => {
+    if (item.local || submittingKeys[itemKey]) return;
+    if (item.kind === "album" && !item.spotifyId) return;
+
+    setSubmittingKeys((prev) => ({ ...prev, [itemKey]: true }));
+    try {
+      if (item.kind === "album") {
+        await downloadAlbum(item.spotifyId!);
+      } else if (item.kind === "track") {
+        await downloadTrack({
+          artist: item.artist,
+          title: item.title,
+          album: item.album,
+          isrc: item.isrc,
+          duration: item.duration,
+          albumCoverUrl: item.cover,
+        } as any);
+      }
+      setQueuedKeys((prev) => ({ ...prev, [itemKey]: true }));
+    } finally {
+      setSubmittingKeys((prev) => {
+        const next = { ...prev };
+        delete next[itemKey];
+        return next;
+      });
+    }
   };
 
   const renderCard = (item: SearchItem, key: number) => {
@@ -70,51 +196,109 @@ export function Search() {
     const label = item.kind === "artist" ? item.name : item.title;
     const sub = item.kind === "artist" ? "Artista" : item.artist;
     const isArtist = item.kind === "artist";
+    const isExternalDownloadable =
+      !item.local && (item.kind === "album" || item.kind === "track");
+    const itemKey = getExternalItemKey(item, key);
+    const isSubmitting = !!submittingKeys[itemKey];
+    const status = resolveExternalStatus(item, itemKey);
+    const localAlbumId = item.kind !== "artist" ? item.localAlbumId : undefined;
+    const canOpenDownloadedAlbum =
+      status === "downloaded" && Boolean(localAlbumId);
+
+    const isDownloadDisabled =
+      isSubmitting ||
+      status === "queued" ||
+      status === "downloading" ||
+      (status === "downloaded" && !canOpenDownloadedAlbum) ||
+      (!status && item.kind === "album" && !item.spotifyId);
+
+    const downloadLabel = isSubmitting
+      ? "Adicionando à fila..."
+      : status === "downloading"
+        ? "Baixando..."
+        : status === "queued"
+          ? "Na fila de download"
+          : status === "downloaded"
+            ? canOpenDownloadedAlbum
+              ? "Já na biblioteca — Abrir álbum"
+              : "Já na biblioteca"
+            : item.kind === "album"
+              ? "Baixar álbum"
+              : "Baixar faixa";
+
+    const hasLocalActions =
+      item.local &&
+      (item.kind === "track" || (item.kind === "album" && item.id));
 
     return (
-      <Card key={key} asDiv ariaLabel={label}>
-        <Card.Cover
-          shape={isArtist ? "circle" : "square"}
-          src={cover}
-          alt={label}
-        />
+      <Card
+        key={key}
+        asDiv
+        ariaLabel={label}
+        onClick={
+          canOpenDownloadedAlbum
+            ? () => navigate(`/albums/${localAlbumId}`)
+            : undefined
+        }
+      >
+        <div className="search-cover-wrapper">
+          <Card.Cover
+            shape={isArtist ? "circle" : "square"}
+            src={cover}
+            alt={label}
+          />
+          {isExternalDownloadable && (
+            <button
+              type="button"
+              className={`external-download-btn ${status || ""} ${isSubmitting ? "submitting" : ""}`.trim()}
+              disabled={isDownloadDisabled}
+              aria-label={downloadLabel}
+              title={downloadLabel}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (canOpenDownloadedAlbum) {
+                  navigate(`/albums/${localAlbumId}`);
+                  return;
+                }
+                handleExternalDownload(item, itemKey);
+              }}
+            >
+              {isSubmitting ? (
+                <Ph.CircleNotch size={18} weight="bold" className="spin" />
+              ) : status === "downloading" ? (
+                <Ph.Spinner size={18} weight="bold" className="spin" />
+              ) : status === "queued" ? (
+                <Ph.Clock size={18} weight="bold" />
+              ) : status === "downloaded" ? (
+                <Ph.Check size={18} weight="bold" />
+              ) : (
+                <Ph.DownloadSimple size={18} weight="bold" />
+              )}
+            </button>
+          )}
+        </div>
         <Card.Content align={isArtist ? "center" : "left"}>
           <Card.Title>{label}</Card.Title>
           <Card.Subtitle>{sub}</Card.Subtitle>
-          <Card.Extra>
-            <div className="actions">
-              {item.kind === "track" && item.local && (
-                <button onClick={() => playTrack(item.id)}>▶ Tocar</button>
-              )}
-              {item.kind === "album" && item.local && item.id && (
-                <button onClick={() => navigate(`/albums/${item.id}`)}>
-                  Abrir álbum
-                </button>
-              )}
-              {item.kind === "track" && item.local && item.albumId && (
-                <button onClick={() => navigate(`/albums/${item.albumId}`)}>
-                  Abrir álbum
-                </button>
-              )}
-              {item.kind === "album" && !item.local && (
-                <button
-                  disabled={!item.spotifyId}
-                  onClick={(e) =>
-                    downloadExternalAlbum(item.spotifyId, e.currentTarget)
-                  }
-                >
-                  ⬇ Baixar álbum
-                </button>
-              )}
-              {item.kind === "track" && !item.local && (
-                <button
-                  onClick={(e) => downloadExternalTrack(item, e.currentTarget)}
-                >
-                  ⬇ Baixar faixa
-                </button>
-              )}
-            </div>
-          </Card.Extra>
+          {hasLocalActions && (
+            <Card.Extra>
+              <div className="actions">
+                {item.kind === "track" && item.local && (
+                  <button onClick={() => playTrack(item.id)}>▶ Tocar</button>
+                )}
+                {item.kind === "album" && item.local && item.id && (
+                  <button onClick={() => navigate(`/albums/${item.id}`)}>
+                    Abrir álbum
+                  </button>
+                )}
+                {item.kind === "track" && item.local && item.albumId && (
+                  <button onClick={() => navigate(`/albums/${item.albumId}`)}>
+                    Abrir álbum
+                  </button>
+                )}
+              </div>
+            </Card.Extra>
+          )}
         </Card.Content>
       </Card>
     );
