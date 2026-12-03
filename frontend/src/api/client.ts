@@ -2,8 +2,131 @@ import axios from "axios";
 import type { Album as AppAlbum, Artist as AppArtist } from "../screens/Home";
 import type { Track as AppTrack } from "../screens/Album";
 
-export const API_BASE = "http://localhost:3000";
+export const DEFAULT_API_BASE = "http://localhost:3000";
+export const SERVER_URL_STORAGE_KEY = "nocturnus_server_url";
 export const ACTIVE_PROFILE_STORAGE_KEY = "nocturnus_active_profile";
+
+export function normalizeServerUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : `http://${trimmed}`;
+  try {
+    const url = new URL(candidate);
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      !url.hostname
+    ) {
+      return null;
+    }
+    const cleanPath = url.pathname.replace(/\/+$/, "");
+    return `${url.origin}${cleanPath}`;
+  } catch {
+    return null;
+  }
+}
+
+export function getApiBase(): string {
+  try {
+    const saved = localStorage.getItem(SERVER_URL_STORAGE_KEY);
+    if (saved) {
+      const normalized = normalizeServerUrl(saved);
+      if (normalized) return normalized;
+    }
+  } catch {
+    // ignore storage access errors
+  }
+
+  const envBase = (import.meta as any).env?.VITE_API_BASE;
+  if (typeof envBase === "string") {
+    const normalizedEnv = normalizeServerUrl(envBase);
+    if (normalizedEnv) return normalizedEnv;
+  }
+
+  return DEFAULT_API_BASE;
+}
+
+export function setApiBase(raw: string): string {
+  const normalized = normalizeServerUrl(raw);
+  if (!normalized) {
+    throw new Error("URL do servidor inválida.");
+  }
+  localStorage.setItem(SERVER_URL_STORAGE_KEY, normalized);
+  http.defaults.baseURL = normalized;
+  artistMap = null;
+  artistCoverMap = null;
+  window.dispatchEvent(
+    new CustomEvent("nocturnus:server-url-changed", { detail: normalized }),
+  );
+  return normalized;
+}
+
+export function resetApiBase(): string {
+  localStorage.removeItem(SERVER_URL_STORAGE_KEY);
+  const fallback = getApiBase();
+  http.defaults.baseURL = fallback;
+  artistMap = null;
+  artistCoverMap = null;
+  window.dispatchEvent(
+    new CustomEvent("nocturnus:server-url-changed", { detail: fallback }),
+  );
+  return fallback;
+}
+
+export function onApiBaseChanged(cb: (url: string) => void): () => void {
+  const handler = (evt: Event) => {
+    const custom = evt as CustomEvent<string>;
+    cb(custom.detail || getApiBase());
+  };
+  window.addEventListener("nocturnus:server-url-changed", handler);
+  return () =>
+    window.removeEventListener("nocturnus:server-url-changed", handler);
+}
+
+export async function testServerConnection(
+  raw: string,
+): Promise<{ ok: boolean; normalizedUrl?: string; error?: string }> {
+  const normalized = normalizeServerUrl(raw);
+  if (!normalized) {
+    return {
+      ok: false,
+      error: "Endereço inválido. Ex.: http://192.168.0.10:3000",
+    };
+  }
+  try {
+    const res = await fetch(`${normalized}/health`, {
+      method: "GET",
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        normalizedUrl: normalized,
+        error: `Servidor respondeu com HTTP ${res.status}.`,
+      };
+    }
+    try {
+      const data = await res.json();
+      if (data && data.status && data.status !== "ok") {
+        return {
+          ok: false,
+          normalizedUrl: normalized,
+          error: "Servidor respondeu com status inesperado.",
+        };
+      }
+    } catch {
+      // HTTP 200 without JSON body still counts as reachable
+    }
+    return { ok: true, normalizedUrl: normalized };
+  } catch {
+    return {
+      ok: false,
+      normalizedUrl: normalized,
+      error: "Não foi possível conectar ao servidor.",
+    };
+  }
+}
 
 export interface UserProfile {
   id: string;
@@ -48,10 +171,11 @@ export function setOnUserNotFoundHandler(cb: (() => void) | null): void {
 }
 
 const http = axios.create({
-  baseURL: API_BASE,
+  baseURL: getApiBase(),
 });
 
 http.interceptors.request.use((config) => {
+  config.baseURL = getApiBase();
   const profile = getStoredProfile();
   if (profile?.id) {
     config.headers = config.headers || {};
@@ -113,16 +237,26 @@ export function coverUrl(
   input?: string | null,
   opts?: { trackId?: string; albumId?: string },
 ): string {
+  const base = getApiBase();
   if (input) {
-    if (/^https?:\/\//.test(input)) return input;
-    if (input.startsWith("/covers/")) return `${API_BASE}${input}`;
-    if (input.startsWith("covers/")) return `${API_BASE}/${input}`;
-    return `${API_BASE}/covers/${encodeURIComponent(input)}`;
+    if (/^https?:\/\//.test(input)) {
+      if (
+        base !== DEFAULT_API_BASE &&
+        (input.startsWith("http://localhost:3000") ||
+          input.startsWith("http://127.0.0.1:3000"))
+      ) {
+        return input.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1):3000/, base);
+      }
+      return input;
+    }
+    if (input.startsWith("/covers/")) return `${base}${input}`;
+    if (input.startsWith("covers/")) return `${base}/${input}`;
+    return `${base}/covers/${encodeURIComponent(input)}`;
   }
   if (opts?.trackId)
-    return `${API_BASE}/covers/track/${encodeURIComponent(opts.trackId)}`;
+    return `${base}/covers/track/${encodeURIComponent(opts.trackId)}`;
   if (opts?.albumId)
-    return `${API_BASE}/covers/album/${encodeURIComponent(opts.albumId)}`;
+    return `${base}/covers/album/${encodeURIComponent(opts.albumId)}`;
   return "";
 }
 
@@ -167,7 +301,7 @@ export function mapAlbum(a: any, artistName?: string): AppAlbum {
     folderPath: a.folder_path || "",
     coverPath: a.cover_path
       ? coverUrl(a.cover_path)
-      : `${API_BASE}/covers/album/${encodeURIComponent(a.id)}`,
+      : `${getApiBase()}/covers/album/${encodeURIComponent(a.id)}`,
     year: a.year || 0,
     createdAt: a.created_at || "",
     artist: {
@@ -284,7 +418,7 @@ export async function deleteAlbum(id: string): Promise<void> {
 
 export function streamUrl(id: string): string {
   const userId = getStoredProfile()?.id || "";
-  return `${API_BASE}/api/tracks/${id}/stream?userId=${encodeURIComponent(userId)}`;
+  return `${getApiBase()}/api/tracks/${id}/stream?userId=${encodeURIComponent(userId)}`;
 }
 
 export async function getArtists(): Promise<AppArtist[]> {

@@ -48,6 +48,11 @@ class NocturnusRepository {
     private val artistMap = mutableMapOf<String, String>()
     private val artistCoverMap = mutableMapOf<String, String>()
 
+    fun clearInMemoryCaches() {
+        artistMap.clear()
+        artistCoverMap.clear()
+    }
+
     private suspend fun ensureArtists() = withContext(Dispatchers.IO) {
         if (artistMap.isNotEmpty()) return@withContext
         try {

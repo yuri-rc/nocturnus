@@ -118,6 +118,42 @@
 
 .device-body::-webkit-scrollbar-thumb {
   background-color: transparent;
+}
+
+.server-row-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.server-row-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: #ffffff;
+}
+
+.server-row-url {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #888888;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.server-change-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #202020;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
   border-radius: 8px;
   border: 2px solid transparent;
   background-clip: content-box;

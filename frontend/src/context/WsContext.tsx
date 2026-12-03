@@ -6,7 +6,7 @@ import React, {
   useState,
   ReactNode,
 } from "react";
-import { API_BASE, getStoredProfile } from "../api/client";
+import { getApiBase, getStoredProfile, onApiBaseChanged } from "../api/client";
 
 export interface TrackState {
   trackId: string;
@@ -139,7 +139,7 @@ export function WsProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const wsUrl = API_BASE.replace(/^http/, "ws") + "/ws";
+    const wsUrl = getApiBase().replace(/^http/, "ws") + "/ws";
     try {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
@@ -312,8 +312,28 @@ export function WsProvider({ children }: { children: ReactNode }) {
 
     init();
 
+    const unsubscribeUrl = onApiBaseChanged(() => {
+      if (reconnectTimer.current) {
+        clearTimeout(reconnectTimer.current);
+        reconnectTimer.current = null;
+      }
+      lastSeqRef.current = 0;
+      setSessions([]);
+      setDevices([]);
+      setRemoteState(null);
+      setPlayInstanceId(null);
+      setWsConnected(false);
+      if (wsRef.current) {
+        wsRef.current.onclose = null;
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+      connectWs();
+    });
+
     return () => {
       cancelled = true;
+      unsubscribeUrl();
       if (reconnectTimer.current) {
         clearTimeout(reconnectTimer.current);
         reconnectTimer.current = null;
