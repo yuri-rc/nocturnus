@@ -291,6 +291,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           path: release-files
+          pattern: "{android-apk,desktop-linux,desktop-windows}"
           merge-multiple: true
 
       - name: Generate SHA256SUMS.txt
