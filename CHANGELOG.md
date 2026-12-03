@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-03
+### Fixed
+- **CI/CD (`.github/workflows/release.yml`):** Disabled Docker provenance/SBOM attestations on `build-push-action` so GHCR package pruning does not remove child ARM64 image manifests.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Corrigido
+- **CI/CD (`.github/workflows/release.yml`):** Desabilitadas as attestations de provenance/SBOM no `build-push-action` para evitar que a limpeza automática no GHCR remova manifestos filhos da imagem ARM64.
+
+</details>
+
 ## [1.0.1] - 2026-12-03
 ### Added
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Added runtime server URL configuration (`localStorage` / `SharedPreferences`) with `/health` connectivity test, accessible from the Profile Selector (including connection error state) and Devices panel/sheet, replacing static/hardcoded server addresses with `http://localhost:3000` default.
