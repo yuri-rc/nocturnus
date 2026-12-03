@@ -10,7 +10,11 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val metaAppId: String = localProps.getProperty("META_APP_ID", "")
+val metaAppId: String = localProps.getProperty("META_APP_ID")
+    ?: System.getenv("META_APP_ID")
+    ?: ""
+val ciVersionName = providers.gradleProperty("versionName").orNull
+val ciVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull()
 
 android {
     namespace = "com.nocturnus.app"
@@ -20,8 +24,8 @@ android {
         applicationId = "com.nocturnus.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = ciVersionCode ?: 1
+        versionName = ciVersionName ?: "1.0.0"
 
         buildConfigField("String", "META_APP_ID", "\"$metaAppId\"")
 
@@ -31,9 +35,30 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+                ?: localProps.getProperty("RELEASE_STORE_FILE")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    ?: localProps.getProperty("RELEASE_STORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                    ?: localProps.getProperty("RELEASE_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                    ?: localProps.getProperty("RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

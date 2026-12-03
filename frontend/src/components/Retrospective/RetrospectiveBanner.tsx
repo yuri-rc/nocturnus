@@ -1,6 +1,6 @@
 import * as Ph from "phosphor-react";
 import type { RetrospectiveHighlight } from "../../api/client";
-import nocturnusLogomark from "../../assets/nocturnus_logomark.svg";
+import nocturnusLogomark from "../../assets/nocturnos_logomark.svg";
 import "./styles.css";
 
 interface RetrospectiveBannerProps {

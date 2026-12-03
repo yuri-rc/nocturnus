@@ -1,0 +1,283 @@
+name: Release Nocturnus
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  verify-version:
+    name: Verify Synchronized Versions
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate versions across monorepo
+        id: check
+        run: |
+          node -e '
+            const fs = require("fs");
+            const isTag = process.env.GITHUB_REF_TYPE === "tag" || (process.env.GITHUB_REF || "").startsWith("refs/tags/v");
+            const frontendPkg = JSON.parse(fs.readFileSync("frontend/package.json", "utf8"));
+            const backendPkg = JSON.parse(fs.readFileSync("backend/package.json", "utf8"));
+            const gradleContent = fs.readFileSync("mobile/app/build.gradle.kts", "utf8");
+            const gradleMatch = gradleContent.match(/versionName\s*=\s*ciVersionName\s*\?:\s*"([^"]+)"/) || gradleContent.match(/versionName\s*=\s*"([^"]+)"/);
+
+            if (!gradleMatch) {
+              console.error("ERRO: Não foi possível encontrar versionName em mobile/app/build.gradle.kts");
+              process.exit(1);
+            }
+
+            const mobileVersion = gradleMatch[1];
+            const expectedVersion = isTag
+              ? process.env.GITHUB_REF_NAME.replace(/^v/, "")
+              : frontendPkg.version;
+
+            console.log(`Modo: ${isTag ? "Tag Release" : "Manual Dry-Run"}`);
+            console.log(`Esperado: ${expectedVersion}`);
+            console.log(`frontend/package.json: ${frontendPkg.version}`);
+            console.log(`backend/package.json: ${backendPkg.version}`);
+            console.log(`mobile/app/build.gradle.kts: ${mobileVersion}`);
+
+            if (isTag) {
+              const mismatches = [];
+              if (frontendPkg.version !== expectedVersion) mismatches.push(`frontend/package.json (${frontendPkg.version})`);
+              if (backendPkg.version !== expectedVersion) mismatches.push(`backend/package.json (${backendPkg.version})`);
+              if (mobileVersion !== expectedVersion) mismatches.push(`mobile/app/build.gradle.kts (${mobileVersion})`);
+
+              if (mismatches.length > 0) {
+                console.error(`ERRO: Versão dessincronizada com a tag v${expectedVersion}: ${mismatches.join(", ")}`);
+                process.exit(1);
+              }
+            }
+
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${expectedVersion}\n`);
+          '
+
+  build-android:
+    name: Build Android APK (Release)
+    needs: verify-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Decode Android Keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ERRO: Secret ANDROID_KEYSTORE_BASE64 não configurado."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/nocturnus-release.jks"
+
+      - name: Build signed Release APK
+        working-directory: mobile
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/nocturnus-release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Verify APK signature and prepare artifact
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+        run: |
+          APK_PATH="mobile/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "ERRO: APK assinado não encontrado em $APK_PATH (unsigned APK não é aceito)."
+            exit 1
+          fi
+
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "ERRO: apksigner não encontrado no Android SDK."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify "$APK_PATH"
+          cp "$APK_PATH" "mobile/nocturnus-${VERSION}.apk"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: mobile/nocturnus-${{ needs.verify-version.outputs.version }}.apk
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows Installer (x64)
+    needs: verify-version
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies and package Windows installer
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run make
+
+      - name: Prepare Windows installer artifact
+        shell: bash
+        working-directory: frontend
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+        run: |
+          SETUP_EXE="$(find out/make/squirrel.windows/x64 -maxdepth 1 -name '*Setup.exe' | head -n 1)"
+          if [ -z "$SETUP_EXE" ] || [ ! -f "$SETUP_EXE" ]; then
+            echo "ERRO: Instalador Windows (*Setup.exe) não encontrado em frontend/out/make/squirrel.windows/x64."
+            exit 1
+          fi
+          cp "$SETUP_EXE" "nocturnus-windows-x64-${VERSION}-setup.exe"
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: frontend/nocturnus-windows-x64-${{ needs.verify-version.outputs.version }}-setup.exe
+          if-no-files-found: error
+
+  build-linux-arch:
+    name: Build Linux Package (Arch x64)
+    needs: verify-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies and package Linux x64
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run package
+
+      - name: Compress Linux x64 package
+        working-directory: frontend
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+        run: |
+          if [ ! -d "out/Nocturnus-linux-x64" ]; then
+            echo "ERRO: Diretório frontend/out/Nocturnus-linux-x64 não foi gerado."
+            exit 1
+          fi
+          tar -czf "nocturnus-linux-x64-${VERSION}.tar.gz" -C out Nocturnus-linux-x64
+
+      - name: Upload Linux x64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-linux
+          path: frontend/nocturnus-linux-x64-${{ needs.verify-version.outputs.version }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [verify-version, build-android, build-windows, build-linux-arch]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-files
+        run: |
+          sha256sum nocturnus-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Extract release notes from CHANGELOG.md
+        id: extract_notes
+        env:
+          VERSION: ${{ needs.verify-version.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const version = process.env.VERSION;
+            let notes = "";
+            if (fs.existsSync("CHANGELOG.md")) {
+              const content = fs.readFileSync("CHANGELOG.md", "utf8");
+              const lines = content.split(/\r?\n/);
+              const headerPrefix = `## [${version}]`;
+              const startIdx = lines.findIndex((l) => l.startsWith(headerPrefix));
+              if (startIdx !== -1) {
+                let endIdx = lines.length;
+                for (let i = startIdx + 1; i < lines.length; i++) {
+                  if (lines[i].startsWith("## [")) {
+                    endIdx = i;
+                    break;
+                  }
+                }
+                notes = lines.slice(startIdx + 1, endIdx).join("\n").trim();
+              }
+            }
+            if (notes.length > 0) {
+              fs.writeFileSync("release-notes.md", notes + "\n");
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=true\n");
+            } else {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=false\n");
+            }
+          '
+
+      - name: Publish Release with CHANGELOG notes
+        if: steps.extract_notes.outputs.has_notes == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Nocturnus v${{ needs.verify-version.outputs.version }}
+          body_path: release-notes.md
+          generate_release_notes: false
+          files: release-files/*
+
+      - name: Publish Release with generated notes (fallback)
+        if: steps.extract_notes.outputs.has_notes != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Nocturnus v${{ needs.verify-version.outputs.version }}
+          generate_release_notes: true
+          files: release-files/*

@@ -56,10 +56,6 @@ scripts/
 
 # IA / Planejamento / Specs (vão para o Drive, não para o GitHub)
 docs/
-specs/
-entregas/
-reviews/
-AGENT_MEMORY.md
 
 # Logs & OS artifacts
 *.log
