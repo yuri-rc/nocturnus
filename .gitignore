@@ -41,8 +41,25 @@ backend/examples/
 frontend/figma/
 figma/
 
-# Internal & Agent configs
+# Mobile / Android
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.jks
+*.keystore
+.idea/
+
+# Internal & Agent configs (local only)
 AGENTS.md
+scripts/
+
+# IA / Planejamento / Specs (vão para o Drive, não para o GitHub)
+docs/
+specs/
+entregas/
+reviews/
+AGENT_MEMORY.md
 
 # Logs & OS artifacts
 *.log
