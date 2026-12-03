@@ -1,5 +1,6 @@
 import Fastify from "fastify";
 import cors from "@fastify/cors";
+import compress from "@fastify/compress";
 import { config } from "./config/index.js";
 import { getDb } from "./infrastructure/database/client.js";
 import { runMigrations } from "./infrastructure/database/migrations/runner.js";
@@ -37,6 +38,12 @@ const app = Fastify({ logger: true });
 await app.register(cors, {
   origin: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+});
+
+await app.register(compress, {
+  encodings: ["gzip", "deflate"],
+  threshold: 1024,
+  customTypes: /^application\/json|^text\//,
 });
 
 app.get("/health", async () => {

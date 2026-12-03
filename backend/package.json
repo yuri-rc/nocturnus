@@ -12,6 +12,7 @@
     "migrate": "tsx src/infrastructure/database/migrations/runner.ts"
   },
   "dependencies": {
+    "@fastify/compress": "^9.3.1",
     "@fastify/cors": "^10.0.0",
     "@fastify/websocket": "^11.3.0",
     "better-sqlite3": "^12.11.1",

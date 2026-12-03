@@ -1,0 +1,64 @@
+services:
+  music-backend:
+    image: ghcr.io/yuri-rc/nocturnus-backend:${NOCTURNUS_TAG:-latest}
+    container_name: nocturnus-backend
+    restart: unless-stopped
+    shm_size: "512m"
+    ports:
+      - "${PORT:-3000}:3000"
+    cap_add:
+      - SYS_ADMIN
+    devices:
+      - /dev/fuse
+    security_opt:
+      - apparmor:unconfined
+    env_file:
+      - .env
+    volumes:
+      - ./music:/app/music
+      - ./data:/app/data
+      - ./adapters:/app/adapters
+      - ./rclone:/root/.config/rclone
+    environment:
+      - NODE_ENV=${NODE_ENV:-production}
+      - PORT=3000
+      - DB_PATH=/app/data/library.db
+      - MUSIC_LIBRARY_PATH=${MUSIC_LIBRARY_PATH:-/mnt/gcrypt}
+      - DOWNLOADS_PATH=${DOWNLOADS_PATH:-/dev/shm/nocturnus-downloads}
+      - RCLONE_REMOTE=${RCLONE_REMOTE:-gcrypt:}
+      - CACHE_ENABLED=${CACHE_ENABLED:-false}
+      - CACHE_DIR=${CACHE_DIR:-/app/music/.cache}
+      - COVERS_CACHE_DIR=${COVERS_CACHE_DIR:-/app/data/covers}
+      - CACHE_WINDOW_FORWARD=${CACHE_WINDOW_FORWARD:-5}
+      - CACHE_WINDOW_BACKWARD=${CACHE_WINDOW_BACKWARD:-3}
+      - CACHE_MAX_CONCURRENT=${CACHE_MAX_CONCURRENT:-2}
+      - COVER_URL_BASE=${COVER_URL_BASE:-/covers}
+      - CLEANUP_ENABLED=${CLEANUP_ENABLED:-true}
+      - CLEANUP_DAYS=${CLEANUP_DAYS:-30}
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: nocturnus-watchtower
+    profiles:
+      - auto-update
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${HOME}/.docker/config.json:/config.json:ro
+    environment:
+      - WATCHTOWER_LABEL_ENABLE=true
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_POLL_INTERVAL=300
+      - TZ=America/Sao_Paulo
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
