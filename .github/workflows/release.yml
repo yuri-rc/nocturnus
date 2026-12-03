@@ -103,7 +103,7 @@ jobs:
           META_APP_ID: ${{ secrets.META_APP_ID }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
 
       - name: Verify APK signature and prepare artifact
         env:
