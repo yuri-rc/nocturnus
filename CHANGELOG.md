@@ -6,12 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.1.0] - 2026-12-03
 ### Added
 - **Backend & Mobile (`backend/`, `mobile/`):** Added full offline mode (`OfflineDatabase`, `OfflineDownloadManager`, `OfflineOutboxManager`, `ServerReachabilityMonitor`, `Baixado` tab, offline playback/queue/search) with batch play & home history sync endpoints (`POST /api/plays/batch`, `POST /api/home/record/batch`).
 
 ### Fixed
 - **Backend (`backend/`):** Added `artist_id` to `GET /api/albums/:id/tracks`, fixed `GET /covers/artist/:id` to support external URLs (with local cache), `coversCacheDir`, and `musicLibraryPath` fallback, and made `GET /api/search` local results relational (artists, albums, tracks).
 - **Mobile (`mobile/`):** Fixed offline artists filtering, artist cover download/backfill/GC protection (`offline_artists` v2 schema), orphan album cleanup on single-track removal, online/offline reload in `LibraryViewModel`/`ArtistDetailViewModel`, favorites visibility/metadata retention in `Baixado`/offline mode, and relational offline search in `searchOffline`.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Backend & Mobile (`backend/`, `mobile/`):** Modo offline completo no Android (`OfflineDatabase`, `OfflineDownloadManager`, `OfflineOutboxManager`, `ServerReachabilityMonitor`, aba `Baixado`, reprodução/fila/busca offline) com endpoints de sincronização em lote no backend (`POST /api/plays/batch`, `POST /api/home/record/batch`).
+
+### Corrigido
+- **Backend (`backend/`):** Adicionado `artist_id` em `GET /api/albums/:id/tracks`, corrigido `GET /covers/artist/:id` com suporte a URL externa (com cache local), `coversCacheDir` e fallback de `musicLibraryPath`, e resultados locais relacionais em `GET /api/search`.
+- **Mobile (`mobile/`):** Corrigidos filtro de artistas offline, download/backfill/proteção de GC para capas de artistas (`offline_artists` schema v2), remoção de álbuns órfãos ao excluir faixa única, recarga online/offline em `LibraryViewModel`/`ArtistDetailViewModel`, visibilidade/metadados de favoritos no modo offline/`Baixado` e busca relacional offline em `searchOffline`.
+
+</details>
 
 ## [1.0.2] - 2026-12-03
 ### Fixed
