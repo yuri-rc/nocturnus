@@ -17,7 +17,8 @@ build/
 package/
 
 # Database & Runtime Data
-data/
+/data/
+/backend/data/
 *.db
 *.db-wal
 *.db-shm

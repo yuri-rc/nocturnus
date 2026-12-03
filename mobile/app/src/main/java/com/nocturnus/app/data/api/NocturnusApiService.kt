@@ -1,0 +1,155 @@
+package com.nocturnus.app.data.api
+
+import com.google.gson.JsonObject
+import com.nocturnus.app.data.model.RetrospectiveAvailableResponse
+import com.nocturnus.app.data.model.RetrospectiveDetailResponse
+import com.nocturnus.app.data.model.RetrospectivePayload
+import retrofit2.Response
+import retrofit2.http.*
+
+data class BatchTracksRequest(
+    val ids: List<String>
+)
+
+interface NocturnusApiService {
+
+    @GET("api/albums")
+    suspend fun getAlbums(
+        @Query("artistId") artistId: String? = null,
+        @Query("limit") limit: Int = 1000
+    ): Response<JsonObject>
+
+    @GET("api/albums/{id}")
+    suspend fun getAlbum(@Path("id") id: String): Response<JsonObject>
+
+    @GET("api/albums/{id}/tracks")
+    suspend fun getAlbumTracks(@Path("id") id: String): Response<JsonObject>
+
+    @DELETE("api/albums/{id}")
+    suspend fun deleteAlbum(@Path("id") id: String): Response<Unit>
+
+    @GET("api/artists")
+    suspend fun getArtists(@Query("limit") limit: Int = 1000): Response<JsonObject>
+
+    @GET("api/artists/{id}")
+    suspend fun getArtist(@Path("id") id: String): Response<JsonObject>
+
+    @GET("api/tracks/{id}")
+    suspend fun getTrack(@Path("id") id: String): Response<JsonObject>
+
+    @POST("api/tracks/batch")
+    suspend fun getTracksBatch(@Body body: BatchTracksRequest): Response<JsonObject>
+
+    @POST("api/tracks/{id}/lyrics")
+    suspend fun getLyrics(@Path("id") id: String): Response<JsonObject>
+
+    @GET("api/users")
+    suspend fun getUsers(): Response<JsonObject>
+
+    @POST("api/users")
+    suspend fun createUser(@Body body: Map<String, String>): Response<JsonObject>
+
+    @DELETE("api/users/{id}")
+    suspend fun deleteUser(@Path("id") id: String): Response<Unit>
+
+    @GET("api/playlists")
+    suspend fun getPlaylists(): Response<JsonObject>
+
+    @GET("api/playlists/{id}")
+    suspend fun getPlaylist(@Path("id") id: String): Response<JsonObject>
+
+    @POST("api/playlists")
+    suspend fun createPlaylist(@Body body: Map<String, String>): Response<JsonObject>
+
+    @PATCH("api/playlists/{id}")
+    suspend fun updatePlaylist(
+        @Path("id") id: String,
+        @Body body: JsonObject
+    ): Response<JsonObject>
+
+    @DELETE("api/playlists/{id}")
+    suspend fun deletePlaylist(@Path("id") id: String): Response<Unit>
+
+    @POST("api/playlists/{id}/tracks")
+    suspend fun addTrackToPlaylist(
+        @Path("id") playlistId: String,
+        @Body body: Map<String, String>
+    ): Response<Unit>
+
+    @DELETE("api/playlists/{id}/tracks/{trackId}")
+    suspend fun removeTrackFromPlaylist(
+        @Path("id") playlistId: String,
+        @Path("trackId") trackId: String
+    ): Response<Unit>
+
+    @GET("api/favorites")
+    suspend fun getFavorites(): Response<JsonObject>
+
+    @POST("api/favorites")
+    suspend fun addToFavorites(@Body body: Map<String, String>): Response<Unit>
+
+    @DELETE("api/favorites/{trackId}")
+    suspend fun removeFromFavorites(@Path("trackId") trackId: String): Response<Unit>
+
+    @GET("api/home/recently-played")
+    suspend fun getRecentlyPlayed(): Response<JsonObject>
+
+    @GET("api/home/frequently-played")
+    suspend fun getFrequentlyPlayed(): Response<JsonObject>
+
+    @GET("api/home/discover")
+    suspend fun getHomeDiscover(): Response<JsonObject>
+
+    @POST("api/home/record")
+    suspend fun recordPlayback(@Body body: Map<String, String>): Response<Unit>
+
+    @POST("api/plays")
+    suspend fun recordPlay(@Body body: JsonObject): Response<JsonObject>
+
+    @GET("api/search")
+    suspend fun search(@Query("q") query: String): Response<JsonObject>
+
+    @GET("api/downloads/sessions")
+    suspend fun getDownloadSessions(): Response<JsonObject>
+
+    @GET("api/downloads/worker-status")
+    suspend fun getDownloadWorkerStatus(): Response<JsonObject>
+
+    @POST("api/downloads")
+    suspend fun downloadTrack(@Body body: JsonObject): Response<JsonObject>
+
+    @POST("api/downloads/album")
+    suspend fun downloadAlbum(@Body body: Map<String, String>): Response<JsonObject>
+
+    @POST("api/downloads/{id}/retry")
+    suspend fun retryJob(@Path("id") jobId: String): Response<JsonObject>
+
+    @POST("api/downloads/retry-with-link")
+    suspend fun retryWithLink(@Body body: JsonObject): Response<JsonObject>
+
+    @POST("api/downloads/{id}/cancel")
+    suspend fun cancelJob(@Path("id") jobId: String): Response<Unit>
+
+    @POST("api/playback/queue")
+    suspend fun syncPlaybackQueue(@Body body: JsonObject): Response<Unit>
+
+    @GET("api/retrospective/available")
+    suspend fun getAvailableRetrospectives(): Response<RetrospectiveAvailableResponse>
+
+    @GET("api/retrospective/{type}/{key}")
+    suspend fun getRetrospective(
+        @Path("type") type: String,
+        @Path("key") key: String,
+    ): Response<RetrospectiveDetailResponse>
+
+    @POST("api/retrospective/{type}/{key}/seen")
+    suspend fun markRetrospectiveSeen(
+        @Path("type") type: String,
+        @Path("key") key: String,
+    ): Response<Unit>
+
+    @GET("api/retrospective/debug-mock")
+    suspend fun getDebugMockRetrospective(
+        @Query("type") type: String,
+    ): Response<RetrospectivePayload>
+}
