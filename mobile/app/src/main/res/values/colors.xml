@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background_base">#151515</color>
+    <color name="surface_elevated">#202020</color>
+    <color name="border_subtle">#2A2A2A</color>
+    <color name="brand_accent">#521A41</color>
+    <color name="brand_pink">#FD59CA</color>
+</resources>

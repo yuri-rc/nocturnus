@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nocturnus</string>
+    <string name="home">Início</string>
+    <string name="search">Buscar</string>
+    <string name="library">Sua Biblioteca</string>
+    <string name="liked_songs">Músicas Curtidas</string>
+    <string name="recently_played">Tocadas recentemente</string>
+    <string name="frequently_played">Mais tocadas</string>
+    <string name="playlists">Playlists</string>
+    <string name="albums">Álbuns</string>
+    <string name="artists">Artistas</string>
+    <string name="downloads">Downloads</string>
+    <string name="external_content">Conteúdo externo</string>
+    <string name="lyrics">Letras</string>
+    <string name="queue">Fila</string>
+    <string name="devices">Dispositivos</string>
+    <string name="add_to_playlist">Adicionar à playlist</string>
+    <string name="add_to_queue">Adicionar à fila</string>
+    <string name="view_artist">Ver artista</string>
+    <string name="view_album">Ver álbum</string>
+    <string name="like">Curtir</string>
+    <string name="remove_from_server">Remover do servidor</string>
+    <string name="notification_channel_name">Nocturnus Playback</string>
+    <string name="notification_channel_description">Controles de reprodução de música do Nocturnus</string>
+</resources>
