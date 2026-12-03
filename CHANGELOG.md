@@ -6,9 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.0.1] - 2026-12-03
 ### Added
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Added runtime server URL configuration (`localStorage` / `SharedPreferences`) with `/health` connectivity test, accessible from the Profile Selector (including connection error state) and Devices panel/sheet, replacing static/hardcoded server addresses with `http://localhost:3000` default.
 - **Backend & CI/CD (`backend/`, `.github/workflows/release.yml`):** Refactored `backend/Dockerfile` to multi-stage build with `HEALTHCHECK`, added `backend/docker-compose.prod.yml` for GHCR production deploys on Raspberry Pi (with log rotation, tag rollback, and opt-in Watchtower profile), added native `ubuntu-24.04-arm` GHCR build/prune job to `release.yml`, added SQLite SD card tuning (`synchronous = NORMAL`, `busy_timeout = 5000`) and performance indexes (`009_pi_performance_indexes`), and enabled selective HTTP gzip/deflate compression via `@fastify/compress` (JSON/text only, excluding audio streams and covers).
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Configuração em runtime da URL do servidor (`localStorage` / `SharedPreferences`) com teste de conectividade em `/health`, acessível pelo Seletor de Perfis (incluindo estado de erro de conexão) e pelo painel/sheet de Dispositivos, substituindo endereços estáticos/hardcoded pelo padrão `http://localhost:3000`.
+- **Backend & CI/CD (`backend/`, `.github/workflows/release.yml`):** Refatoração do `backend/Dockerfile` para build multi-stage com `HEALTHCHECK`, criação do `backend/docker-compose.prod.yml` para deploy em produção no Raspberry Pi via GHCR (com rotação de logs, rollback por tag e perfil opcional do Watchtower), adição do job nativo `ubuntu-24.04-arm` no `release.yml` com limpeza automática no GHCR, tuning SQLite para cartão SD (`synchronous = NORMAL`, `busy_timeout = 5000`), índices de performance (`009_pi_performance_indexes`) e compressão HTTP seletiva gzip/deflate via `@fastify/compress` (apenas JSON/texto, preservando streams de áudio e capas).
+
+</details>
 
 ## [1.0.0] - 2026-12-03
 ### Added
