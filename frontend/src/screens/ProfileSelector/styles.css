@@ -175,6 +175,39 @@
   cursor: pointer;
 }
 
+.profile-error-server {
+  margin: 0;
+  font-size: 13px;
+  color: #888888;
+}
+
+.profile-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.profile-server-primary-btn {
+  height: 40px;
+  padding: 0 20px;
+  border: none;
+  border-radius: 20px;
+  background: linear-gradient(90deg, #fd59ca 0%, #9514d1 100%);
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.profile-selector-server-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .profile-selector-footer-actions {
   margin-top: 36px;
   display: flex;

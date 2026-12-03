@@ -3,14 +3,19 @@ package com.nocturnus.app.data.api
 import android.content.Context
 import android.content.SharedPreferences
 import com.nocturnus.app.data.model.UserProfile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -25,18 +30,21 @@ object ApiClient {
     private const val KEY_DEVICE_NAME = "device_name"
     private const val DEFAULT_DEVICE_NAME = "Nocturnus Android"
 
-    const val DEFAULT_BASE_URL = "http://192.168.29.8:3000/"
-    const val DEFAULT_USER_ID = "IIOBkClq89zH"
+    const val DEFAULT_BASE_URL = "http://localhost:3000/"
 
     private var prefs: SharedPreferences? = null
 
     private val _activeProfile = MutableStateFlow<UserProfile?>(null)
     val activeProfile: StateFlow<UserProfile?> = _activeProfile.asStateFlow()
 
+    private val _baseUrlFlow = MutableStateFlow(DEFAULT_BASE_URL)
+    val baseUrlFlow: StateFlow<String> = _baseUrlFlow.asStateFlow()
+
     var baseUrl: String = DEFAULT_BASE_URL
         set(value) {
             val formatted = if (value.endsWith("/")) value else "$value/"
             field = formatted
+            _baseUrlFlow.value = formatted
             prefs?.edit()?.putString(KEY_BASE_URL, formatted)?.apply()
             retrofitInstance = null
             apiServiceInstance = null
@@ -159,6 +167,14 @@ object ApiClient {
     val okHttp: OkHttpClient
         get() = okHttpClient
 
+    val probeOkHttp: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .writeTimeout(2500, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
     val apiService: NocturnusApiService
         get() {
             if (apiServiceInstance == null) {
@@ -175,6 +191,43 @@ object ApiClient {
 
     fun cleanBaseUrl(): String {
         return baseUrl.trimEnd('/')
+    }
+
+    fun normalizeBaseUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val candidate = if (
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+        val parsed = candidate.toHttpUrlOrNull() ?: return null
+        if (parsed.scheme !in listOf("http", "https") || parsed.host.isBlank()) {
+            return null
+        }
+        val clean = parsed.toString().trimEnd('/')
+        return "$clean/"
+    }
+
+    suspend fun testConnection(rawUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val normalized = normalizeBaseUrl(rawUrl)
+            ?: return@withContext Result.failure(IllegalArgumentException("Endereço inválido"))
+        val healthEndpoint = "${normalized.trimEnd('/')}/health"
+        try {
+            val req = Request.Builder().url(healthEndpoint).get().build()
+            probeOkHttp.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    Result.success(normalized)
+                } else {
+                    Result.failure(IOException("HTTP ${resp.code}"))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     fun streamUrl(trackId: String): String {

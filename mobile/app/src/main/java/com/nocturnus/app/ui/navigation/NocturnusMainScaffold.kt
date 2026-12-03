@@ -109,6 +109,16 @@ fun NocturnusMainScaffold(
         }
     }
 
+    fun applyServerUrlChange() {
+        repository.clearInMemoryCaches()
+        playbackManager.wsClient.disconnect()
+        playbackManager.wsClient.connect()
+        homeRefreshSignal++
+        libraryRefreshSignal++
+        playbackManager.refreshLikedTracks()
+        showFeedback("Servidor atualizado")
+    }
+
     fun openAddToPlaylist(tracks: List<Track>) {
         if (tracks.isEmpty()) return
         addToPlaylistTracks = tracks
@@ -138,6 +148,7 @@ fun NocturnusMainScaffold(
                 playbackManager.refreshLikedTracks()
             },
             onDismiss = null,
+            onServerUrlChanged = { applyServerUrlChange() },
             modifier = modifier,
         )
         return
@@ -564,6 +575,7 @@ fun NocturnusMainScaffold(
             DeviceSheet(
                 wsClient = playbackManager.wsClient,
                 onDismiss = { isDeviceSheetOpen = false },
+                onServerUrlChanged = { applyServerUrlChange() },
             )
         }
 
@@ -578,6 +590,7 @@ fun NocturnusMainScaffold(
                     playbackManager.refreshLikedTracks()
                 },
                 onDismiss = { isProfileSelectorOpen = false },
+                onServerUrlChanged = { applyServerUrlChange() },
             )
         }
 

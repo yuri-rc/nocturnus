@@ -211,9 +211,76 @@ jobs:
           path: frontend/nocturnus-linux-x64-${{ needs.verify-version.outputs.version }}.tar.gz
           if-no-files-found: error
 
+  build-backend-docker:
+    name: Build Backend Docker Image (ARM64)
+    needs: verify-version
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push ARM64 Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/arm64
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: |
+            ghcr.io/yuri-rc/nocturnus-backend:v${{ needs.verify-version.outputs.version }}
+            ghcr.io/yuri-rc/nocturnus-backend:latest
+          cache-from: type=gha,scope=backend-docker-arm64
+          cache-to: type=gha,mode=max,scope=backend-docker-arm64
+
+      - name: Prune old GHCR package versions (keep latest 3)
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const packageName = "nocturnus-backend";
+            const { data: versions } = await github.request(
+              "GET /users/{owner}/packages/container/{package_name}/versions",
+              { owner, package_name: packageName, per_page: 100 }
+            );
+
+            const untagged = versions.filter(
+              (v) => (v.metadata?.container?.tags || []).length === 0
+            );
+            const tagged = versions
+              .filter((v) => {
+                const tags = v.metadata?.container?.tags || [];
+                return tags.length > 0 && !tags.includes("latest");
+              })
+              .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+
+            const toDelete = [...untagged, ...tagged.slice(3)];
+            for (const v of toDelete) {
+              console.log(`Deleting GHCR version ${v.id} (tags: ${(v.metadata?.container?.tags || []).join(", ") || "untagged"})`);
+              await github.request(
+                "DELETE /users/{owner}/packages/container/{package_name}/versions/{package_version_id}",
+                { owner, package_name: packageName, package_version_id: v.id }
+              );
+            }
+
   release:
     name: Publish GitHub Release
-    needs: [verify-version, build-android, build-windows, build-linux-arch]
+    needs: [verify-version, build-android, build-windows, build-linux-arch, build-backend-docker]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

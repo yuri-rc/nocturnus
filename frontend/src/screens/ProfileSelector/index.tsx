@@ -1,10 +1,17 @@
 import React, { useContext, useEffect, useState } from "react";
 import * as Ph from "phosphor-react";
 import logotype from "../../assets/nocturnus_logotype.svg";
-import { createUser, deleteUser, getUsers, UserProfile } from "../../api/client";
+import {
+  createUser,
+  deleteUser,
+  getApiBase,
+  getUsers,
+  UserProfile,
+} from "../../api/client";
 import { ProfileContext } from "../../context/ProfileContext";
 import { ProfileAvatar } from "../../components/ProfileAvatar";
 import { Input } from "../../components/Input";
+import { ServerConfigModal } from "../../components/ServerConfigModal";
 import "./styles.css";
 
 export function ProfileSelector() {
@@ -25,6 +32,7 @@ export function ProfileSelector() {
   const [newName, setNewName] = useState("");
   const [validationError, setValidationError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [isServerModalOpen, setIsServerModalOpen] = useState(false);
 
   const loadProfiles = async () => {
     if (profiles.length === 0) {
@@ -159,13 +167,25 @@ export function ProfileSelector() {
         ) : error ? (
           <div className="profile-selector-error">
             <p>Não foi possível carregar os perfis.</p>
-            <button
-              type="button"
-              className="profile-retry-btn"
-              onClick={loadProfiles}
-            >
-              Tentar novamente
-            </button>
+            <p className="profile-error-server">
+              Servidor atual: {getApiBase()}
+            </p>
+            <div className="profile-error-actions">
+              <button
+                type="button"
+                className="profile-server-primary-btn"
+                onClick={() => setIsServerModalOpen(true)}
+              >
+                Configurar servidor
+              </button>
+              <button
+                type="button"
+                className="profile-retry-btn"
+                onClick={loadProfiles}
+              >
+                Tentar novamente
+              </button>
+            </div>
           </div>
         ) : (
           <div className="profile-selector-grid">
@@ -214,6 +234,17 @@ export function ProfileSelector() {
         )}
 
         <div className="profile-selector-footer-actions">
+          {!isManaging && (
+            <button
+              type="button"
+              className="profile-selector-secondary-btn profile-selector-server-btn"
+              title={getApiBase()}
+              onClick={() => setIsServerModalOpen(true)}
+            >
+              <Ph.Link size={15} weight="bold" />
+              <span>Servidor</span>
+            </button>
+          )}
           {!loading && !error && profiles.length > 0 && (
             <button
               type="button"
@@ -304,6 +335,13 @@ export function ProfileSelector() {
           </div>
         </div>
       )}
+      <ServerConfigModal
+        open={isServerModalOpen}
+        onClose={() => setIsServerModalOpen(false)}
+        onSaved={() => {
+          loadProfiles();
+        }}
+      />
     </div>
   );
 }

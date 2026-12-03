@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import * as Ph from "phosphor-react";
 import { useWs, SessionListItem } from "../../context/WsContext";
+import { getApiBase } from "../../api/client";
 import { Input } from "../Input";
+import { ServerConfigModal } from "../ServerConfigModal";
 import "./styles.css";
 
 export function DeviceModal() {
@@ -26,6 +28,8 @@ export function DeviceModal() {
   const [tempName, setTempName] = useState(deviceName);
   const [currentSessionOpen, setCurrentSessionOpen] = useState(false);
   const [availableSessionsOpen, setAvailableSessionsOpen] = useState(false);
+  const [serverModalOpen, setServerModalOpen] = useState(false);
+  const currentServerUrl = getApiBase();
 
   if (!deviceModalOpen) return null;
 
@@ -324,7 +328,42 @@ export function DeviceModal() {
               </div>
             ))}
         </section>
+
+        <div className="device-divider" />
+
+        <section className="device-section" aria-label="Servidor">
+          <div className="local-device-card">
+            <div
+              className={`device-icon-badge ${wsConnected ? "accent" : "muted"}`}
+            >
+              <Ph.Link size={18} weight="bold" />
+            </div>
+            <div className="server-row-meta">
+              <p className="server-row-title">Servidor</p>
+              <p className="server-row-url" title={currentServerUrl}>
+                {currentServerUrl}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="server-change-btn"
+              onClick={() => setServerModalOpen(true)}
+            >
+              Alterar
+            </button>
+          </div>
+        </section>
       </div>
+
+      <ServerConfigModal
+        open={serverModalOpen}
+        onClose={() => setServerModalOpen(false)}
+        onSaved={(newUrl) => {
+          if (newUrl !== currentServerUrl) {
+            window.location.reload();
+          }
+        }}
+      />
     </aside>
   );
 }
