@@ -43,6 +43,8 @@ export function createSession(
     state: state
       ? {
           ...state,
+          repeatMode: state.repeatMode ?? "off",
+          shuffleEnabled: state.shuffleEnabled ?? false,
           seq: state.seq ?? 0,
           timestamp: state.timestamp ?? Date.now(),
         }
@@ -50,6 +52,8 @@ export function createSession(
           currentTime: 0,
           isPlaying: false,
           queue: [],
+          repeatMode: "off",
+          shuffleEnabled: false,
           seq: 0,
           timestamp: Date.now(),
         },

@@ -123,6 +123,7 @@ class PlaybackManager private constructor(
         _repeatMode,
         _playbackPosition,
         wsClient.remotePlaybackState,
+        _queue,
     ) { args ->
         val track = args[0] as Track?
         val isCtrl = args[1] as Boolean
@@ -130,13 +131,16 @@ class PlaybackManager private constructor(
         val repeat = args[3] as Int
         val pos = args[4] as Long
         val remote = args[5] as WsPlaybackState?
+        @Suppress("UNCHECKED_CAST")
+        val q = args[6] as List<Track>
         if (track == null) {
             false
         } else if (isCtrl) {
-            val remoteIdx = remote?.queue?.indexOf(track.id) ?: -1
-            remoteIdx > 0 || pos > 3000L
+            val rSize = remote?.queue?.size ?: q.size
+            val remoteIdx = remote?.queue?.indexOf(track.id) ?: idx
+            remoteIdx > 0 || (repeat == Player.REPEAT_MODE_ALL && rSize > 1) || pos > 3000L
         } else {
-            idx > 0 || repeat == Player.REPEAT_MODE_ALL || pos > 3000L
+            idx > 0 || (repeat == Player.REPEAT_MODE_ALL && q.size > 1) || pos > 3000L
         }
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -787,6 +791,19 @@ class PlaybackManager private constructor(
             val idx = _queue.value.indexOfFirst { it.id == activeId }
             _currentIndex.value = if (idx >= 0) idx else 0
         }
+        wireToRepeatMode(remoteState.repeatMode)?.let { parsedRepeat ->
+            if (_repeatMode.value != parsedRepeat) {
+                _repeatMode.value = parsedRepeat
+                if (!isController) {
+                    applyRepeatModeToController()
+                }
+            }
+        }
+        remoteState.shuffleEnabled?.let { remoteShuffle ->
+            if (_shuffleEnabled.value != remoteShuffle) {
+                _shuffleEnabled.value = remoteShuffle
+            }
+        }
     }
 
     private fun handleIncomingCommand(action: String, payload: Any?) {
@@ -878,6 +895,14 @@ class PlaybackManager private constructor(
             "REORDER_QUEUE" -> {
                 val queueIds = (map?.get("queue") as? List<*>)?.mapNotNull { it as? String } ?: return
                 reorderQueueByIds(queueIds, _currentTrack.value?.id, broadcast = false)
+            }
+            "SET_REPEAT" -> {
+                val parsedRepeat = wireToRepeatMode(map?.get("repeatMode") as? String) ?: return
+                setRepeatMode(parsedRepeat, forceBroadcast = true)
+            }
+            "SET_SHUFFLE" -> {
+                val enabled = map?.get("enabled") as? Boolean ?: return
+                setShuffleEnabled(enabled, forceBroadcast = true)
             }
         }
     }
@@ -1103,15 +1128,28 @@ class PlaybackManager private constructor(
         if (isController) {
             val queue = _queue.value
             if (queue.isNotEmpty()) {
-                val nextIdx = (_currentIndex.value + 1) % queue.size
-                applyOptimisticTrackSwitch(queue, nextIdx)
+                val idx = _currentIndex.value
+                val nextIdx = when {
+                    idx < queue.lastIndex -> idx + 1
+                    _repeatMode.value == Player.REPEAT_MODE_ALL && queue.size > 1 -> 0
+                    else -> null
+                }
+                if (nextIdx != null) {
+                    applyOptimisticTrackSwitch(queue, nextIdx)
+                    if (!localOnly) wsClient.sendCommand("NEXT")
+                }
+            } else if (!localOnly && canNext.value) {
+                wsClient.sendCommand("NEXT")
             }
-            if (!localOnly) wsClient.sendCommand("NEXT")
             return
         }
         val queue = _queue.value
         if (queue.isEmpty()) return
-        val nextIdx = (_currentIndex.value + 1) % queue.size
+        val nextIdx = when {
+            _currentIndex.value < queue.lastIndex -> _currentIndex.value + 1
+            _repeatMode.value == Player.REPEAT_MODE_ALL && queue.size > 1 -> 0
+            else -> return
+        }
         playQueueIndex(nextIdx, fromRemoteCommand = localOnly)
     }
 
@@ -1123,10 +1161,22 @@ class PlaybackManager private constructor(
             } else {
                 val queue = _queue.value
                 if (queue.isNotEmpty()) {
-                    val prevIdx = (_currentIndex.value - 1 + queue.size) % queue.size
-                    applyOptimisticTrackSwitch(queue, prevIdx)
+                    val idx = _currentIndex.value
+                    val prevIdx = when {
+                        idx > 0 -> idx - 1
+                        _repeatMode.value == Player.REPEAT_MODE_ALL && queue.size > 1 -> queue.lastIndex
+                        else -> null
+                    }
+                    if (prevIdx != null) {
+                        applyOptimisticTrackSwitch(queue, prevIdx)
+                        if (!localOnly) wsClient.sendCommand("PREV")
+                    } else {
+                        _playbackPosition.value = 0L
+                        if (!localOnly) wsClient.sendCommand("SEEK", mapOf("currentTime" to 0.0))
+                    }
+                } else if (!localOnly && canPrev.value) {
+                    wsClient.sendCommand("PREV")
                 }
-                if (!localOnly) wsClient.sendCommand("PREV")
             }
             return
         }
@@ -1139,7 +1189,16 @@ class PlaybackManager private constructor(
         }
         val queue = _queue.value
         if (queue.isEmpty()) return
-        val prevIdx = (_currentIndex.value - 1 + queue.size) % queue.size
+        val prevIdx = when {
+            _currentIndex.value > 0 -> _currentIndex.value - 1
+            _repeatMode.value == Player.REPEAT_MODE_ALL && queue.size > 1 -> queue.lastIndex
+            else -> {
+                ctrl.seekTo(0L)
+                _playbackPosition.value = 0L
+                broadcastStateToWs()
+                return
+            }
+        }
         playQueueIndex(prevIdx, fromRemoteCommand = localOnly)
     }
 
@@ -1157,41 +1216,46 @@ class PlaybackManager private constructor(
 
     fun toggleShuffle() {
         val enabling = !_shuffleEnabled.value
+        if (isController) {
+            _shuffleEnabled.value = enabling
+            wsClient.sendCommand("SET_SHUFFLE", mapOf("enabled" to enabling))
+            return
+        }
+        setShuffleEnabled(enabling)
+    }
+
+    fun setShuffleEnabled(enabling: Boolean, forceBroadcast: Boolean = false) {
         _shuffleEnabled.value = enabling
         val currentQueue = _queue.value
-        if (currentQueue.size > 1) {
-            if (enabling) {
-                if (originalQueueSnapshot == null) {
-                    originalQueueSnapshot = currentQueue
-                }
+        if (enabling) {
+            if (originalQueueSnapshot == null && currentQueue.isNotEmpty()) {
+                originalQueueSnapshot = currentQueue
+            }
+            if (currentQueue.size > 1) {
                 val safeIdx = _currentIndex.value.coerceIn(0, currentQueue.lastIndex)
                 val shuffled = QueueWindowSync.buildShuffledQueue(currentQueue, safeIdx)
                 _queue.value = shuffled
                 _currentIndex.value = 0
-            } else {
-                val snapshot = originalQueueSnapshot
-                originalQueueSnapshot = null
-                if (snapshot != null) {
-                    val (restored, newIdx) = QueueWindowSync.restoreUnshuffledQueue(
-                        originalSnapshot = snapshot,
-                        currentQueue = currentQueue,
-                        currentTrackId = _currentTrack.value?.id,
-                    )
-                    _queue.value = restored
-                    _currentIndex.value = newIdx
-                }
             }
-        } else if (!enabling) {
+        } else {
+            val snapshot = originalQueueSnapshot
             originalQueueSnapshot = null
+            if (snapshot != null && currentQueue.isNotEmpty()) {
+                val (restored, newIdx) = QueueWindowSync.restoreUnshuffledQueue(
+                    originalSnapshot = snapshot,
+                    currentQueue = currentQueue,
+                    currentTrackId = _currentTrack.value?.id,
+                )
+                _queue.value = restored
+                _currentIndex.value = newIdx
+            }
         }
 
-        if (isController) {
-            wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to _queue.value.map { it.id }))
-            return
+        if (!isController) {
+            syncExoPlayerQueuePreservingCurrent()
+            syncQueueWithBackend(_currentIndex.value, _queue.value)
+            broadcastStateToWs(force = forceBroadcast)
         }
-        syncExoPlayerQueuePreservingCurrent()
-        syncQueueWithBackend(_currentIndex.value, _queue.value)
-        broadcastStateToWs()
     }
 
     fun toggleRepeat() {
@@ -1200,8 +1264,33 @@ class PlaybackManager private constructor(
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-        _repeatMode.value = nextMode
-        applyRepeatModeToController()
+        if (isController) {
+            _repeatMode.value = nextMode
+            wsClient.sendCommand("SET_REPEAT", mapOf("repeatMode" to repeatModeToWire(nextMode)))
+            return
+        }
+        setRepeatMode(nextMode)
+    }
+
+    fun setRepeatMode(mode: Int, forceBroadcast: Boolean = false) {
+        _repeatMode.value = mode
+        if (!isController) {
+            applyRepeatModeToController()
+            broadcastStateToWs(force = forceBroadcast)
+        }
+    }
+
+    private fun repeatModeToWire(mode: Int): String = when (mode) {
+        Player.REPEAT_MODE_ALL -> "all"
+        Player.REPEAT_MODE_ONE -> "one"
+        else -> "off"
+    }
+
+    private fun wireToRepeatMode(wire: String?): Int? = when (wire) {
+        "all" -> Player.REPEAT_MODE_ALL
+        "one" -> Player.REPEAT_MODE_ONE
+        "off" -> Player.REPEAT_MODE_OFF
+        else -> null
     }
 
     fun addToQueue(track: Track) {
@@ -1428,9 +1517,9 @@ class PlaybackManager private constructor(
         }
     }
 
-    private fun broadcastStateToWs() {
+    private fun broadcastStateToWs(force: Boolean = false) {
         if (isController) return
-        if (System.currentTimeMillis() < suppressBroadcastUntilMs) return
+        if (!force && System.currentTimeMillis() < suppressBroadcastUntilMs) return
         val curr = _currentTrack.value ?: return
         lastBroadcastAtMs = System.currentTimeMillis()
         val posSec = _playbackPosition.value / 1000.0
@@ -1450,6 +1539,8 @@ class PlaybackManager private constructor(
             currentTime = posSec,
             isPlaying = _isPlaying.value,
             queue = _queue.value.map { it.id },
+            repeatMode = repeatModeToWire(_repeatMode.value),
+            shuffleEnabled = _shuffleEnabled.value,
         )
     }
 

@@ -7,6 +7,7 @@ import React, {
   ReactNode,
 } from "react";
 import { getApiBase, getStoredProfile, onApiBaseChanged } from "../api/client";
+import { RepeatMode } from "../utils/queuePlayback";
 
 export interface TrackState {
   trackId: string;
@@ -22,6 +23,8 @@ export interface PlaybackState {
   currentTime: number;
   isPlaying: boolean;
   queue: string[];
+  repeatMode?: RepeatMode;
+  shuffleEnabled?: boolean;
   fromDeviceId?: string;
   timestamp?: number;
   seq?: number;
@@ -65,6 +68,8 @@ interface WsContextType {
     currentTime: number;
     isPlaying: boolean;
     queue: string[];
+    repeatMode?: RepeatMode;
+    shuffleEnabled?: boolean;
   }) => void;
   refreshSessions: () => void;
   getServerNow: () => number;
@@ -191,6 +196,8 @@ export function WsProvider({ children }: { children: ReactNode }) {
               currentTime: msg.currentTime ?? 0,
               isPlaying: !!msg.isPlaying,
               queue: msg.queue || [],
+              repeatMode: msg.repeatMode,
+              shuffleEnabled: msg.shuffleEnabled,
               fromDeviceId: msg.fromDeviceId,
               timestamp: msg.timestamp,
               seq: msg.seq,
@@ -204,22 +211,29 @@ export function WsProvider({ children }: { children: ReactNode }) {
               lastSeqRef.current = msg.seq;
             }
             setPlayInstanceId(msg.playInstanceId || null);
-            setRemoteState({
+            setRemoteState((prev) => ({
               currentTrack: msg.currentTrack,
               currentTime: msg.currentTime ?? 0,
               isPlaying: !!msg.isPlaying,
               queue: msg.queue || [],
+              repeatMode: msg.repeatMode ?? prev?.repeatMode,
+              shuffleEnabled:
+                typeof msg.shuffleEnabled === "boolean"
+                  ? msg.shuffleEnabled
+                  : prev?.shuffleEnabled,
               fromDeviceId: msg.fromDeviceId,
               timestamp: msg.timestamp,
               seq: msg.seq,
               playInstanceId: msg.playInstanceId,
-            });
+            }));
           } else if (msg.type === "QUEUE_UPDATE") {
             setRemoteState((prev) => ({
               currentTrack: prev?.currentTrack,
               currentTime: prev?.currentTime ?? 0,
               isPlaying: prev?.isPlaying ?? false,
               queue: msg.queue || [],
+              repeatMode: prev?.repeatMode,
+              shuffleEnabled: prev?.shuffleEnabled,
               fromDeviceId: msg.fromDeviceId,
               timestamp: msg.timestamp,
               seq: msg.seq,
@@ -425,6 +439,8 @@ export function WsProvider({ children }: { children: ReactNode }) {
     currentTime: number;
     isPlaying: boolean;
     queue: string[];
+    repeatMode?: RepeatMode;
+    shuffleEnabled?: boolean;
   }) => {
     if (
       !wsRef.current ||

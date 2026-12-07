@@ -1,4 +1,5 @@
 export type DeviceType = "tv" | "phone" | "web" | "desktop";
+export type RepeatMode = "off" | "all" | "one";
 
 export type ClientMessage =
   | { type: "GET_SESSIONS"; userId?: string }
@@ -30,6 +31,8 @@ export type ClientMessage =
       currentTime: number;
       isPlaying: boolean;
       queue: string[];
+      repeatMode?: RepeatMode;
+      shuffleEnabled?: boolean;
       timestamp?: number;
     };
 
@@ -50,6 +53,8 @@ export type ServerMessage =
       currentTime: number;
       isPlaying: boolean;
       queue: string[];
+      repeatMode?: RepeatMode;
+      shuffleEnabled?: boolean;
       timestamp: number;
       seq: number;
       playInstanceId?: string;
@@ -68,6 +73,8 @@ export type ServerMessage =
       currentTime: number;
       isPlaying: boolean;
       queue: string[];
+      repeatMode?: RepeatMode;
+      shuffleEnabled?: boolean;
       fromDeviceId: string;
       timestamp: number;
       seq: number;
@@ -93,13 +100,17 @@ export type CommandAction =
   | "PREV"
   | "ADD_TO_QUEUE"
   | "REMOVE_FROM_QUEUE"
-  | "REORDER_QUEUE";
+  | "REORDER_QUEUE"
+  | "SET_REPEAT"
+  | "SET_SHUFFLE";
 
 export interface PlaybackState {
   currentTrack?: TrackState;
   currentTime: number;
   isPlaying: boolean;
   queue: string[];
+  repeatMode?: RepeatMode;
+  shuffleEnabled?: boolean;
   timestamp?: number;
   seq?: number;
   playInstanceId?: string;
