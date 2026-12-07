@@ -6,19 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.2.0] - 2026-12-07
 ### Added
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added functional Shuffle and Repeat (`off` / `all` / `one`) player controls on Desktop (`utils/queuePlayback.ts`, `PlaylistContext.tsx`, `Player/index.tsx`) and backward-compatible `repeatMode` / `shuffleEnabled` synchronization (`SET_REPEAT`, `SET_SHUFFLE`, `STATE_SYNC`, `STATE_UPDATE`) across WebSocket sessions.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added passive Releases Radar (`010_releases`, agnostic `ReleaseProvider` with public Deezer default and optional Spotify provider, periodic sync scheduler with 30-day discovery window and 60-day automatic cleanup, per-profile `seen`/`dismissed` state, Home & Artist release feeds, and Release Detail screen with disabled tracks and on-demand server download per album or track).
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added dynamic per-artist Liked Songs view ordered by album (`GET /api/artists/:id/favorites`, `album_year` on `GET /api/favorites`, conditional Artist screen banner, dedicated `/artists/:artistId/favorites` screen with album grouping, Play/Shuffle/queue/filter, and Android offline device download via `OfflineTargetType.ARTIST_FAVORITES` with partial parent-album metadata hydration and refcount GC).
 
 ### Fixed
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Prevented unintended circular wrap in Android `next()`/`previous()` when Repeat is disabled, aligned `canPrev` across `player` and `controller` modes, preserved single-track shuffle snapshot on Android, and fixed stale closure when removing the active track in Desktop `PlaylistContext.tsx`.
 - **Mobile (`mobile/`):** Synchronized ExoPlayer's internal playlist window with `PlaybackManager._queue` as the single source of truth across all queue mutations (`removeFromQueue`, `moveQueueItem`, `addToQueue`, `addAllToQueue`, `reorderQueueByIds`, `hydrateQueueBatch`, `toggleShuffle`, `toggleRepeat`) without interrupting active playback, hardened `onMediaItemTransition` against phantom tracks and duplicate IDs, restored full queue window when leaving WS controller mode, and aligned `PlaybackService` notification `ACTION_NEXT`/`ACTION_PREV` controls.
-
-### Added
-- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added dynamic per-artist Liked Songs view ordered by album (`GET /api/artists/:id/favorites`, `album_year` on `GET /api/favorites`, conditional Artist screen banner, dedicated `/artists/:artistId/favorites` screen with album grouping, Play/Shuffle/queue/filter, and Android offline device download via `OfflineTargetType.ARTIST_FAVORITES` with partial parent-album metadata hydration and refcount GC).
-
-### Fixed
 - **Backend (`backend/`):** Capped `spotifyGetArtistAlbums` limit to `10` in `SpotifyReleaseProvider` to comply with Spotify Web API `limit` constraints, and added `env_file: .env` to local `backend/docker-compose.yml`.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Controles funcionais de Shuffle determinístico e Repetir (`off` / `all` / `one`) no player Desktop (`utils/queuePlayback.ts`, `PlaylistContext.tsx`, `Player/index.tsx`) e sincronização retrocompatível de `repeatMode` e `shuffleEnabled` (`SET_REPEAT`, `SET_SHUFFLE`, `STATE_SYNC`, `STATE_UPDATE`) nas sessões WebSocket.
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Radar de Lançamentos passivo (`010_releases`, `ReleaseProvider` agnóstico com Deezer público padrão e provedor Spotify opcional, agendador periódico com janela de 30 dias e limpeza automática em 60 dias, estado `seen`/`dismissed` por perfil, feeds na Home e Artista e tela de Detalhe do Lançamento com faixas indisponíveis e download sob demanda no servidor por álbum ou faixa).
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Visão dinâmica de Músicas Curtidas por artista ordenadas por álbum (`GET /api/artists/:id/favorites`, `album_year` em `GET /api/favorites`, banner condicional na tela de Artista, tela dedicada `/artists/:artistId/favorites` agrupada por álbum com Play/Shuffle/fila/filtro, e download offline no Android via `OfflineTargetType.ARTIST_FAVORITES` com hidratação parcial de álbuns-pai e GC por refcount).
+
+### Corrigido
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Impedido o wrap circular indevido em `next()`/`previous()` no Android quando o Repetir está desligado, alinhado `canPrev` entre modos `player` e `controller`, preservado snapshot de shuffle com 1 faixa no Android e corrigido fechamento obsoleto ao remover a faixa ativa no `PlaylistContext.tsx` do Desktop.
+- **Mobile (`mobile/`):** Sincronizada a janela interna de playlist do ExoPlayer com `PlaybackManager._queue` como fonte única da verdade em todas as mutações da fila sem interromper a reprodução ativa, blindado `onMediaItemTransition` contra faixas fantasmas e IDs duplicados, restaurada a fila completa ao sair do modo `controller` WS e alinhados os controles `ACTION_NEXT`/`ACTION_PREV` da notificação do `PlaybackService`.
+- **Backend (`backend/`):** Limitado `spotifyGetArtistAlbums` a `10` itens em `SpotifyReleaseProvider` para respeitar as restrições da API Web do Spotify e adicionado `env_file: .env` no `backend/docker-compose.yml` local.
+
+</details>
 
 ## [1.1.0] - 2026-12-03
 ### Added
