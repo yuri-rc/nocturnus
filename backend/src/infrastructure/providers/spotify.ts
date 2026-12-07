@@ -129,7 +129,7 @@ export async function spotifyGetAlbumTracks(albumId: string): Promise<any[]> {
 
 export async function spotifyGetArtistAlbums(
   artistId: string,
-  limit = 15,
+  limit = 10,
 ): Promise<any[]> {
   const t = await getToken();
   const res = await fetch(

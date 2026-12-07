@@ -70,7 +70,7 @@ export class SpotifyReleaseProvider implements ReleaseProvider {
     externalArtistId: string,
     sinceDateIso: string,
   ): Promise<ExternalRelease[]> {
-    const albums = await spotifyGetArtistAlbums(externalArtistId, 15);
+    const albums = await spotifyGetArtistAlbums(externalArtistId, 10);
     const maxDate = maxAllowedReleaseDateIso();
     const seenIds = new Set<string>();
     const results: ExternalRelease[] = [];
