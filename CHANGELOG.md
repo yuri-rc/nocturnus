@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 
+### Added
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added dynamic per-artist Liked Songs view ordered by album (`GET /api/artists/:id/favorites`, `album_year` on `GET /api/favorites`, conditional Artist screen banner, dedicated `/artists/:artistId/favorites` screen with album grouping, Play/Shuffle/queue/filter, and Android offline device download via `OfflineTargetType.ARTIST_FAVORITES` with partial parent-album metadata hydration and refcount GC).
+
 ## [1.1.0] - 2026-12-03
 ### Added
 - **Backend & Mobile (`backend/`, `mobile/`):** Added full offline mode (`OfflineDatabase`, `OfflineDownloadManager`, `OfflineOutboxManager`, `ServerReachabilityMonitor`, `Baixado` tab, offline playback/queue/search) with batch play & home history sync endpoints (`POST /api/plays/batch`, `POST /api/home/record/batch`).

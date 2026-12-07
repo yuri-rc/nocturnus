@@ -27,7 +27,8 @@ enum class OfflineTargetType {
     PLAYLIST,
     FAVORITES,
     TRACK,
-    RADIO
+    RADIO,
+    ARTIST_FAVORITES
 }
 
 data class OfflineCollectionMeta(
@@ -114,6 +115,7 @@ class OfflineDownloadManager(
                 OfflineTargetType.ALBUM.name -> "album_${parts[2]}"
                 OfflineTargetType.PLAYLIST.name -> "playlist_${parts[2]}"
                 OfflineTargetType.FAVORITES.name -> "favorites"
+                OfflineTargetType.ARTIST_FAVORITES.name -> "artist_favorites_${parts[2]}"
                 else -> null
             }
         }.toSet()
@@ -238,6 +240,115 @@ class OfflineDownloadManager(
             }
             refreshDownloadedTrackIds()
             bumpState()
+
+            if (targetType == OfflineTargetType.ARTIST_FAVORITES || targetType == OfflineTargetType.FAVORITES) {
+                hydrateParentAlbumsMetadata(tracks, now)
+                bumpState()
+            }
+        }
+    }
+
+    fun syncCollectionTracksIfNeeded(
+        userId: String,
+        targetType: OfflineTargetType,
+        targetId: String,
+        tracks: List<Track>,
+    ) {
+        if (userId.isBlank() || targetId.isBlank()) return
+        scope.launch {
+            if (!db.hasProfileDownload(userId, targetType.name, targetId)) return@launch
+            val existingIds = db.getCollectionTrackIds(targetType.name, targetId)
+            val newIds = tracks.map { it.id }.distinct()
+            if (existingIds == newIds) return@launch
+            db.replaceCollectionTracks(targetType.name, targetId, newIds)
+            tracks.forEach { t ->
+                val status = if (localAudioUri(t.id) != null) {
+                    OfflineDatabase.STATUS_DOWNLOADED
+                } else {
+                    OfflineDatabase.STATUS_NOT_DOWNLOADED
+                }
+                db.upsertTrackMetadataOnly(track = t, defaultStatus = status)
+            }
+            bumpState()
+        }
+    }
+
+    private suspend fun hydrateParentAlbumsMetadata(tracks: List<Track>, now: Long) {
+        val tracksByAlbum = tracks
+            .filter { !it.album?.id.isNullOrBlank() }
+            .groupBy { it.album!!.id }
+
+        for ((albumId, likedAlbumTracks) in tracksByAlbum) {
+            val remoteResult = try {
+                com.nocturnus.app.ui.AppDependencies.repository.getAlbumWithTracks(albumId)
+            } catch (_: Exception) {
+                null
+            }
+            val albumObj = remoteResult?.first
+            val fullAlbumTracks = remoteResult?.second?.takeIf { it.isNotEmpty() } ?: likedAlbumTracks
+            val firstTrack = fullAlbumTracks.firstOrNull() ?: likedAlbumTracks.first()
+
+            val albumTitle = albumObj?.title?.takeIf { it.isNotBlank() }
+                ?: firstTrack.album?.title?.takeIf { it.isNotBlank() }
+                ?: "Álbum"
+            val effectiveArtistId = albumObj?.artist?.id?.takeIf { it.isNotBlank() }
+                ?: firstTrack.artist?.id?.takeIf { it.isNotBlank() }
+                ?: firstTrack.album?.artist?.id?.takeIf { it.isNotBlank() }
+            val effectiveArtistName = albumObj?.artist?.name?.takeIf { it.isNotBlank() }
+                ?: firstTrack.displayArtist
+            val effectiveArtistCover = albumObj?.artist?.coverPath
+                ?: firstTrack.artist?.coverPath
+                ?: firstTrack.album?.artist?.coverPath
+            val albumYear = albumObj?.year ?: firstTrack.album?.year
+            val remoteAlbumCover = albumObj?.coverPath
+                ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
+                ?.let { ApiClient.coverUrl(it, albumId = albumId) }
+                ?: firstTrack.album?.coverPath
+                    ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
+                    ?.let { ApiClient.coverUrl(it, albumId = albumId) }
+                ?: ApiClient.coverUrl(albumId = albumId)
+
+            val localAlbumCover = downloadCoverIfNeeded("album_$albumId", remoteAlbumCover)
+            if (effectiveArtistId != null) {
+                ensureArtistSaved(effectiveArtistId, effectiveArtistName, effectiveArtistCover)
+            }
+
+            db.upsertCollection(
+                OfflineCollectionRecord(
+                    collectionType = OfflineTargetType.ALBUM.name,
+                    collectionId = albumId,
+                    title = albumTitle,
+                    subtitle = effectiveArtistName,
+                    description = null,
+                    artistId = effectiveArtistId,
+                    artistName = effectiveArtistName,
+                    year = albumYear,
+                    ownerUserId = null,
+                    isShared = false,
+                    localCoverPath = localAlbumCover,
+                    remoteCoverUrl = remoteAlbumCover,
+                    isLocalOnly = false,
+                    updatedAt = now,
+                )
+            )
+
+            val existingIds = db.getCollectionTrackIds(OfflineTargetType.ALBUM.name, albumId)
+            val newIds = fullAlbumTracks.map { it.id }
+            val mergedIds = if (existingIds.size >= newIds.size && newIds.all { existingIds.contains(it) }) {
+                existingIds
+            } else {
+                (newIds + existingIds).distinct()
+            }
+            db.replaceCollectionTracks(OfflineTargetType.ALBUM.name, albumId, mergedIds)
+
+            fullAlbumTracks.forEach { t ->
+                val status = if (localAudioUri(t.id) != null) {
+                    OfflineDatabase.STATUS_DOWNLOADED
+                } else {
+                    OfflineDatabase.STATUS_NOT_DOWNLOADED
+                }
+                db.upsertTrackMetadataOnly(track = t, defaultStatus = status)
+            }
         }
     }
 
@@ -424,6 +535,9 @@ class OfflineDownloadManager(
                 .ifEmpty { targetTrackMap[key].orEmpty() }
         }
         if (trackIds.isEmpty()) {
+            if (targetType == OfflineTargetType.ARTIST_FAVORITES && !activeTargetKeys.contains(key)) {
+                return OfflineTargetState.NotDownloaded
+            }
             return if (activeTargetKeys.contains(key)) OfflineTargetState.Queued else OfflineTargetState.Downloaded
         }
 
@@ -906,6 +1020,26 @@ class OfflineDownloadManager(
             }
         }
 
+        val allTracks = db.getAllTracks()
+        val referencedParentAlbumIds = mutableSetOf<String>()
+        for (tr in allTracks) {
+            if (
+                referencedTracks.contains(tr.trackId) &&
+                (localAudioUri(tr.trackId) != null ||
+                    tr.status == OfflineDatabase.STATUS_QUEUED ||
+                    tr.status == OfflineDatabase.STATUS_DOWNLOADING)
+            ) {
+                tr.albumId?.takeIf { it.isNotBlank() }?.let { referencedParentAlbumIds.add(it) }
+            }
+        }
+        val parentAlbumMetadataTrackIds = mutableSetOf<String>()
+        for (albumId in referencedParentAlbumIds) {
+            referencedCollections.add(OfflineTargetType.ALBUM.name to albumId)
+            parentAlbumMetadataTrackIds.addAll(
+                db.getCollectionTrackIds(OfflineTargetType.ALBUM.name, albumId)
+            )
+        }
+
         // Remove unreferenced non-local-only collections
         val referencedCovers = mutableSetOf<String>()
         for (col in db.getAllCollections()) {
@@ -918,7 +1052,6 @@ class OfflineDownloadManager(
         }
 
         // Remove unreferenced tracks & their files
-        val allTracks = db.getAllTracks()
         val referencedArtistIds = mutableSetOf<String>()
         for (tr in allTracks) {
             if (referencedTracks.contains(tr.trackId)) {
@@ -961,7 +1094,10 @@ class OfflineDownloadManager(
                 if (coverDeleted) {
                     File(cover!!).delete()
                 }
-                if (favoriteCachedTrackIds.contains(tr.trackId)) {
+                if (
+                    favoriteCachedTrackIds.contains(tr.trackId) ||
+                    parentAlbumMetadataTrackIds.contains(tr.trackId)
+                ) {
                     db.upsertTrack(
                         tr.copy(
                             status = OfflineDatabase.STATUS_NOT_DOWNLOADED,

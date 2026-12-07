@@ -37,6 +37,9 @@ interface NocturnusApiService {
     @GET("api/artists/{id}")
     suspend fun getArtist(@Path("id") id: String): Response<JsonObject>
 
+    @GET("api/artists/{id}/favorites")
+    suspend fun getArtistFavorites(@Path("id") id: String): Response<JsonObject>
+
     @GET("api/tracks/{id}")
     suspend fun getTrack(@Path("id") id: String): Response<JsonObject>
 

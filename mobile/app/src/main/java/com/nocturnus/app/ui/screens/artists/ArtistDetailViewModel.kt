@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.nocturnus.app.data.model.Artist
 import com.nocturnus.app.data.repository.NocturnusRepository
 import com.nocturnus.app.ui.AppDependencies
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,9 +16,13 @@ import kotlinx.coroutines.launch
 
 data class ArtistDetailUiState(
     val artist: Artist? = null,
+    val likedTrackIds: List<String> = emptyList(),
     val isLoading: Boolean = true,
     val error: String? = null,
-)
+) {
+    val likedTracksCount: Int
+        get() = likedTrackIds.size
+}
 
 class ArtistDetailViewModel(
     private val artistId: String,
@@ -43,9 +49,14 @@ class ArtistDetailViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             try {
-                val artist = repository.getArtist(artistId)
+                val (artist, likedTracks) = coroutineScope {
+                    val artistDeferred = async { repository.getArtist(artistId) }
+                    val favoritesDeferred = async { repository.getArtistFavorites(artistId) }
+                    artistDeferred.await() to favoritesDeferred.await().second
+                }
                 _uiState.value = ArtistDetailUiState(
                     artist = artist,
+                    likedTrackIds = likedTracks.map { it.id },
                     isLoading = false,
                     error = if (artist == null) "Artista não encontrado" else null,
                 )
@@ -54,6 +65,19 @@ class ArtistDetailViewModel(
                     isLoading = false,
                     error = e.message ?: "Erro ao carregar artista",
                 )
+            }
+        }
+    }
+
+    fun refreshLikedTracks() {
+        viewModelScope.launch {
+            try {
+                val (_, likedTracks) = repository.getArtistFavorites(artistId)
+                _uiState.value = _uiState.value.copy(
+                    likedTrackIds = likedTracks.map { it.id },
+                )
+            } catch (_: Exception) {
+                // ignore background refresh error
             }
         }
     }

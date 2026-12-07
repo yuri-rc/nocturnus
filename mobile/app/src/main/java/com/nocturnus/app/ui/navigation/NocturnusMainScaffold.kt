@@ -50,6 +50,7 @@ import com.nocturnus.app.ui.retrospective.RetrospectiveHistoryScreen
 import com.nocturnus.app.ui.retrospective.RetrospectiveStoriesOverlay
 import com.nocturnus.app.ui.screens.album.AlbumDetailScreen
 import com.nocturnus.app.ui.screens.artists.ArtistDetailScreen
+import com.nocturnus.app.ui.screens.artists.ArtistFavoritesScreen
 import com.nocturnus.app.ui.screens.downloads.DownloadSessionDetailScreen
 import com.nocturnus.app.ui.screens.downloads.DownloadsScreen
 import com.nocturnus.app.ui.screens.downloads.DownloadsViewModel
@@ -112,6 +113,7 @@ fun NocturnusMainScaffold(
     var albumFilterTrigger by remember { mutableIntStateOf(0) }
     var playlistFilterTrigger by remember { mutableIntStateOf(0) }
     var favoritesFilterTrigger by remember { mutableIntStateOf(0) }
+    var artistFavoritesFilterTrigger by remember { mutableIntStateOf(0) }
 
     val activeProfile by ApiClient.activeProfile.collectAsStateWithLifecycle()
     var isProfileSelectorOpen by remember { mutableStateOf(false) }
@@ -391,6 +393,36 @@ fun NocturnusMainScaffold(
                         onAlbumClick = { albumId ->
                             navController.navigate(NocturnusRoutes.albumDetail(albumId))
                         },
+                        likedTrackIds = likedTrackIds,
+                        onArtistFavoritesClick = { id ->
+                            navController.navigate(NocturnusRoutes.artistFavorites(id))
+                        },
+                    )
+                }
+
+                composable(
+                    route = NocturnusRoutes.ARTIST_FAVORITES,
+                    arguments = listOf(navArgument("artistId") { type = NavType.StringType }),
+                ) { entry ->
+                    val artistId = entry.arguments?.getString("artistId").orEmpty()
+                    ArtistFavoritesScreen(
+                        artistId = artistId,
+                        playbackManager = playbackManager,
+                        filterTrigger = artistFavoritesFilterTrigger,
+                        onFilterConsumed = { artistFavoritesFilterTrigger = 0 },
+                        onBack = { navController.popBackStack() },
+                        onArtistClick = { id ->
+                            navController.navigate(NocturnusRoutes.artistDetail(id))
+                        },
+                        onOpenHeaderMenu = { artist, tracks ->
+                            contextMenuTarget = ContextMenuTarget.ArtistFavoritesTarget(
+                                artist = artist,
+                                tracks = tracks,
+                            )
+                        },
+                        onOpenTrackMenu = { track ->
+                            contextMenuTarget = ContextMenuTarget.TrackTarget(track = track)
+                        },
                     )
                 }
 
@@ -437,6 +469,7 @@ fun NocturnusMainScaffold(
                 is ContextMenuTarget.AlbumTarget -> OfflineTargetType.ALBUM to activeTarget.album.id
                 is ContextMenuTarget.PlaylistTarget -> OfflineTargetType.PLAYLIST to activeTarget.playlist.id
                 is ContextMenuTarget.FavoritesTarget -> OfflineTargetType.FAVORITES to "favorites"
+                is ContextMenuTarget.ArtistFavoritesTarget -> OfflineTargetType.ARTIST_FAVORITES to activeTarget.artist.id
             }
             val offlineState by if (AppDependencies.isOfflineInitialized) {
                 remember(currentUserId, offlineTargetKey) {
@@ -497,6 +530,23 @@ fun NocturnusMainScaffold(
                             tracks = target.tracks,
                         )
                         showFeedback("Baixando Músicas curtidas")
+                    }
+                    is ContextMenuTarget.ArtistFavoritesTarget -> {
+                        dm.downloadCollection(
+                            userId = currentUserId,
+                            targetType = OfflineTargetType.ARTIST_FAVORITES,
+                            targetId = target.artist.id,
+                            collectionMeta = OfflineCollectionMeta(
+                                title = "Curtidas de ${target.artist.name}",
+                                subtitle = target.artist.name,
+                                artistId = target.artist.id,
+                                artistName = target.artist.name,
+                                artistCoverUrl = target.artist.coverPath,
+                                remoteCoverUrl = target.artist.coverPath,
+                            ),
+                            tracks = target.tracks,
+                        )
+                        showFeedback("Baixando curtidas de \"${target.artist.name}\"")
                     }
                     is ContextMenuTarget.PlaylistTarget -> {
                         scope.launch {
@@ -569,6 +619,7 @@ fun NocturnusMainScaffold(
                     is ContextMenuTarget.AlbumTarget -> ({ albumFilterTrigger++ })
                     is ContextMenuTarget.PlaylistTarget -> ({ playlistFilterTrigger++ })
                     is ContextMenuTarget.FavoritesTarget -> ({ favoritesFilterTrigger++ })
+                    is ContextMenuTarget.ArtistFavoritesTarget -> ({ artistFavoritesFilterTrigger++ })
                     is ContextMenuTarget.TrackTarget -> null
                 },
                 onRemoveFromPlaylist = { playlistId, trackId ->
@@ -753,6 +804,23 @@ fun NocturnusMainScaffold(
                                     tracks = target.tracks,
                                 )
                                 showFeedback("Baixando Músicas curtidas")
+                            }
+                            is ContextMenuTarget.ArtistFavoritesTarget -> {
+                                dm.downloadCollection(
+                                    userId = currentUserId,
+                                    targetType = OfflineTargetType.ARTIST_FAVORITES,
+                                    targetId = target.artist.id,
+                                    collectionMeta = OfflineCollectionMeta(
+                                        title = "Curtidas de ${target.artist.name}",
+                                        subtitle = target.artist.name,
+                                        artistId = target.artist.id,
+                                        artistName = target.artist.name,
+                                        artistCoverUrl = target.artist.coverPath,
+                                        remoteCoverUrl = target.artist.coverPath,
+                                    ),
+                                    tracks = target.tracks,
+                                )
+                                showFeedback("Baixando curtidas de \"${target.artist.name}\"")
                             }
                             is ContextMenuTarget.PlaylistTarget -> {
                                 scope.launch {

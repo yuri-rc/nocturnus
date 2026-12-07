@@ -4,6 +4,7 @@ import { AlbumsComponent } from "../../screens/Albums";
 import { AlbumComponent } from "../../screens/Album";
 import { ArtistsComponent } from "../../screens/Artists";
 import { ArtistComponent } from "../../screens/Artist";
+import { ArtistFavorites } from "../../screens/ArtistFavorites";
 import { Lyrics } from "../../screens/Lyrics";
 import { Search } from "../../screens/Search";
 import { Downloads } from "../../screens/Downloads";
@@ -24,6 +25,10 @@ export function MainContent() {
         <Route path="/albums/:albumId" element={<AlbumComponent />} />
         <Route path="/artists" element={<ArtistsComponent />} />
         <Route path="/artists/:artistId" element={<ArtistComponent />} />
+        <Route
+          path="/artists/:artistId/favorites"
+          element={<ArtistFavorites />}
+        />
         <Route path="/playlists" element={<Playlists />} />
         <Route path="/playlists/:playlistId" element={<PlaylistComponent />} />
         <Route path="/search" element={<Search />} />

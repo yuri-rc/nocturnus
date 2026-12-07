@@ -70,45 +70,98 @@ class HomeViewModel(
                 val (offlineItems, hasRetro) = withContext(Dispatchers.IO) {
                     val userId = ApiClient.userId
                     val db = AppDependencies.offlineDb
+                    val dm = AppDependencies.offlineDownloadManager
+                    val downloadedIds = db.getDownloadedTrackIds()
                     val retroAvail = db.getRetrospectiveState(userId)?.hasAvailable == true
                     val downloads = db.getProfileDownloads(userId)
-                    val items = downloads.mapNotNull { dl ->
+                    val itemsByKey = linkedMapOf<String, HomeActivityItem>()
+                    fun addUnique(item: HomeActivityItem) {
+                        itemsByKey.putIfAbsent("${item.type}:${item.id}", item)
+                    }
+
+                    for (dl in downloads) {
                         when (dl.targetType) {
                             OfflineTargetType.ALBUM.name -> {
-                                val col = db.getCollection(dl.targetType, dl.targetId) ?: return@mapNotNull null
-                                HomeActivityItem(
-                                    id = col.collectionId,
-                                    type = "album",
-                                    title = col.title,
-                                    subtitle = col.artistName ?: col.subtitle ?: "Álbum",
-                                    coverPath = col.resolvedCover(),
-                                    artistId = col.artistId,
-                                    artistName = col.artistName,
+                                val col = db.getCollection(dl.targetType, dl.targetId) ?: continue
+                                addUnique(
+                                    HomeActivityItem(
+                                        id = col.collectionId,
+                                        type = "album",
+                                        title = col.title,
+                                        subtitle = col.artistName ?: col.subtitle ?: "Álbum",
+                                        coverPath = col.resolvedCover(),
+                                        artistId = col.artistId,
+                                        artistName = col.artistName,
+                                    )
                                 )
                             }
                             OfflineTargetType.PLAYLIST.name -> {
-                                val col = db.getCollection(dl.targetType, dl.targetId) ?: return@mapNotNull null
-                                HomeActivityItem(
-                                    id = col.collectionId,
-                                    type = "playlist",
-                                    title = col.title,
-                                    subtitle = col.subtitle ?: "Playlist",
-                                    coverPath = col.resolvedCover(),
+                                val col = db.getCollection(dl.targetType, dl.targetId) ?: continue
+                                addUnique(
+                                    HomeActivityItem(
+                                        id = col.collectionId,
+                                        type = "playlist",
+                                        title = col.title,
+                                        subtitle = col.subtitle ?: "Playlist",
+                                        coverPath = col.resolvedCover(),
+                                    )
                                 )
                             }
                             OfflineTargetType.FAVORITES.name -> {
                                 val col = db.getCollection(dl.targetType, dl.targetId)
-                                HomeActivityItem(
-                                    id = "favorites",
-                                    type = "favorites",
-                                    title = "Músicas curtidas",
-                                    subtitle = col?.subtitle ?: "Favoritas",
+                                addUnique(
+                                    HomeActivityItem(
+                                        id = "favorites",
+                                        type = "favorites",
+                                        title = "Músicas curtidas",
+                                        subtitle = col?.subtitle ?: "Favoritas",
+                                    )
                                 )
                             }
-                            else -> null
+                            OfflineTargetType.ARTIST_FAVORITES.name -> {
+                                val favTrackRecords = db.getCollectionTracks(dl.targetType, dl.targetId)
+                                    .filter { downloadedIds.contains(it.trackId) }
+                                if (favTrackRecords.isEmpty()) continue
+                                val col = db.getCollection(dl.targetType, dl.targetId)
+                                val artistRec = db.getArtist(dl.targetId)
+                                val artistName = artistRec?.name?.takeIf { it.isNotBlank() }
+                                    ?: col?.artistName?.takeIf { it.isNotBlank() }
+                                    ?: favTrackRecords.firstOrNull()?.artistName?.takeIf { it.isNotBlank() }
+                                    ?: "Artista"
+                                val artistCover = dm.localCoverUri(artistId = dl.targetId)
+                                    ?: artistRec?.resolvedCover()
+                                    ?: col?.resolvedCover()
+                                addUnique(
+                                    HomeActivityItem(
+                                        id = dl.targetId,
+                                        type = "artist",
+                                        title = artistName,
+                                        subtitle = "Artista",
+                                        coverPath = artistCover,
+                                    )
+                                )
+                                favTrackRecords
+                                    .mapNotNull { it.albumId?.takeIf { id -> id.isNotBlank() } }
+                                    .distinct()
+                                    .forEach { albumId ->
+                                        val albumCol = db.getCollection(OfflineTargetType.ALBUM.name, albumId) ?: return@forEach
+                                        addUnique(
+                                            HomeActivityItem(
+                                                id = albumCol.collectionId,
+                                                type = "album",
+                                                title = albumCol.title,
+                                                subtitle = albumCol.artistName ?: albumCol.subtitle ?: "Álbum",
+                                                coverPath = albumCol.resolvedCover(),
+                                                artistId = albumCol.artistId,
+                                                artistName = albumCol.artistName,
+                                            )
+                                        )
+                                    }
+                            }
+                            else -> Unit
                         }
                     }
-                    items to retroAvail
+                    itemsByKey.values.toList() to retroAvail
                 }
 
                 _uiState.value = HomeUiState(

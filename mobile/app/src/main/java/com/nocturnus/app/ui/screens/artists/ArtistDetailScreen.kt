@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -26,13 +27,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -43,6 +48,8 @@ import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
+import com.nocturnus.app.ui.theme.BrandAccentSurface
+import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.SurfaceElevated
 import com.nocturnus.app.ui.theme.TextPrimary
@@ -53,6 +60,8 @@ fun ArtistDetailScreen(
     artistId: String,
     onBack: () -> Unit,
     onAlbumClick: (String) -> Unit,
+    likedTrackIds: Set<String> = emptySet(),
+    onArtistFavoritesClick: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: ArtistDetailViewModel = viewModel(
         key = "artist_$artistId",
@@ -61,6 +70,15 @@ fun ArtistDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val artist = state.artist
+
+    var previousGlobalLikedIds by remember { mutableStateOf<Set<String>?>(null) }
+    LaunchedEffect(likedTrackIds) {
+        val prev = previousGlobalLikedIds
+        if (prev != null && (likedTrackIds - prev).isNotEmpty()) {
+            viewModel.refreshLikedTracks()
+        }
+        previousGlobalLikedIds = likedTrackIds
+    }
 
     if (state.isLoading) {
         Column(
@@ -146,6 +164,9 @@ fun ArtistDetailScreen(
     }
 
     val albums = artist.albums.orEmpty()
+    val effectiveLikedCount = remember(state.likedTrackIds, likedTrackIds) {
+        state.likedTrackIds.count { it in likedTrackIds }
+    }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -197,14 +218,89 @@ fun ArtistDetailScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "Álbuns",
-                    style = NocturnusTypography.titleLarge,
-                    color = TextPrimary,
-                )
             }
+        }
+
+        if (effectiveLikedCount > 0) {
+            item(key = "liked_songs_banner", span = { GridItemSpan(2) }) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceElevated)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { onArtistFavoritesClick(artistId) },
+                        )
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(modifier = Modifier.size(48.dp)) {
+                        NocturnusCardCover(
+                            src = artist.coverPath,
+                            contentDescription = artist.name,
+                            shape = NocturnusCoverShape.Circle,
+                            size = 48.dp,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(BrandAccentSurface)
+                                .border(2.dp, SurfaceElevated, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(NocturnusIcons.HeartFill),
+                                contentDescription = null,
+                                tint = BrandPink,
+                                modifier = Modifier.size(11.dp),
+                            )
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "Músicas curtidas",
+                            style = NocturnusTypography.titleMedium,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val word = if (effectiveLikedCount == 1) "música" else "músicas"
+                        Text(
+                            text = "Você curtiu $effectiveLikedCount $word de ${artist.name}",
+                            style = NocturnusTypography.bodyMedium,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    Icon(
+                        painter = painterResource(NocturnusIcons.CaretRightBold),
+                        contentDescription = null,
+                        tint = TextSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
+        item(key = "albums_title", span = { GridItemSpan(2) }) {
+            Text(
+                text = "Álbuns",
+                style = NocturnusTypography.titleLarge,
+                color = TextPrimary,
+            )
         }
 
         if (albums.isEmpty()) {

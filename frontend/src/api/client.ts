@@ -449,6 +449,55 @@ export async function getArtistAlbums(artistId: string): Promise<AppAlbum[]> {
   return (data.albums || []).map((a: any) => mapAlbum(a));
 }
 
+export interface ArtistFavoritesResponse {
+  artist: AppArtist;
+  tracks: AppTrack[];
+  total: number;
+}
+
+export async function getArtistFavorites(
+  artistId: string,
+): Promise<ArtistFavoritesResponse> {
+  const { data } = await http.get(
+    `/api/artists/${encodeURIComponent(artistId)}/favorites`,
+  );
+  const artist: AppArtist = {
+    id: data.artist.id,
+    name: data.artist.name,
+    coverPath: data.artist.cover_path ? coverUrl(data.artist.cover_path) : "",
+    createdAt: data.artist.created_at || "",
+  };
+  const tracks: AppTrack[] = (data.tracks || []).map((t: any) => {
+    const mapped = mapTrack(t, {
+      artistName: t.artist_name || artist.name,
+      albumTitle: t.album_title || "Álbum",
+      artistCoverPath: artist.coverPath,
+    });
+    const albumCover = coverUrl(t.album_cover, { albumId: t.album_id });
+    return {
+      ...mapped,
+      artist: {
+        ...mapped.artist,
+        id: t.artist_id || artist.id,
+      },
+      album: {
+        ...mapped.album,
+        year: t.album_year || 0,
+        coverPath: albumCover,
+        artist: {
+          ...mapped.album.artist,
+          id: t.artist_id || artist.id,
+        },
+      },
+    };
+  });
+  return {
+    artist,
+    tracks,
+    total: typeof data.total === "number" ? data.total : tracks.length,
+  };
+}
+
 export async function getTrack(id: string): Promise<AppTrack> {
   const { data: t } = await http.get(`/api/tracks/${id}`);
   const album = await getAlbum(t.album_id);
@@ -653,6 +702,7 @@ export interface RecordPlayPayload {
   sourceType?:
     | "album"
     | "playlist"
+    | "artist"
     | "search"
     | "favorites"
     | "tracks"
