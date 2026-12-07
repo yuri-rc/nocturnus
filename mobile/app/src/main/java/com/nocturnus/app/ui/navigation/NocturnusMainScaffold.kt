@@ -59,6 +59,7 @@ import com.nocturnus.app.ui.screens.home.HomeScreen
 import com.nocturnus.app.ui.screens.library.LibraryScreen
 import com.nocturnus.app.ui.screens.playlists.PlaylistDetailScreen
 import com.nocturnus.app.ui.screens.profiles.ProfileSelectorScreen
+import com.nocturnus.app.ui.screens.release.ReleaseDetailScreen
 import com.nocturnus.app.ui.screens.search.SearchScreen
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.SurfaceElevated
@@ -110,6 +111,7 @@ fun NocturnusMainScaffold(
     var pendingDeletePlaylist by remember { mutableStateOf<Playlist?>(null) }
     var libraryRefreshSignal by remember { mutableIntStateOf(0) }
     var homeRefreshSignal by remember { mutableIntStateOf(0) }
+    var artistRefreshSignal by remember { mutableIntStateOf(0) }
     var albumFilterTrigger by remember { mutableIntStateOf(0) }
     var playlistFilterTrigger by remember { mutableIntStateOf(0) }
     var favoritesFilterTrigger by remember { mutableIntStateOf(0) }
@@ -254,6 +256,9 @@ fun NocturnusMainScaffold(
                                 }
                             }
                         },
+                        onReleaseClick = { releaseId ->
+                            navController.navigate(NocturnusRoutes.releaseDetail(releaseId))
+                        },
                         onOpenRetrospective = { highlight ->
                             scope.launch {
                                 val payload = repository.getRetrospective(
@@ -397,6 +402,10 @@ fun NocturnusMainScaffold(
                         onArtistFavoritesClick = { id ->
                             navController.navigate(NocturnusRoutes.artistFavorites(id))
                         },
+                        onReleaseClick = { releaseId ->
+                            navController.navigate(NocturnusRoutes.releaseDetail(releaseId))
+                        },
+                        refreshSignal = artistRefreshSignal,
                     )
                 }
 
@@ -423,6 +432,36 @@ fun NocturnusMainScaffold(
                         onOpenTrackMenu = { track ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(track = track)
                         },
+                    )
+                }
+
+                composable(
+                    route = NocturnusRoutes.RELEASE_DETAIL,
+                    arguments = listOf(navArgument("releaseId") { type = NavType.StringType }),
+                ) { entry ->
+                    val releaseId = entry.arguments?.getString("releaseId").orEmpty()
+                    ReleaseDetailScreen(
+                        releaseId = releaseId,
+                        onBack = { navController.popBackStack() },
+                        onArtistClick = { artistId ->
+                            navController.navigate(NocturnusRoutes.artistDetail(artistId))
+                        },
+                        onOpenDownloads = {
+                            navController.navigate(NocturnusRoutes.DOWNLOADS)
+                        },
+                        onOpenAlbum = { albumId ->
+                            navController.navigate(NocturnusRoutes.albumDetail(albumId))
+                        },
+                        onMarkedSeen = {
+                            homeRefreshSignal++
+                            artistRefreshSignal++
+                        },
+                        onDismissed = {
+                            homeRefreshSignal++
+                            artistRefreshSignal++
+                            navController.popBackStack()
+                        },
+                        onFeedback = { msg -> showFeedback(msg) },
                     )
                 }
 

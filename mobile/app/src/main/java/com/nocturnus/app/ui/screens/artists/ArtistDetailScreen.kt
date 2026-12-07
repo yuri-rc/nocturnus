@@ -60,6 +60,8 @@ fun ArtistDetailScreen(
     onAlbumClick: (String) -> Unit,
     likedTrackIds: Set<String> = emptySet(),
     onArtistFavoritesClick: (String) -> Unit = {},
+    onReleaseClick: (String) -> Unit = {},
+    refreshSignal: Int = 0,
     modifier: Modifier = Modifier,
     viewModel: ArtistDetailViewModel = viewModel(
         key = "artist_$artistId",
@@ -71,6 +73,12 @@ fun ArtistDetailScreen(
 
     LaunchedEffect(likedTrackIds) {
         viewModel.syncGlobalLikedIds(likedTrackIds)
+    }
+
+    LaunchedEffect(refreshSignal) {
+        if (refreshSignal > 0) {
+            viewModel.load()
+        }
     }
 
     if (state.isLoading) {
@@ -160,6 +168,7 @@ fun ArtistDetailScreen(
     val effectiveLikedCount = remember(state.likedTrackIds, likedTrackIds) {
         state.likedTrackIds.count { it in likedTrackIds }
     }
+    val releases = state.releases
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -211,6 +220,51 @@ fun ArtistDetailScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+            }
+        }
+
+        if (releases.isNotEmpty()) {
+            item(key = "releases_title", span = { GridItemSpan(2) }) {
+                Text(
+                    text = "Lançamentos",
+                    style = NocturnusTypography.titleLarge,
+                    color = TextPrimary,
+                )
+            }
+            items(
+                items = releases,
+                key = { "release_${it.id}" },
+                contentType = { "release_card" },
+            ) { rel ->
+                val typeLabel = when (rel.releaseType) {
+                    "ep" -> "EP"
+                    "single" -> "Single"
+                    else -> "Álbum"
+                }
+                Box {
+                    NocturnusCard(
+                        title = rel.title,
+                        subtitle = typeLabel,
+                        src = rel.coverUrl,
+                        shape = NocturnusCoverShape.Square,
+                        onClick = { onReleaseClick(rel.id) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 16.dp, top = 16.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(BrandAccentSurface)
+                            .border(1.dp, BrandPink, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (rel.isSeen) "LANÇAMENTO" else "NOVO",
+                            style = NocturnusTypography.labelSmall,
+                            color = TextPrimary,
+                        )
+                    }
+                }
             }
         }
 

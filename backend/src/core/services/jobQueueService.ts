@@ -12,6 +12,7 @@ import {
   lrclibGetLyrics,
 } from "../../infrastructure/providers/index.js";
 import { config } from "../../config/index.js";
+import { reconcileReleaseAfterTrackDownload } from "./releaseSyncService.js";
 import type { Job } from "../types/domain.js";
 import path from "path";
 import fs from "fs";
@@ -357,6 +358,14 @@ async function processJob(job: Job): Promise<void> {
     }
   } catch (err: any) {
     console.warn(`[worker] Letra não encontrada para ${query.title}:`, err.message);
+  }
+
+  if (payload.releaseId) {
+    try {
+      reconcileReleaseAfterTrackDownload(db, String(payload.releaseId), album.id, job.id);
+    } catch (err: any) {
+      console.warn("[worker] Falha ao reconciliar lançamento:", err?.message || err);
+    }
   }
 
   try {

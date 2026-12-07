@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nocturnus.app.data.model.Artist
+import com.nocturnus.app.data.model.ReleaseItem
 import com.nocturnus.app.data.repository.NocturnusRepository
 import com.nocturnus.app.ui.AppDependencies
 import kotlinx.coroutines.async
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 data class ArtistDetailUiState(
     val artist: Artist? = null,
     val likedTrackIds: List<String> = emptyList(),
+    val releases: List<ReleaseItem> = emptyList(),
     val isLoading: Boolean = true,
     val error: String? = null,
 ) {
@@ -50,14 +52,22 @@ class ArtistDetailViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             try {
-                val (artist, likedTracks) = coroutineScope {
+                val (artist, likedTracks, releases) = coroutineScope {
                     val artistDeferred = async { repository.getArtist(artistId) }
                     val favoritesDeferred = async { repository.getArtistFavorites(artistId) }
-                    artistDeferred.await() to favoritesDeferred.await().second
+                    val releasesDeferred = async {
+                        repository.getReleases(scope = "all", artistId = artistId)
+                    }
+                    Triple(
+                        artistDeferred.await(),
+                        favoritesDeferred.await().second,
+                        releasesDeferred.await(),
+                    )
                 }
                 _uiState.value = ArtistDetailUiState(
                     artist = artist,
                     likedTrackIds = likedTracks.map { it.id },
+                    releases = releases,
                     isLoading = false,
                     error = if (artist == null) "Artista não encontrado" else null,
                 )

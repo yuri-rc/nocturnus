@@ -126,3 +126,16 @@ export async function spotifyGetAlbumTracks(albumId: string): Promise<any[]> {
   if (!res2.ok) return items;
   return ((await res2.json()) as any).tracks || items;
 }
+
+export async function spotifyGetArtistAlbums(
+  artistId: string,
+  limit = 15,
+): Promise<any[]> {
+  const t = await getToken();
+  const res = await fetch(
+    `https://api.spotify.com/v1/artists/${encodeURIComponent(artistId)}/albums?include_groups=album,single&market=BR&limit=${limit}`,
+    { headers: { Authorization: `Bearer ${t}` } },
+  );
+  if (!res.ok) throw new Error(`Spotify getArtistAlbums error: ${res.status}`);
+  return ((await res.json()) as any).items || [];
+}

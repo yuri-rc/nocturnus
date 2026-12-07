@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added passive Releases Radar (`010_releases`, agnostic `ReleaseProvider` with public Deezer default and optional Spotify provider, periodic sync scheduler with 30-day discovery window and 60-day automatic cleanup, per-profile `seen`/`dismissed` state, Home & Artist release feeds, and Release Detail screen with disabled tracks and on-demand server download per album or track).
+
+### Fixed
+- **Mobile (`mobile/`):** Synchronized ExoPlayer's internal playlist window with `PlaybackManager._queue` as the single source of truth across all queue mutations (`removeFromQueue`, `moveQueueItem`, `addToQueue`, `addAllToQueue`, `reorderQueueByIds`, `hydrateQueueBatch`, `toggleShuffle`, `toggleRepeat`) without interrupting active playback, hardened `onMediaItemTransition` against phantom tracks and duplicate IDs, restored full queue window when leaving WS controller mode, and aligned `PlaybackService` notification `ACTION_NEXT`/`ACTION_PREV` controls.
 
 ### Added
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added dynamic per-artist Liked Songs view ordered by album (`GET /api/artists/:id/favorites`, `album_year` on `GET /api/favorites`, conditional Artist screen banner, dedicated `/artists/:artistId/favorites` screen with album grouping, Play/Shuffle/queue/filter, and Android offline device download via `OfflineTargetType.ARTIST_FAVORITES` with partial parent-album metadata hydration and refcount GC).

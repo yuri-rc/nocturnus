@@ -31,7 +31,12 @@ import { deviceRoutes } from "./api/routes/devices.js";
 import { playbackRoutes } from "./api/routes/playback.js";
 import { homeRoutes } from "./api/routes/home.js";
 import { retrospectiveRoutes } from "./api/routes/retrospective.js";
+import { releaseRoutes } from "./api/routes/releases.js";
 import { startRetrospectiveScheduler } from "./core/services/retrospectiveScheduler.js";
+import {
+  startReleaseScheduler,
+  stopReleaseScheduler,
+} from "./core/services/releaseScheduler.js";
 
 const app = Fastify({ logger: true });
 
@@ -109,15 +114,18 @@ app.register(coverRoutes, { prefix: "/api/covers" });
 app.register(playbackRoutes, { prefix: "/api/playback" });
 app.register(homeRoutes, { prefix: "/api/home" });
 app.register(retrospectiveRoutes, { prefix: "/api/retrospective" });
+app.register(releaseRoutes, { prefix: "/api/releases" });
 app.register(wsRoutes, { prefix: "/ws" });
 
 process.on("SIGTERM", async () => {
+  stopReleaseScheduler();
   await getStorageAdapter().shutdown?.();
   await app.close();
   process.exit(0);
 });
 
 process.on("SIGINT", async () => {
+  stopReleaseScheduler();
   await getStorageAdapter().shutdown?.();
   await app.close();
   process.exit(0);
@@ -135,6 +143,7 @@ async function start() {
     startJobWorker();
     startCleanupScheduler();
     startRetrospectiveScheduler(db);
+    startReleaseScheduler(db);
     await app.listen({ port: config.port, host: "0.0.0.0" });
     console.log(`Music Backend: http://0.0.0.0:${config.port}`);
     console.log(`WebSocket: ws://0.0.0.0:${config.port}/ws`);

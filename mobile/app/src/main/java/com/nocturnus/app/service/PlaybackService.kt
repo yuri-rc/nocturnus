@@ -31,6 +31,7 @@ import coil.ImageLoader
 import coil.request.ImageRequest
 import com.nocturnus.app.MainActivity
 import com.nocturnus.app.R
+import com.nocturnus.app.ui.AppDependencies
 import kotlinx.coroutines.*
 import java.io.File
 
@@ -245,8 +246,13 @@ class PlaybackService : MediaSessionService() {
         when (intent?.action) {
             ACTION_PLAY -> player?.play()
             ACTION_PAUSE -> player?.pause()
-            ACTION_NEXT -> player?.seekToNextMediaItem()
-            ACTION_PREV -> player?.seekToPreviousMediaItem()
+            ACTION_NEXT -> {
+                val pm = AppDependencies.playbackManager(applicationContext)
+                if (pm.canNext.value) {
+                    pm.next()
+                }
+            }
+            ACTION_PREV -> AppDependencies.playbackManager(applicationContext).previous()
         }
         return super.onStartCommand(intent, flags, startId)
     }

@@ -2024,6 +2024,167 @@ class NocturnusRepository {
         null
     }
 
+    private fun parseReleaseItem(obj: JsonObject): ReleaseItem {
+        val rawArtistCover = obj.optNullableString("artistCover")
+        val artistCover = if (!rawArtistCover.isNullOrBlank()) {
+            ApiClient.coverUrl(rawArtistCover)
+        } else null
+        val rawCover = obj.optNullableString("coverUrl")
+        val coverUrl = if (!rawCover.isNullOrBlank()) {
+            ApiClient.coverUrl(rawCover)
+        } else null
+
+        return ReleaseItem(
+            id = obj.optString("id"),
+            artistId = obj.optString("artistId"),
+            artistName = obj.optString("artistName", "Desconhecido"),
+            artistCover = artistCover,
+            title = obj.optString("title"),
+            releaseType = obj.optString("releaseType", "album"),
+            releaseDate = obj.optString("releaseDate"),
+            year = obj.optInt("year", 0),
+            coverUrl = coverUrl,
+            trackCount = obj.optInt("trackCount", 0),
+            status = obj.optString("status", "new"),
+            downloadedAlbumId = obj.optNullableString("downloadedAlbumId"),
+            isSeen = obj.optBoolean("isSeen", false),
+            isDismissed = obj.optBoolean("isDismissed", false),
+            detectedAt = obj.optLong("detectedAt", 0L),
+        )
+    }
+
+    suspend fun getReleases(
+        scope: String = "home",
+        artistId: String? = null,
+    ): List<ReleaseItem> = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext emptyList()
+        try {
+            val res = api.getReleases(scope = scope, artistId = artistId)
+            markSuccess()
+            if (res.isSuccessful && res.body() != null) {
+                val array = res.body()?.getAsJsonArray("releases") ?: return@withContext emptyList()
+                return@withContext array.mapNotNull { el ->
+                    if (el.isJsonObject) parseReleaseItem(el.asJsonObject) else null
+                }
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
+        emptyList()
+    }
+
+    suspend fun getRelease(id: String): ReleaseDetail? = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext null
+        try {
+            val res = api.getRelease(id)
+            markSuccess()
+            if (res.isSuccessful && res.body() != null) {
+                val obj = res.body()!!
+                val item = parseReleaseItem(obj)
+                val tracksArray = if (obj.has("tracks") && obj.get("tracks").isJsonArray) {
+                    obj.getAsJsonArray("tracks")
+                } else null
+                val tracks = tracksArray?.mapNotNull { el ->
+                    if (el.isJsonObject) {
+                        val t = el.asJsonObject
+                        ReleaseTrack(
+                            id = t.optString("id"),
+                            releaseId = t.optString("releaseId", item.id),
+                            trackNumber = t.optInt("trackNumber", 0),
+                            title = t.optString("title"),
+                            artistName = t.optString("artistName", item.artistName),
+                            duration = t.optInt("duration", 0),
+                            isrc = t.optNullableString("isrc"),
+                            downloadStatus = t.optString("downloadStatus", "idle"),
+                        )
+                    } else null
+                } ?: emptyList()
+                return@withContext ReleaseDetail(
+                    id = item.id,
+                    artistId = item.artistId,
+                    artistName = item.artistName,
+                    artistCover = item.artistCover,
+                    title = item.title,
+                    releaseType = item.releaseType,
+                    releaseDate = item.releaseDate,
+                    year = item.year,
+                    coverUrl = item.coverUrl,
+                    trackCount = item.trackCount,
+                    status = item.status,
+                    downloadedAlbumId = item.downloadedAlbumId,
+                    isSeen = item.isSeen,
+                    isDismissed = item.isDismissed,
+                    detectedAt = item.detectedAt,
+                    tracks = tracks,
+                )
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
+        null
+    }
+
+    suspend fun markReleaseSeen(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext false
+        try {
+            val res = api.markReleaseSeen(id)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            false
+        }
+    }
+
+    suspend fun markAllReleasesSeen(): Boolean = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext false
+        try {
+            val res = api.markAllReleasesSeen()
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            false
+        }
+    }
+
+    suspend fun dismissRelease(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext false
+        try {
+            val res = api.dismissRelease(id)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            false
+        }
+    }
+
+    suspend fun downloadRelease(id: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext false
+        try {
+            val res = api.downloadRelease(id)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            false
+        }
+    }
+
+    suspend fun downloadReleaseTrack(releaseId: String, trackId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isReachable()) return@withContext false
+            try {
+                val res = api.downloadReleaseTrack(releaseId, trackId)
+                markSuccess()
+                res.isSuccessful
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
+                false
+            }
+        }
+
     companion object {
         fun parseLrc(lrcContent: String): List<ParsedLyricLine> {
             val lines = lrcContent.lines()

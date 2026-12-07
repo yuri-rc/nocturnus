@@ -74,4 +74,13 @@ export const config = {
   coverUrlBase: env("COVER_URL_BASE", "/covers"),
   cleanupEnabled: envBool("CLEANUP_ENABLED", true),
   cleanupDays: envInt("CLEANUP_DAYS", 30),
+  releasesEnabled: envBool("RELEASES_ENABLED", true),
+  releaseProvider: env("RELEASE_PROVIDER", "deezer").toLowerCase(),
+  releasesIntervalHours: Math.max(1, envInt("RELEASES_INTERVAL_HOURS", 12)),
+  releasesWindowDays: Math.max(1, envInt("RELEASES_WINDOW_DAYS", 30)),
+  releasesRetentionDays: Math.max(
+    envInt("RELEASES_RETENTION_DAYS", 60),
+    Math.max(1, envInt("RELEASES_WINDOW_DAYS", 30)) + 15,
+  ),
+  releasesMinArtistTracks: Math.max(1, envInt("RELEASES_MIN_ARTIST_TRACKS", 1)),
 };

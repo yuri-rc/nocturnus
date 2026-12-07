@@ -3,8 +3,14 @@ import { useNavigate, useParams } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import { Album, Artist } from "../Home";
 import { Track } from "../Album";
-import { getArtist, getArtistAlbums, getArtistFavorites } from "../../api/client";
-import { AlbumCard } from "../../components/Card";
+import {
+  getArtist,
+  getArtistAlbums,
+  getArtistFavorites,
+  getArtistReleases,
+  ReleaseItem,
+} from "../../api/client";
+import { AlbumCard, Card } from "../../components/Card";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
 import "./styles.css";
@@ -17,6 +23,7 @@ export function ArtistComponent() {
   const [artist, setArtist] = useState<Artist | null>(null);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
+  const [releases, setReleases] = useState<ReleaseItem[]>([]);
   const prevFavoriteIdsRef = useRef<Set<string> | null>(null);
 
   const loadLikedTracks = useCallback(() => {
@@ -37,6 +44,9 @@ export function ArtistComponent() {
     getArtistAlbums(artistId)
       .then(setAlbums)
       .catch(() => setAlbums([]));
+    getArtistReleases(artistId)
+      .then(setReleases)
+      .catch(() => setReleases([]));
   }, [artistId]);
 
   useEffect(() => {
@@ -111,6 +121,40 @@ export function ArtistComponent() {
             className="artist-liked-caret"
           />
         </div>
+      )}
+      {releases.length > 0 && (
+        <>
+          <h2>Lançamentos</h2>
+          <div className="content-items">
+            {releases.map((rel) => (
+              <div key={rel.id} className="artist-release-wrapper">
+                <Card
+                  onClick={() => navigate(`/releases/${rel.id}`)}
+                  ariaLabel={rel.title}
+                >
+                  <Card.Cover
+                    shape="square"
+                    src={rel.coverUrl}
+                    alt={rel.title}
+                  />
+                  <Card.Content align="left">
+                    <Card.Title>{rel.title}</Card.Title>
+                    <Card.Subtitle>
+                      {rel.releaseType === "ep"
+                        ? "EP"
+                        : rel.releaseType === "single"
+                          ? "Single"
+                          : "Álbum"}
+                    </Card.Subtitle>
+                  </Card.Content>
+                </Card>
+                <span className="artist-release-badge">
+                  {rel.isSeen ? "LANÇAMENTO" : "NOVO"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </>
       )}
       <h2>Álbuns</h2>
       <div className="content-items">
