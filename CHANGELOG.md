@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 ### Fixed
 - **Mobile (`mobile/`):** Synchronized ExoPlayer's internal playlist window with `PlaybackManager._queue` as the single source of truth across all queue mutations (`removeFromQueue`, `moveQueueItem`, `addToQueue`, `addAllToQueue`, `reorderQueueByIds`, `hydrateQueueBatch`, `toggleShuffle`, `toggleRepeat`) without interrupting active playback, hardened `onMediaItemTransition` against phantom tracks and duplicate IDs, restored full queue window when leaving WS controller mode, and aligned `PlaybackService` notification `ACTION_NEXT`/`ACTION_PREV` controls.
 
+### Added
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added dynamic per-artist Liked Songs view ordered by album (`GET /api/artists/:id/favorites`, `album_year` on `GET /api/favorites`, conditional Artist screen banner, dedicated `/artists/:artistId/favorites` screen with album grouping, Play/Shuffle/queue/filter, and Android offline device download via `OfflineTargetType.ARTIST_FAVORITES` with partial parent-album metadata hydration and refcount GC).
+
 ## [1.1.0] - 2026-12-03
 ### Added
 - **Backend & Mobile (`backend/`, `mobile/`):** Added full offline mode (`OfflineDatabase`, `OfflineDownloadManager`, `OfflineOutboxManager`, `ServerReachabilityMonitor`, `Baixado` tab, offline playback/queue/search) with batch play & home history sync endpoints (`POST /api/plays/batch`, `POST /api/home/record/batch`).

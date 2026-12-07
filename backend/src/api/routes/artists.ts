@@ -49,6 +49,46 @@ export async function artistRoutes(app: FastifyInstance) {
     };
   });
 
+  app.get("/:id/favorites", async (req, rep) => {
+    const { id } = req.params as any;
+    const uid = (req as any).userId;
+    const db = getDb();
+    const artist = db
+      .prepare("SELECT id, name, cover_path FROM artists WHERE id = ?")
+      .get(id) as any;
+    if (!artist) return rep.code(404).send({ error: "Not Found" });
+
+    const tracks = db
+      .prepare(
+        `SELECT t.*,
+                al.title AS album_title,
+                al.year AS album_year,
+                al.cover_path AS album_cover,
+                al.artist_id AS artist_id,
+                COALESCE(t.artist_name, ar.name) AS artist_name,
+                ar.cover_path AS artist_cover,
+                f.created_at AS favorited_at
+         FROM tracks t
+         JOIN favorites f ON f.track_id = t.id
+         JOIN albums al ON al.id = t.album_id
+         LEFT JOIN artists ar ON ar.id = al.artist_id
+         WHERE f.user_id = ?
+           AND al.artist_id = ?
+           AND t.file_path IS NOT NULL
+         ORDER BY COALESCE(al.year, 0) DESC,
+                  al.title COLLATE NOCASE ASC,
+                  COALESCE(t.track_number, 9999) ASC,
+                  t.title COLLATE NOCASE ASC`,
+      )
+      .all(uid, id);
+
+    return {
+      artist,
+      tracks,
+      total: tracks.length,
+    };
+  });
+
   app.get("/:id/radio", async (req, rep) => {
     const { id } = req.params as any;
     const uid = (req as any).userId;

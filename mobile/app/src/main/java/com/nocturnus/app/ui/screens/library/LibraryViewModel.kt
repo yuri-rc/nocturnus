@@ -239,8 +239,9 @@ class LibraryViewModel(
                 }
                 OfflineTargetType.ALBUM.name -> {
                     val col = db.getCollection(dl.targetType, dl.targetId) ?: continue
-                    val trackRecords = db.getCollectionTracks(dl.targetType, dl.targetId)
                     val albumKey = "album_${col.collectionId}"
+                    if (collectionKeys.contains(albumKey)) continue
+                    val trackRecords = db.getCollectionTracks(dl.targetType, dl.targetId)
                     val hasValidTrackOrInProgress = trackRecords.any { downloadedIds.contains(it.trackId) } ||
                         inProgressKeys.contains(albumKey)
                     if (!hasValidTrackOrInProgress) continue
@@ -258,6 +259,31 @@ class LibraryViewModel(
                     val tracks = trackRecords.map { it.toTrack() }
                     collectionEntries.add(LibraryEntry.PlaylistEntry(col.toPlaylist(tracks)))
                     collectionKeys.add("playlist_${col.collectionId}")
+                }
+                OfflineTargetType.ARTIST_FAVORITES.name -> {
+                    val favTrackRecords = db.getCollectionTracks(dl.targetType, dl.targetId)
+                    val artistFavInProgress = inProgressKeys.contains("artist_favorites_${dl.targetId}")
+                    val parentAlbumIds = favTrackRecords
+                        .filter { downloadedIds.contains(it.trackId) || artistFavInProgress }
+                        .mapNotNull { it.albumId?.takeIf { id -> id.isNotBlank() } }
+                        .distinct()
+                    for (albumId in parentAlbumIds) {
+                        val albumKey = "album_$albumId"
+                        if (collectionKeys.contains(albumKey)) continue
+                        val col = db.getCollection(OfflineTargetType.ALBUM.name, albumId) ?: continue
+                        val trackRecords = db.getCollectionTracks(OfflineTargetType.ALBUM.name, albumId)
+                        val hasValidTrackOrInProgress = trackRecords.any { downloadedIds.contains(it.trackId) } ||
+                            inProgressKeys.contains(albumKey) ||
+                            artistFavInProgress
+                        if (!hasValidTrackOrInProgress) continue
+                        val tracks = trackRecords.map { it.toTrack() }
+                        val artistCover = col.artistId?.takeIf { it.isNotBlank() }
+                            ?.let { AppDependencies.offlineDownloadManager.localCoverUri(artistId = it) }
+                        collectionEntries.add(
+                            LibraryEntry.AlbumEntry(col.toAlbum(tracks, artistCoverPath = artistCover)),
+                        )
+                        collectionKeys.add(albumKey)
+                    }
                 }
                 OfflineTargetType.TRACK.name -> {
                     standaloneTrackIds.add(dl.targetId)

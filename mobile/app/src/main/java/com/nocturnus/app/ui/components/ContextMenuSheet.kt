@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.Album
+import com.nocturnus.app.data.model.Artist
 import com.nocturnus.app.data.model.Playlist
 import com.nocturnus.app.data.model.Track
 import com.nocturnus.app.ui.icons.NocturnusIcons
@@ -62,6 +63,11 @@ sealed interface ContextMenuTarget {
     ) : ContextMenuTarget
 
     data class FavoritesTarget(
+        val tracks: List<Track>,
+    ) : ContextMenuTarget
+
+    data class ArtistFavoritesTarget(
+        val artist: Artist,
         val tracks: List<Track>,
     ) : ContextMenuTarget
 }
@@ -215,6 +221,37 @@ fun ContextMenuSheet(
                 }
 
                 is ContextMenuTarget.FavoritesTarget -> {
+                    ContextMenuItemRow(
+                        iconRes = NocturnusIcons.QueueBold,
+                        label = "Adicionar à fila",
+                        onClick = {
+                            onAddToQueue(target.tracks)
+                            onDismiss()
+                        },
+                    )
+                    if (onFilterTracks != null) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.MagnifyingGlassBold,
+                            label = "Filtrar músicas",
+                            onClick = {
+                                onDismiss()
+                                onFilterTracks()
+                            },
+                        )
+                    }
+                    if (onToggleOfflineDownload != null) {
+                        ContextMenuItemRow(
+                            iconRes = if (isOfflineDownloaded) NocturnusIcons.CheckCircleBold else NocturnusIcons.DownloadSimpleBold,
+                            label = if (isOfflineDownloaded) "Remover download" else "Baixar no dispositivo",
+                            onClick = {
+                                onDismiss()
+                                onToggleOfflineDownload(target)
+                            },
+                        )
+                    }
+                }
+
+                is ContextMenuTarget.ArtistFavoritesTarget -> {
                     ContextMenuItemRow(
                         iconRes = NocturnusIcons.QueueBold,
                         label = "Adicionar à fila",
@@ -414,6 +451,49 @@ private fun ContextMenuHeader(target: ContextMenuTarget) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Músicas curtidas",
+                        style = NocturnusTypography.titleMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val count = target.tracks.size
+                    Text(
+                        text = if (count == 1) "1 música" else "$count músicas",
+                        style = NocturnusTypography.bodyMedium,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            is ContextMenuTarget.ArtistFavoritesTarget -> {
+                if (!target.artist.coverPath.isNullOrBlank()) {
+                    NocturnusCardCover(
+                        src = target.artist.coverPath,
+                        contentDescription = target.artist.name,
+                        shape = NocturnusCoverShape.Circle,
+                        size = 48.dp,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(BrandAccentSurface),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.HeartFill),
+                            contentDescription = null,
+                            tint = BrandPink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Curtidas de ${target.artist.name}",
                         style = NocturnusTypography.titleMedium,
                         color = TextPrimary,
                         maxLines = 1,
