@@ -144,7 +144,6 @@ class PlaybackManager private constructor(
         _queue,
         isControllerState,
         _currentIndex,
-        _shuffleEnabled,
         _repeatMode,
         _currentTrack,
         wsClient.remotePlaybackState,
@@ -153,16 +152,15 @@ class PlaybackManager private constructor(
         val q = args[0] as List<Track>
         val isCtrl = args[1] as Boolean
         val idx = args[2] as Int
-        val shuffle = args[3] as Boolean
-        val repeat = args[4] as Int
-        val track = args[5] as Track?
-        val remote = args[6] as WsPlaybackState?
+        val repeat = args[3] as Int
+        val track = args[4] as Track?
+        val remote = args[5] as WsPlaybackState?
         if (isCtrl && q.isEmpty() && remote != null) {
             val rQueue = remote.queue
             val rIdx = track?.id?.let { rQueue.indexOf(it) } ?: -1
-            rQueue.size > 1 && (shuffle || repeat == Player.REPEAT_MODE_ALL || (rIdx in 0 until rQueue.lastIndex))
+            rQueue.size > 1 && (repeat == Player.REPEAT_MODE_ALL || (rIdx in 0 until rQueue.lastIndex))
         } else {
-            q.size > 1 && (shuffle || repeat == Player.REPEAT_MODE_ALL || idx < q.lastIndex)
+            q.size > 1 && (repeat == Player.REPEAT_MODE_ALL || idx < q.lastIndex)
         }
     }.stateIn(scope, SharingStarted.Eagerly, false)
 
@@ -171,6 +169,8 @@ class PlaybackManager private constructor(
     private var suppressBroadcastUntilMs: Long = 0L
     private val trackMetadataCache = ConcurrentHashMap<String, Track>()
     private val inFlightTrackIds = ConcurrentHashMap.newKeySet<String>()
+    private var exoWindowStartIndex: Int = 0
+    private var originalQueueSnapshot: List<Track>? = null
 
     @Volatile private var activePlayTrackId: String? = null
     @Volatile private var activePlayDurationMs: Long = 0L
@@ -266,6 +266,9 @@ class PlaybackManager private constructor(
                                 if (dur > 0.0) _duration.value = (dur * 1000.0).toLong()
                             }
                         }
+                        if (!isController) {
+                            syncExoPlayerQueuePreservingCurrent()
+                        }
                     }
                 }
             } finally {
@@ -274,31 +277,79 @@ class PlaybackManager private constructor(
         }
     }
 
+    private fun applyRepeatModeToController(ctrl: MediaController? = controller) {
+        if (isController || ctrl == null) return
+        ctrl.repeatMode = when (_repeatMode.value) {
+            Player.REPEAT_MODE_ONE -> Player.REPEAT_MODE_ONE
+            Player.REPEAT_MODE_ALL -> {
+                if (_queue.value.size <= QueueWindowSync.FULL_QUEUE_THRESHOLD) {
+                    Player.REPEAT_MODE_ALL
+                } else {
+                    Player.REPEAT_MODE_OFF
+                }
+            }
+            else -> Player.REPEAT_MODE_OFF
+        }
+    }
+
     private fun setExoPlayerQueueWindow(
         ctrl: MediaController,
         queue: List<Track>,
         targetIndex: Int,
         initialSeekMs: Long = 0L,
+        autoPlay: Boolean = true,
     ) {
-        if (queue.isEmpty() || targetIndex !in queue.indices) return
-        val window: List<Track>
-        val startIndexInWindow: Int
-        if (queue.size <= 50) {
-            window = queue
-            startIndexInWindow = targetIndex
-        } else {
-            val start = (targetIndex - 10).coerceAtLeast(0)
-            val end = (targetIndex + 30).coerceAtMost(queue.size)
-            window = queue.subList(start, end)
-            startIndexInWindow = targetIndex - start
-        }
+        val window = QueueWindowSync.computeWindow(queue.size, targetIndex) ?: return
+        exoWindowStartIndex = window.start
         ctrl.setMediaItems(
-            window.map { buildMediaItem(it) },
-            startIndexInWindow,
+            queue.subList(window.start, window.endExclusive).map { buildMediaItem(it) },
+            window.currentIndexInWindow,
             initialSeekMs.coerceAtLeast(0L),
         )
+        applyRepeatModeToController(ctrl)
         ctrl.prepare()
-        ctrl.play()
+        if (autoPlay) ctrl.play() else ctrl.pause()
+    }
+
+    private fun syncExoPlayerQueuePreservingCurrent(ctrl: MediaController? = controller) {
+        if (isController || ctrl == null) return
+        val queue = _queue.value
+        val currIdx = _currentIndex.value
+        val window = QueueWindowSync.computeWindow(queue.size, currIdx) ?: return
+        val currExoIdx = ctrl.currentMediaItemIndex
+        val exoCount = ctrl.mediaItemCount
+        val currentTrackId = queue[currIdx].id
+
+        if (currExoIdx in 0 until exoCount && ctrl.currentMediaItem?.mediaId == currentTrackId) {
+            if (currExoIdx + 1 < exoCount) {
+                ctrl.removeMediaItems(currExoIdx + 1, exoCount)
+            }
+            if (currExoIdx > 0) {
+                ctrl.removeMediaItems(0, currExoIdx)
+            }
+            val beforeItems = queue.subList(window.start, currIdx).map { buildMediaItem(it) }
+            if (beforeItems.isNotEmpty()) {
+                ctrl.addMediaItems(0, beforeItems)
+            }
+            val afterItems = queue.subList(currIdx + 1, window.endExclusive).map { buildMediaItem(it) }
+            if (afterItems.isNotEmpty()) {
+                ctrl.addMediaItems(afterItems)
+            }
+            exoWindowStartIndex = window.start
+            applyRepeatModeToController(ctrl)
+        } else if (
+            exoCount > 0 &&
+            ctrl.currentMediaItem?.mediaId != currentTrackId &&
+            ctrl.playbackState != Player.STATE_IDLE
+        ) {
+            setExoPlayerQueueWindow(
+                ctrl = ctrl,
+                queue = queue,
+                targetIndex = currIdx,
+                initialSeekMs = 0L,
+                autoPlay = ctrl.playWhenReady,
+            )
+        }
     }
 
     init {
@@ -339,6 +390,7 @@ class PlaybackManager private constructor(
 
     private fun setupControllerListener() {
         val ctrl = controller ?: return
+        applyRepeatModeToController(ctrl)
         ctrl.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isController) return
@@ -365,6 +417,12 @@ class PlaybackManager private constructor(
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (isController) return
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                    _playbackPosition.value = 0L
+                    _currentTrack.value?.let { resetAndStartActivePlay(it, _playbackSource.value?.type) }
+                    broadcastStateToWs()
+                    return
+                }
                 if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
                     reason != Player.MEDIA_ITEM_TRANSITION_REASON_SEEK
                 ) {
@@ -372,8 +430,22 @@ class PlaybackManager private constructor(
                 }
                 val mediaId = mediaItem?.mediaId ?: return
                 val q = _queue.value
-                val idx = q.indexOfFirst { it.id == mediaId }
-                if (idx >= 0 && idx != _currentIndex.value) {
+                if (q.isEmpty()) {
+                    ctrl.pause()
+                    _isPlaying.value = false
+                    return
+                }
+                val idx = QueueWindowSync.resolveQueueIndex(
+                    queueIds = q.map { it.id },
+                    exoWindowStartIndex = exoWindowStartIndex,
+                    exoCurrentIndex = ctrl.currentMediaItemIndex,
+                    mediaId = mediaId,
+                )
+                if (idx < 0) {
+                    playQueueIndex(_currentIndex.value.coerceIn(0, q.lastIndex))
+                    return
+                }
+                if (idx != _currentIndex.value) {
                     val targetTrack = q[idx]
                     _currentIndex.value = idx
                     _currentTrack.value = targetTrack
@@ -388,7 +460,11 @@ class PlaybackManager private constructor(
                         itemId = source?.id ?: targetTrack.id,
                         trackId = targetTrack.id,
                     )
+                    syncQueueWithBackend(idx, q)
                     broadcastStateToWs()
+                }
+                if (QueueWindowSync.shouldSlideWindow(q.size, exoWindowStartIndex, ctrl.mediaItemCount, idx)) {
+                    syncExoPlayerQueuePreservingCurrent(ctrl)
                 }
             }
         })
@@ -403,11 +479,6 @@ class PlaybackManager private constructor(
                 _currentTrack.value?.let { resetAndStartActivePlay(it) }
                 ctrl.seekTo(0)
                 ctrl.play()
-            }
-            _shuffleEnabled.value && q.size > 1 -> {
-                val candidates = q.indices.filter { it != idx }
-                val nextIdx = if (candidates.isNotEmpty()) candidates.random() else (idx + 1) % q.size
-                playQueueIndex(nextIdx, fromRemoteCommand = true)
             }
             idx < q.lastIndex -> {
                 playQueueIndex(idx + 1, fromRemoteCommand = true)
@@ -504,11 +575,14 @@ class PlaybackManager private constructor(
                     val track = _currentTrack.value
                     val ctrl = controller
                     if (track != null && ctrl != null) {
-                        ctrl.setMediaItem(buildMediaItem(track))
-                        ctrl.prepare()
                         val targetPos = _playbackPosition.value
-                        if (targetPos > 0L) ctrl.seekTo(targetPos)
-                        if (_isPlaying.value) ctrl.play() else ctrl.pause()
+                        val q = _queue.value
+                        val idx = _currentIndex.value
+                        if (q.isNotEmpty() && idx in q.indices) {
+                            setExoPlayerQueueWindow(ctrl, q, idx, targetPos, autoPlay = _isPlaying.value)
+                        } else {
+                            setExoPlayerQueueWindow(ctrl, listOf(track), 0, targetPos, autoPlay = _isPlaying.value)
+                        }
                     }
                 }
                 wasController = isCtrl
@@ -531,10 +605,7 @@ class PlaybackManager private constructor(
                     val q = _queue.value
                     val idx = _currentIndex.value
                     if (ctrl != null && q.isNotEmpty() && idx in q.indices) {
-                        setExoPlayerQueueWindow(ctrl, q, idx, _playbackPosition.value)
-                        if (!remoteState.isPlaying) {
-                            ctrl.pause()
-                        }
+                        setExoPlayerQueueWindow(ctrl, q, idx, _playbackPosition.value, autoPlay = remoteState.isPlaying)
                     }
                 }
             }
@@ -727,12 +798,14 @@ class PlaybackManager private constructor(
                 val trackId = map?.get("trackId") as? String
                 val currentTimeSec = (map?.get("currentTime") as? Number)?.toDouble()
                 val queueIds = (map?.get("queue") as? List<*>)?.mapNotNull { it as? String }
+                val willSwitchTrack = !trackId.isNullOrBlank() &&
+                    (trackId != _currentTrack.value?.id || isStubTrack(_currentTrack.value))
 
                 if (!queueIds.isNullOrEmpty()) {
-                    reorderQueueByIds(queueIds, trackId, broadcast = false)
+                    reorderQueueByIds(queueIds, trackId, broadcast = false, syncPlayer = !willSwitchTrack)
                 }
 
-                if (!trackId.isNullOrBlank() && (trackId != _currentTrack.value?.id || isStubTrack(_currentTrack.value))) {
+                if (willSwitchTrack && trackId != null) {
                     val existing = _queue.value.find { it.id == trackId && !isStubTrack(it) }
                         ?: trackMetadataCache[trackId]
                     val payloadTitle = (map?.get("title") as? String)?.trim().orEmpty()
@@ -809,7 +882,12 @@ class PlaybackManager private constructor(
         }
     }
 
-    private fun reorderQueueByIds(queueIds: List<String>, activeTrackId: String?, broadcast: Boolean) {
+    private fun reorderQueueByIds(
+        queueIds: List<String>,
+        activeTrackId: String?,
+        broadcast: Boolean,
+        syncPlayer: Boolean = true,
+    ) {
         val currentMap = _queue.value.associateBy { it.id }
         val missingIds = mutableListOf<String>()
         val newQueue = queueIds.map { tid ->
@@ -827,6 +905,9 @@ class PlaybackManager private constructor(
         _queue.value = newQueue
         val idx = activeTrackId?.let { id -> newQueue.indexOfFirst { it.id == id } } ?: -1
         if (idx >= 0) _currentIndex.value = idx
+        if (syncPlayer && !isController) {
+            syncExoPlayerQueuePreservingCurrent()
+        }
         if (missingIds.isNotEmpty()) {
             hydrateQueueBatch(missingIds)
         }
@@ -879,7 +960,12 @@ class PlaybackManager private constructor(
         contextQueue: List<Track> = listOf(track),
         startIndex: Int = 0,
         source: PlaybackSource? = null,
+        preserveShuffleSnapshot: Boolean = false,
     ) {
+        if (!preserveShuffleSnapshot) {
+            originalQueueSnapshot = null
+            _shuffleEnabled.value = false
+        }
         val list = if (contextQueue.isEmpty()) listOf(track) else contextQueue
         val initialIndex = if (startIndex in list.indices) {
             startIndex
@@ -932,6 +1018,7 @@ class PlaybackManager private constructor(
 
     fun playShuffle(tracks: List<Track>, source: PlaybackSource? = null) {
         if (tracks.isEmpty()) return
+        originalQueueSnapshot = tracks
         _shuffleEnabled.value = true
         val shuffled = tracks.shuffled()
         playTrack(
@@ -939,6 +1026,7 @@ class PlaybackManager private constructor(
             contextQueue = shuffled,
             startIndex = 0,
             source = source,
+            preserveShuffleSnapshot = true,
         )
     }
 
@@ -1015,12 +1103,7 @@ class PlaybackManager private constructor(
         if (isController) {
             val queue = _queue.value
             if (queue.isNotEmpty()) {
-                val nextIdx = if (_shuffleEnabled.value && queue.size > 1) {
-                    val valid = queue.indices.filter { it != _currentIndex.value }
-                    if (valid.isNotEmpty()) valid.random() else (_currentIndex.value + 1) % queue.size
-                } else {
-                    (_currentIndex.value + 1) % queue.size
-                }
+                val nextIdx = (_currentIndex.value + 1) % queue.size
                 applyOptimisticTrackSwitch(queue, nextIdx)
             }
             if (!localOnly) wsClient.sendCommand("NEXT")
@@ -1028,12 +1111,7 @@ class PlaybackManager private constructor(
         }
         val queue = _queue.value
         if (queue.isEmpty()) return
-        val nextIdx = if (_shuffleEnabled.value && queue.size > 1) {
-            val valid = queue.indices.filter { it != _currentIndex.value }
-            if (valid.isNotEmpty()) valid.random() else (_currentIndex.value + 1) % queue.size
-        } else {
-            (_currentIndex.value + 1) % queue.size
-        }
+        val nextIdx = (_currentIndex.value + 1) % queue.size
         playQueueIndex(nextIdx, fromRemoteCommand = localOnly)
     }
 
@@ -1078,7 +1156,42 @@ class PlaybackManager private constructor(
     }
 
     fun toggleShuffle() {
-        _shuffleEnabled.value = !_shuffleEnabled.value
+        val enabling = !_shuffleEnabled.value
+        _shuffleEnabled.value = enabling
+        val currentQueue = _queue.value
+        if (currentQueue.size > 1) {
+            if (enabling) {
+                if (originalQueueSnapshot == null) {
+                    originalQueueSnapshot = currentQueue
+                }
+                val safeIdx = _currentIndex.value.coerceIn(0, currentQueue.lastIndex)
+                val shuffled = QueueWindowSync.buildShuffledQueue(currentQueue, safeIdx)
+                _queue.value = shuffled
+                _currentIndex.value = 0
+            } else {
+                val snapshot = originalQueueSnapshot
+                originalQueueSnapshot = null
+                if (snapshot != null) {
+                    val (restored, newIdx) = QueueWindowSync.restoreUnshuffledQueue(
+                        originalSnapshot = snapshot,
+                        currentQueue = currentQueue,
+                        currentTrackId = _currentTrack.value?.id,
+                    )
+                    _queue.value = restored
+                    _currentIndex.value = newIdx
+                }
+            }
+        } else if (!enabling) {
+            originalQueueSnapshot = null
+        }
+
+        if (isController) {
+            wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to _queue.value.map { it.id }))
+            return
+        }
+        syncExoPlayerQueuePreservingCurrent()
+        syncQueueWithBackend(_currentIndex.value, _queue.value)
+        broadcastStateToWs()
     }
 
     fun toggleRepeat() {
@@ -1088,6 +1201,7 @@ class PlaybackManager private constructor(
             else -> Player.REPEAT_MODE_OFF
         }
         _repeatMode.value = nextMode
+        applyRepeatModeToController()
     }
 
     fun addToQueue(track: Track) {
@@ -1097,6 +1211,7 @@ class PlaybackManager private constructor(
             wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to updated.map { it.id }))
             return
         }
+        syncExoPlayerQueuePreservingCurrent()
         syncQueueWithBackend(_currentIndex.value, updated)
         broadcastStateToWs()
     }
@@ -1109,6 +1224,7 @@ class PlaybackManager private constructor(
             wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to updated.map { it.id }))
             return
         }
+        syncExoPlayerQueuePreservingCurrent()
         syncQueueWithBackend(_currentIndex.value, updated)
         broadcastStateToWs()
     }
@@ -1160,23 +1276,47 @@ class PlaybackManager private constructor(
     }
 
     fun removeFromQueue(index: Int) {
-        if (index in _queue.value.indices && _queue.value.size > 1) {
-            val list = _queue.value.toMutableList()
-            list.removeAt(index)
-            _queue.value = list
-            val newIdx = if (index < _currentIndex.value) {
-                _currentIndex.value - 1
-            } else {
-                _currentIndex.value.coerceAtMost(list.size - 1)
-            }
-            _currentIndex.value = newIdx
-            if (isController) {
-                wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to list.map { it.id }))
-                return
-            }
-            syncQueueWithBackend(newIdx, list)
-            broadcastStateToWs()
+        val currentList = _queue.value
+        if (index !in currentList.indices || currentList.size <= 1) return
+        val oldIdx = _currentIndex.value
+        val list = currentList.toMutableList()
+        list.removeAt(index)
+        val newIdx = if (index < oldIdx) {
+            oldIdx - 1
+        } else {
+            oldIdx.coerceAtMost(list.size - 1)
         }
+        _queue.value = list
+        _currentIndex.value = newIdx
+        if (isController) {
+            val ids = list.map { it.id }
+            wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to ids))
+            if (index == oldIdx) {
+                val targetTrack = list[newIdx]
+                applyOptimisticTrackSwitch(list, newIdx)
+                wsClient.sendCommand(
+                    "PLAY",
+                    mapOf(
+                        "trackId" to targetTrack.id,
+                        "title" to targetTrack.title,
+                        "artist" to targetTrack.displayArtist,
+                        "album" to targetTrack.displayAlbum,
+                        "coverUrl" to targetTrack.coverPath,
+                        "duration" to (targetTrack.duration ?: 0.0),
+                        "currentTime" to 0.0,
+                        "queue" to ids,
+                    ),
+                )
+            }
+            return
+        }
+        if (index == oldIdx) {
+            playQueueIndex(newIdx)
+            return
+        }
+        syncExoPlayerQueuePreservingCurrent()
+        syncQueueWithBackend(newIdx, list)
+        broadcastStateToWs()
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -1198,6 +1338,7 @@ class PlaybackManager private constructor(
             wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to mutable.map { it.id }))
             return
         }
+        syncExoPlayerQueuePreservingCurrent()
         syncQueueWithBackend(newIdx, mutable)
         broadcastStateToWs()
     }
