@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added dynamic per-artist Liked Songs view ordered by album (`GET /api/artists/:id/favorites`, `album_year` on `GET /api/favorites`, conditional Artist screen banner, dedicated `/artists/:artistId/favorites` screen with album grouping, Play/Shuffle/queue/filter, and Android offline device download via `OfflineTargetType.ARTIST_FAVORITES` with partial parent-album metadata hydration and refcount GC).
 
 ### Fixed
-- **Backend (`backend/`):** Capped `spotifyGetArtistAlbums` limit to `10` in `SpotifyReleaseProvider` to comply with Spotify Web API `limit` constraints.
+- **Backend (`backend/`):** Capped `spotifyGetArtistAlbums` limit to `10` in `SpotifyReleaseProvider` to comply with Spotify Web API `limit` constraints, and added `env_file: .env` to local `backend/docker-compose.yml`.
 
 ## [1.1.0] - 2026-12-03
 ### Added

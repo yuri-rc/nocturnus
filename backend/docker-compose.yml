@@ -11,6 +11,8 @@ services:
       - /dev/fuse
     security_opt:
       - apparmor:unconfined
+    env_file:
+      - .env
     volumes:
       - ./music:/app/music
       - ./data:/app/data
