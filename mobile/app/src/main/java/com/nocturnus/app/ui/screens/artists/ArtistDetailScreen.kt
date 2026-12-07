@@ -26,6 +26,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -43,6 +44,8 @@ import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
+import com.nocturnus.app.ui.theme.BrandAccentSurface
+import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.SurfaceElevated
 import com.nocturnus.app.ui.theme.TextPrimary
@@ -53,6 +56,8 @@ fun ArtistDetailScreen(
     artistId: String,
     onBack: () -> Unit,
     onAlbumClick: (String) -> Unit,
+    onReleaseClick: (String) -> Unit = {},
+    refreshSignal: Int = 0,
     modifier: Modifier = Modifier,
     viewModel: ArtistDetailViewModel = viewModel(
         key = "artist_$artistId",
@@ -61,6 +66,12 @@ fun ArtistDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val artist = state.artist
+
+    LaunchedEffect(refreshSignal) {
+        if (refreshSignal > 0) {
+            viewModel.load()
+        }
+    }
 
     if (state.isLoading) {
         Column(
@@ -146,6 +157,7 @@ fun ArtistDetailScreen(
     }
 
     val albums = artist.albums.orEmpty()
+    val releases = state.releases
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -199,6 +211,60 @@ fun ArtistDetailScreen(
                 HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
                 Spacer(modifier = Modifier.height(12.dp))
 
+                if (releases.isEmpty()) {
+                    Text(
+                        text = "Álbuns",
+                        style = NocturnusTypography.titleLarge,
+                        color = TextPrimary,
+                    )
+                }
+            }
+        }
+
+        if (releases.isNotEmpty()) {
+            item(key = "releases_title", span = { GridItemSpan(2) }) {
+                Text(
+                    text = "Lançamentos",
+                    style = NocturnusTypography.titleLarge,
+                    color = TextPrimary,
+                )
+            }
+            items(
+                items = releases,
+                key = { "release_${it.id}" },
+                contentType = { "release_card" },
+            ) { rel ->
+                val typeLabel = when (rel.releaseType) {
+                    "ep" -> "EP"
+                    "single" -> "Single"
+                    else -> "Álbum"
+                }
+                Box {
+                    NocturnusCard(
+                        title = rel.title,
+                        subtitle = typeLabel,
+                        src = rel.coverUrl,
+                        shape = NocturnusCoverShape.Square,
+                        onClick = { onReleaseClick(rel.id) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 16.dp, top = 16.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(BrandAccentSurface)
+                            .border(1.dp, BrandPink, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = if (rel.isSeen) "LANÇAMENTO" else "NOVO",
+                            style = NocturnusTypography.labelSmall,
+                            color = TextPrimary,
+                        )
+                    }
+                }
+            }
+            item(key = "albums_section_divider", span = { GridItemSpan(2) }) {
                 Text(
                     text = "Álbuns",
                     style = NocturnusTypography.titleLarge,

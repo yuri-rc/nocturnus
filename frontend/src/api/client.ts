@@ -1140,3 +1140,127 @@ export async function getDebugMockRetrospective(
   });
   return data;
 }
+
+export type ReleaseType = "album" | "ep" | "single";
+export type ReleaseStatus = "new" | "downloading" | "downloaded";
+export type ReleaseTrackDownloadStatus =
+  | "idle"
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed";
+
+export interface ReleaseItem {
+  id: string;
+  artistId: string;
+  artistName: string;
+  artistCover: string | null;
+  title: string;
+  releaseType: ReleaseType;
+  releaseDate: string;
+  year: number;
+  coverUrl: string | null;
+  trackCount: number;
+  status: ReleaseStatus;
+  downloadedAlbumId: string | null;
+  isRelease: true;
+  isSeen: boolean;
+  isDismissed: boolean;
+  detectedAt: number;
+}
+
+export interface ReleaseTrackItem {
+  id: string;
+  releaseId: string;
+  trackNumber: number;
+  title: string;
+  artistName: string;
+  duration: number;
+  isrc: string | null;
+  downloadStatus: ReleaseTrackDownloadStatus;
+}
+
+export interface ReleaseDetail extends ReleaseItem {
+  tracks: ReleaseTrackItem[];
+}
+
+function mapRelease(r: any): ReleaseItem {
+  return {
+    id: r.id,
+    artistId: r.artistId,
+    artistName: r.artistName || "Desconhecido",
+    artistCover: r.artistCover ? coverUrl(r.artistCover) : null,
+    title: r.title,
+    releaseType: r.releaseType || "album",
+    releaseDate: r.releaseDate || "",
+    year: r.year || 0,
+    coverUrl: r.coverUrl ? coverUrl(r.coverUrl) : null,
+    trackCount: r.trackCount || 0,
+    status: r.status || "new",
+    downloadedAlbumId: r.downloadedAlbumId || null,
+    isRelease: true,
+    isSeen: Boolean(r.isSeen),
+    isDismissed: Boolean(r.isDismissed),
+    detectedAt: r.detectedAt || 0,
+  };
+}
+
+export async function getHomeReleases(): Promise<ReleaseItem[]> {
+  const { data } = await http.get("/api/releases", {
+    params: { scope: "home" },
+  });
+  return (data?.releases || []).map(mapRelease);
+}
+
+export async function getArtistReleases(artistId: string): Promise<ReleaseItem[]> {
+  const { data } = await http.get("/api/releases", {
+    params: { scope: "all", artistId },
+  });
+  return (data?.releases || []).map(mapRelease);
+}
+
+export async function getRelease(id: string): Promise<ReleaseDetail> {
+  const { data } = await http.get(`/api/releases/${encodeURIComponent(id)}`);
+  return {
+    ...mapRelease(data),
+    tracks: (data?.tracks || []).map((t: any) => ({
+      id: t.id,
+      releaseId: t.releaseId,
+      trackNumber: t.trackNumber || 0,
+      title: t.title,
+      artistName: t.artistName || data.artistName || "Desconhecido",
+      duration: t.duration || 0,
+      isrc: t.isrc || null,
+      downloadStatus: t.downloadStatus || "idle",
+    })),
+  };
+}
+
+export async function markReleaseSeen(id: string): Promise<void> {
+  await http.post(`/api/releases/${encodeURIComponent(id)}/seen`);
+}
+
+export async function markAllReleasesSeen(): Promise<void> {
+  await http.post("/api/releases/seen-all");
+}
+
+export async function dismissRelease(id: string): Promise<void> {
+  await http.post(`/api/releases/${encodeURIComponent(id)}/dismiss`);
+}
+
+export async function downloadRelease(id: string): Promise<any> {
+  const { data } = await http.post(
+    `/api/releases/${encodeURIComponent(id)}/download`,
+  );
+  return data;
+}
+
+export async function downloadReleaseTrack(
+  releaseId: string,
+  trackId: string,
+): Promise<any> {
+  const { data } = await http.post(
+    `/api/releases/${encodeURIComponent(releaseId)}/tracks/${encodeURIComponent(trackId)}/download`,
+  );
+  return data;
+}

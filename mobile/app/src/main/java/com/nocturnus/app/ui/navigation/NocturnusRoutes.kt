@@ -14,10 +14,12 @@ object NocturnusRoutes {
     const val ALBUM_DETAIL = "albums/{albumId}"
     const val PLAYLIST_DETAIL = "playlists/{playlistId}"
     const val ARTIST_DETAIL = "artists/{artistId}"
+    const val RELEASE_DETAIL = "releases/{releaseId}"
     const val DOWNLOAD_SESSION_DETAIL = "downloads/{sessionId}"
 
     fun albumDetail(albumId: String) = "albums/$albumId"
     fun playlistDetail(playlistId: String) = "playlists/$playlistId"
     fun artistDetail(artistId: String) = "artists/$artistId"
+    fun releaseDetail(releaseId: String) = "releases/$releaseId"
     fun downloadSessionDetail(sessionId: String) = "downloads/${Uri.encode(sessionId)}"
 }

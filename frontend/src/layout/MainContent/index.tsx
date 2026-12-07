@@ -11,6 +11,7 @@ import { Playlists } from "../../screens/Playlists";
 import { PlaylistComponent } from "../../screens/Playlist";
 import { Favorites } from "../../screens/Favorites";
 import { Retrospectives } from "../../screens/Retrospectives";
+import { ReleaseComponent } from "../../screens/Release";
 import Menu from "../Menu";
 import "./styles.css";
 
@@ -30,6 +31,7 @@ export function MainContent() {
         <Route path="/downloads" element={<Downloads />} />
         <Route path="/favorites" element={<Favorites />} />
         <Route path="/retrospectives" element={<Retrospectives />} />
+        <Route path="/releases/:releaseId" element={<ReleaseComponent />} />
         <Route path="/lyrics" element={<Lyrics />} />
       </Routes>
     </div>

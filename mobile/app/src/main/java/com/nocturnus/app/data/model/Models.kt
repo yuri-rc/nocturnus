@@ -203,3 +203,59 @@ data class DownloadSession(
     @SerializedName("running") val running: Int = 0,
     @SerializedName("completed") val completed: Int = 0
 )
+
+data class ReleaseTrack(
+    @SerializedName("id") val id: String,
+    @SerializedName("releaseId") val releaseId: String,
+    @SerializedName("trackNumber") val trackNumber: Int = 0,
+    @SerializedName("title") val title: String,
+    @SerializedName("artistName") val artistName: String = "Desconhecido",
+    @SerializedName("duration") val duration: Int = 0,
+    @SerializedName("isrc") val isrc: String? = null,
+    @SerializedName("downloadStatus") val downloadStatus: String = "idle"
+) {
+    val formattedDuration: String
+        get() {
+            if (duration <= 0) return "0:00"
+            val m = (duration % 3600) / 60
+            val s = duration % 60
+            return String.format("%d:%02d", m, s)
+        }
+}
+
+data class ReleaseItem(
+    @SerializedName("id") val id: String,
+    @SerializedName("artistId") val artistId: String,
+    @SerializedName("artistName") val artistName: String = "Desconhecido",
+    @SerializedName("artistCover") val artistCover: String? = null,
+    @SerializedName("title") val title: String,
+    @SerializedName("releaseType") val releaseType: String = "album",
+    @SerializedName("releaseDate") val releaseDate: String = "",
+    @SerializedName("year") val year: Int = 0,
+    @SerializedName("coverUrl") val coverUrl: String? = null,
+    @SerializedName("trackCount") val trackCount: Int = 0,
+    @SerializedName("status") val status: String = "new",
+    @SerializedName("downloadedAlbumId") val downloadedAlbumId: String? = null,
+    @SerializedName("isSeen") val isSeen: Boolean = false,
+    @SerializedName("isDismissed") val isDismissed: Boolean = false,
+    @SerializedName("detectedAt") val detectedAt: Long = 0L
+)
+
+data class ReleaseDetail(
+    val id: String,
+    val artistId: String,
+    val artistName: String,
+    val artistCover: String?,
+    val title: String,
+    val releaseType: String,
+    val releaseDate: String,
+    val year: Int,
+    val coverUrl: String?,
+    val trackCount: Int,
+    val status: String,
+    val downloadedAlbumId: String?,
+    val isSeen: Boolean,
+    val isDismissed: Boolean,
+    val detectedAt: Long,
+    val tracks: List<ReleaseTrack> = emptyList()
+)

@@ -5,11 +5,14 @@ import {
   getFrequentlyPlayed,
   getHomeDiscover,
   getAvailableRetrospectives,
+  getHomeReleases,
+  markAllReleasesSeen,
   getRetrospective,
   getDebugMockRetrospective,
   markRetrospectiveSeen,
   HomeActivityItem,
   HomeDiscoverData,
+  ReleaseItem,
   RetrospectiveHighlight,
   RetrospectivePayload,
 } from "../../api/client";
@@ -53,6 +56,7 @@ export function Home() {
     artists: [],
     sharedPlaylists: [],
   });
+  const [releases, setReleases] = useState<ReleaseItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [retroHighlight, setRetroHighlight] = useState<RetrospectiveHighlight | null>(null);
   const [retroPayload, setRetroPayload] = useState<RetrospectivePayload | null>(null);
@@ -71,11 +75,13 @@ export function Home() {
         sharedPlaylists: [],
       })),
       getAvailableRetrospectives().catch(() => ({ available: [], highlight: null })),
-    ]).then(([recent, frequent, disc, retro]) => {
+      getHomeReleases().catch(() => []),
+    ]).then(([recent, frequent, disc, retro, rels]) => {
       if (!active) return;
       setRecentlyPlayed(recent);
       setFrequentlyPlayed(frequent);
       setDiscover(disc);
+      setReleases(rels);
 
       if (retro.highlight) {
         setRetroHighlight(retro.highlight);
@@ -194,6 +200,25 @@ export function Home() {
     );
   };
 
+  const handleMarkAllReleasesSeen = async () => {
+    setReleases([]);
+    try {
+      await markAllReleasesSeen();
+    } catch {
+      // ignore
+    }
+  };
+
+  const formatReleaseSubtitle = (rel: ReleaseItem) => {
+    const typeLabel =
+      rel.releaseType === "ep"
+        ? "EP"
+        : rel.releaseType === "single"
+          ? "Single"
+          : "Álbum";
+    return `${rel.artistName} • ${typeLabel}`;
+  };
+
   const hasHistory = recentlyPlayed.length > 0 || frequentlyPlayed.length > 0;
   const hasDiscover =
     discover.recentAlbums.length > 0 ||
@@ -207,6 +232,42 @@ export function Home() {
           highlight={retroHighlight}
           onOpen={handleOpenRetrospective}
         />
+      )}
+
+      {releases.length > 0 && (
+        <>
+          <div className="home-section-header">
+            <h1>Lançamentos</h1>
+            <button
+              type="button"
+              className="home-section-action"
+              onClick={handleMarkAllReleasesSeen}
+            >
+              Marcar tudo como visto
+            </button>
+          </div>
+          <div className="content-items">
+            {releases.map((rel) => (
+              <div key={rel.id} className="release-card-wrapper">
+                <Card
+                  onClick={() => navigate(`/releases/${rel.id}`)}
+                  ariaLabel={rel.title}
+                >
+                  <Card.Cover
+                    shape="square"
+                    src={rel.coverUrl}
+                    alt={rel.title}
+                  />
+                  <Card.Content align="left">
+                    <Card.Title>{rel.title}</Card.Title>
+                    <Card.Subtitle>{formatReleaseSubtitle(rel)}</Card.Subtitle>
+                  </Card.Content>
+                </Card>
+                <span className="release-card-badge">NOVO</span>
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       {recentlyPlayed.length > 0 && (

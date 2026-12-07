@@ -1,0 +1,93 @@
+.release-screen .release-feedback-text {
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  color: #888888;
+  margin-top: 24px;
+}
+
+.release-screen .release-cover-fallback {
+  background-color: #202020;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.release-screen .release-type-badge {
+  color: #fd59ca;
+}
+
+.release-screen .release-artist-clickable {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.release-screen .release-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background-color: #521a41;
+  border: 1px solid #fd59ca;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.release-screen .release-primary-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.release-screen .release-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background-color: #202020;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.release-screen .release-secondary-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.release-screen .release-track-row {
+  cursor: default;
+}
+
+.release-screen .release-track-row:hover {
+  background-color: transparent;
+}
+
+.release-screen .release-track-muted {
+  opacity: 0.55;
+}
+
+.release-screen .release-track-download-btn {
+  background: #202020;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.release-screen .release-track-download-btn:disabled {
+  cursor: default;
+}
