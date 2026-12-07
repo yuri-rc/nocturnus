@@ -245,8 +245,10 @@ class PlaybackService : MediaSessionService() {
         when (intent?.action) {
             ACTION_PLAY -> player?.play()
             ACTION_PAUSE -> player?.pause()
-            ACTION_NEXT -> player?.seekToNextMediaItem()
-            ACTION_PREV -> player?.seekToPreviousMediaItem()
+            ACTION_NEXT -> player?.let { p ->
+                if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+            }
+            ACTION_PREV -> player?.seekToPrevious()
         }
         return super.onStartCommand(intent, flags, startId)
     }
