@@ -239,8 +239,9 @@ class LibraryViewModel(
                 }
                 OfflineTargetType.ALBUM.name -> {
                     val col = db.getCollection(dl.targetType, dl.targetId) ?: continue
-                    val trackRecords = db.getCollectionTracks(dl.targetType, dl.targetId)
                     val albumKey = "album_${col.collectionId}"
+                    if (collectionKeys.contains(albumKey)) continue
+                    val trackRecords = db.getCollectionTracks(dl.targetType, dl.targetId)
                     val hasValidTrackOrInProgress = trackRecords.any { downloadedIds.contains(it.trackId) } ||
                         inProgressKeys.contains(albumKey)
                     if (!hasValidTrackOrInProgress) continue

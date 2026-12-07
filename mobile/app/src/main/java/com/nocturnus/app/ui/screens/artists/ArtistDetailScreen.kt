@@ -29,9 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,13 +69,8 @@ fun ArtistDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val artist = state.artist
 
-    var previousGlobalLikedIds by remember { mutableStateOf<Set<String>?>(null) }
     LaunchedEffect(likedTrackIds) {
-        val prev = previousGlobalLikedIds
-        if (prev != null && (likedTrackIds - prev).isNotEmpty()) {
-            viewModel.refreshLikedTracks()
-        }
-        previousGlobalLikedIds = likedTrackIds
+        viewModel.syncGlobalLikedIds(likedTrackIds)
     }
 
     if (state.isLoading) {

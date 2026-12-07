@@ -31,6 +31,7 @@ class ArtistDetailViewModel(
 
     private val _uiState = MutableStateFlow(ArtistDetailUiState())
     val uiState: StateFlow<ArtistDetailUiState> = _uiState.asStateFlow()
+    private var lastObservedGlobalLikedIds: Set<String>? = null
 
     init {
         load()
@@ -66,6 +67,14 @@ class ArtistDetailViewModel(
                     error = e.message ?: "Erro ao carregar artista",
                 )
             }
+        }
+    }
+
+    fun syncGlobalLikedIds(globalLikedIds: Set<String>) {
+        val prev = lastObservedGlobalLikedIds
+        lastObservedGlobalLikedIds = globalLikedIds
+        if (prev != null && (globalLikedIds - prev).isNotEmpty()) {
+            refreshLikedTracks()
         }
     }
 

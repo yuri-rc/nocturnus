@@ -242,7 +242,14 @@ class OfflineDownloadManager(
             bumpState()
 
             if (targetType == OfflineTargetType.ARTIST_FAVORITES || targetType == OfflineTargetType.FAVORITES) {
-                hydrateParentAlbumsMetadata(tracks, now)
+                hydrateParentAlbumsMetadata(
+                    userId = userId,
+                    targetType = targetType,
+                    targetId = targetId,
+                    key = key,
+                    tracks = tracks,
+                    now = now,
+                )
                 bumpState()
             }
         }
@@ -273,16 +280,32 @@ class OfflineDownloadManager(
         }
     }
 
-    private suspend fun hydrateParentAlbumsMetadata(tracks: List<Track>, now: Long) {
+    private suspend fun hydrateParentAlbumsMetadata(
+        userId: String,
+        targetType: OfflineTargetType,
+        targetId: String,
+        key: String,
+        tracks: List<Track>,
+        now: Long,
+    ) {
+        if (cancelledTargetKeys.contains(key) || !db.hasProfileDownload(userId, targetType.name, targetId)) {
+            return
+        }
         val tracksByAlbum = tracks
             .filter { !it.album?.id.isNullOrBlank() }
             .groupBy { it.album!!.id }
 
         for ((albumId, likedAlbumTracks) in tracksByAlbum) {
+            if (cancelledTargetKeys.contains(key) || !db.hasProfileDownload(userId, targetType.name, targetId)) {
+                return
+            }
             val remoteResult = try {
                 com.nocturnus.app.ui.AppDependencies.repository.getAlbumWithTracks(albumId)
             } catch (_: Exception) {
                 null
+            }
+            if (cancelledTargetKeys.contains(key) || !db.hasProfileDownload(userId, targetType.name, targetId)) {
+                return
             }
             val albumObj = remoteResult?.first
             val fullAlbumTracks = remoteResult?.second?.takeIf { it.isNotEmpty() } ?: likedAlbumTracks
@@ -309,8 +332,19 @@ class OfflineDownloadManager(
                 ?: ApiClient.coverUrl(albumId = albumId)
 
             val localAlbumCover = downloadCoverIfNeeded("album_$albumId", remoteAlbumCover)
+            if (cancelledTargetKeys.contains(key) || !db.hasProfileDownload(userId, targetType.name, targetId)) {
+                localAlbumCover?.let {
+                    if (db.getCollection(OfflineTargetType.ALBUM.name, albumId) == null) {
+                        File(it).delete()
+                    }
+                }
+                return
+            }
             if (effectiveArtistId != null) {
                 ensureArtistSaved(effectiveArtistId, effectiveArtistName, effectiveArtistCover)
+                if (cancelledTargetKeys.contains(key) || !db.hasProfileDownload(userId, targetType.name, targetId)) {
+                    return
+                }
             }
 
             db.upsertCollection(
