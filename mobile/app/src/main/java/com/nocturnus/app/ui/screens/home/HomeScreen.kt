@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nocturnus.app.data.model.HomeActivityItem
+import com.nocturnus.app.data.model.ReleaseItem
 import com.nocturnus.app.data.model.RetrospectiveHighlight
 import com.nocturnus.app.data.model.UserProfile
 import com.nocturnus.app.ui.AppDependencies
@@ -52,6 +53,7 @@ import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.retrospective.RetrospectiveAudioPrewarmer
 import com.nocturnus.app.ui.retrospective.RetrospectiveBannerCard
 import com.nocturnus.app.ui.theme.BackgroundBase
+import com.nocturnus.app.ui.theme.BrandAccentSurface
 import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.OutfitFontFamily
@@ -64,6 +66,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeScreen(
     onItemClick: (HomeActivityItem) -> Unit,
+    onReleaseClick: (String) -> Unit = {},
     onOpenRetrospective: (RetrospectiveHighlight) -> Unit = {},
     isDeviceModalOpen: Boolean = false,
     onOpenDevices: () -> Unit = {},
@@ -260,6 +263,16 @@ fun HomeScreen(
             }
         }
 
+        if (isServerReachable && state.releases.isNotEmpty()) {
+            item(key = "releases_row") {
+                HomeReleasesRow(
+                    releases = state.releases,
+                    onReleaseClick = onReleaseClick,
+                    onMarkAllSeen = viewModel::markAllReleasesSeen,
+                )
+            }
+        }
+
         val hasHistory = state.recentlyPlayed.isNotEmpty() || state.frequentlyPlayed.isNotEmpty()
 
         if (state.recentlyPlayed.isNotEmpty()) {
@@ -383,6 +396,84 @@ private fun HomeSectionRow(
                     alignCenter = isArtist,
                     onClick = { onItemClick(item) }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeReleasesRow(
+    releases: List<ReleaseItem>,
+    onReleaseClick: (String) -> Unit,
+    onMarkAllSeen: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Lançamentos",
+                fontFamily = OutfitFontFamily,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+            )
+            Text(
+                text = "Marcar tudo como visto",
+                style = NocturnusTypography.labelMedium,
+                color = TextSecondary,
+                modifier = Modifier
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onMarkAllSeen,
+                    )
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(
+                items = releases,
+                key = { "release-${it.id}" },
+            ) { rel ->
+                val typeLabel = when (rel.releaseType) {
+                    "ep" -> "EP"
+                    "single" -> "Single"
+                    else -> "Álbum"
+                }
+                Box {
+                    NocturnusCard(
+                        title = rel.title,
+                        subtitle = "${rel.artistName} • $typeLabel",
+                        src = rel.coverUrl,
+                        shape = NocturnusCoverShape.Square,
+                        coverSize = 152.dp,
+                        alignCenter = false,
+                        onClick = { onReleaseClick(rel.id) },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(start = 16.dp, top = 16.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(BrandAccentSurface)
+                            .border(1.dp, BrandPink, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = "NOVO",
+                            style = NocturnusTypography.labelSmall,
+                            color = TextPrimary,
+                        )
+                    }
+                }
             }
         }
     }

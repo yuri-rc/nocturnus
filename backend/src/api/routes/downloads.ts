@@ -45,15 +45,16 @@ function findActiveTrackJob(db: any, userId: string, query: any): any {
     .get(userId, k.artist, k.title);
 }
 
-function upsertTrackJob(
+export function upsertTrackJob(
   userId: string,
   query: any,
-  extra: { sourceUrl?: string } = {},
+  extra: { sourceUrl?: string; releaseId?: string } = {},
 ): any {
   const db = getDb();
   const existing = findActiveTrackJob(db, userId, query);
   const payload: any = { type: "track", query };
   if (extra.sourceUrl) payload.sourceUrl = extra.sourceUrl;
+  if (extra.releaseId) payload.releaseId = extra.releaseId;
   if (existing) {
     if (existing.status === "failed") {
       const merged = { ...JSON.parse(existing.payload), ...payload };

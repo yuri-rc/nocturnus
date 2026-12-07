@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.HomeActivityItem
+import com.nocturnus.app.data.model.ReleaseItem
 import com.nocturnus.app.data.model.RetrospectiveHighlight
 import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.data.repository.NocturnusRepository
@@ -23,6 +24,7 @@ data class HomeUiState(
     val recentAlbums: List<HomeActivityItem> = emptyList(),
     val discoverArtists: List<HomeActivityItem> = emptyList(),
     val sharedPlaylists: List<HomeActivityItem> = emptyList(),
+    val releases: List<ReleaseItem> = emptyList(),
     val retrospectiveHighlight: RetrospectiveHighlight? = null,
     val offlineDownloadedItems: List<HomeActivityItem> = emptyList(),
     val hasOfflineRetrospectiveAvailable: Boolean = false,
@@ -51,6 +53,13 @@ class HomeViewModel(
 
     fun refresh() {
         loadHome()
+    }
+
+    fun markAllReleasesSeen() {
+        _uiState.value = _uiState.value.copy(releases = emptyList())
+        viewModelScope.launch {
+            repository.markAllReleasesSeen()
+        }
     }
 
     private fun loadHome() {
@@ -123,11 +132,13 @@ class HomeViewModel(
             val frequentDeferred = async { repository.getFrequentlyPlayed() }
             val discoverDeferred = async { repository.getHomeDiscover() }
             val retroDeferred = async { repository.getAvailableRetrospectives() }
+            val releasesDeferred = async { repository.getReleases(scope = "home") }
 
             val recent = recentDeferred.await()
             val frequent = frequentDeferred.await()
             val (recentAlbums, artists, sharedPlaylists) = discoverDeferred.await()
             val retro = retroDeferred.await()
+            val releases = releasesDeferred.await()
 
             _uiState.value = HomeUiState(
                 recentlyPlayed = recent,
@@ -135,6 +146,7 @@ class HomeViewModel(
                 recentAlbums = recentAlbums,
                 discoverArtists = artists,
                 sharedPlaylists = sharedPlaylists,
+                releases = releases,
                 retrospectiveHighlight = retro.highlight,
                 isLoading = false
             )

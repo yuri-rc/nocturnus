@@ -161,4 +161,31 @@ interface NocturnusApiService {
     suspend fun getDebugMockRetrospective(
         @Query("type") type: String,
     ): Response<RetrospectivePayload>
+
+    @GET("api/releases")
+    suspend fun getReleases(
+        @Query("scope") scope: String = "home",
+        @Query("artistId") artistId: String? = null,
+    ): Response<JsonObject>
+
+    @GET("api/releases/{id}")
+    suspend fun getRelease(@Path("id") id: String): Response<JsonObject>
+
+    @POST("api/releases/{id}/seen")
+    suspend fun markReleaseSeen(@Path("id") id: String): Response<JsonObject>
+
+    @POST("api/releases/seen-all")
+    suspend fun markAllReleasesSeen(): Response<JsonObject>
+
+    @POST("api/releases/{id}/dismiss")
+    suspend fun dismissRelease(@Path("id") id: String): Response<JsonObject>
+
+    @POST("api/releases/{id}/download")
+    suspend fun downloadRelease(@Path("id") id: String): Response<JsonObject>
+
+    @POST("api/releases/{id}/tracks/{trackId}/download")
+    suspend fun downloadReleaseTrack(
+        @Path("id") releaseId: String,
+        @Path("trackId") trackId: String,
+    ): Response<JsonObject>
 }
