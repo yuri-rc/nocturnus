@@ -10,6 +10,7 @@ import type {
   PlaybackState,
   DeviceType,
   TrackState,
+  RepeatMode,
 } from "./protocol.js";
 import {
   createSession,
@@ -71,6 +72,28 @@ function normalizeDeviceType(t?: string): DeviceType {
     return t as DeviceType;
   }
   return "desktop";
+}
+
+function normalizeRepeatMode(value: unknown): RepeatMode | undefined {
+  if (value === "off" || value === "all" || value === "one") {
+    return value;
+  }
+  return undefined;
+}
+
+function resolveSessionStepIndex(
+  queueLength: number,
+  currIdx: number,
+  action: "NEXT" | "PREV",
+  repeatMode?: RepeatMode,
+): number {
+  if (queueLength <= 0) return -1;
+  if (action === "NEXT") {
+    if (currIdx < queueLength - 1) return currIdx + 1;
+    return repeatMode === "all" ? 0 : -1;
+  }
+  if (currIdx > 0) return currIdx - 1;
+  return repeatMode === "all" ? queueLength - 1 : -1;
 }
 
 function sanitizeDeviceName(name?: string): string {
@@ -184,6 +207,8 @@ function broadcastSessionState(s: Session, fromDeviceId: string = ""): void {
     currentTime: s.state.currentTime,
     isPlaying: s.state.isPlaying,
     queue: s.state.queue,
+    repeatMode: s.state.repeatMode ?? "off",
+    shuffleEnabled: !!s.state.shuffleEnabled,
     fromDeviceId: fromDeviceId || "",
     timestamp: s.state.timestamp ?? Date.now(),
     seq: s.state.seq ?? 0,
@@ -204,6 +229,8 @@ function broadcastSessionStateToRoles(
     currentTime: s.state.currentTime,
     isPlaying: s.state.isPlaying,
     queue: s.state.queue,
+    repeatMode: s.state.repeatMode ?? "off",
+    shuffleEnabled: !!s.state.shuffleEnabled,
     fromDeviceId: fromDeviceId || "",
     timestamp: s.state.timestamp ?? Date.now(),
     seq: s.state.seq ?? 0,
@@ -302,11 +329,19 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
         );
         deviceId = generateId();
         sessionId = generateId();
-        const state: PlaybackState = msg.lastState || {
-          currentTime: 0,
-          isPlaying: false,
-          queue: [],
-        };
+        const state: PlaybackState = msg.lastState
+          ? {
+              ...msg.lastState,
+              repeatMode: normalizeRepeatMode(msg.lastState.repeatMode) ?? "off",
+              shuffleEnabled: !!msg.lastState.shuffleEnabled,
+            }
+          : {
+              currentTime: 0,
+              isPlaying: false,
+              queue: [],
+              repeatMode: "off",
+              shuffleEnabled: false,
+            };
         if (state.currentTrack && !state.playInstanceId) {
           state.playInstanceId = generateId();
         }
@@ -372,6 +407,8 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
                 currentTime: projectCurrentTime(ts.state),
                 isPlaying: ts.state.isPlaying,
                 queue: ts.state.queue,
+                repeatMode: ts.state.repeatMode ?? "off",
+                shuffleEnabled: !!ts.state.shuffleEnabled,
                 timestamp: Date.now(),
                 seq: ts.state.seq ?? 0,
                 playInstanceId: ts.state.playInstanceId,
@@ -431,6 +468,8 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
             currentTime: projectCurrentTime(targetSession.state),
             isPlaying: targetSession.state.isPlaying,
             queue: targetSession.state.queue,
+            repeatMode: targetSession.state.repeatMode ?? "off",
+            shuffleEnabled: !!targetSession.state.shuffleEnabled,
             timestamp: Date.now(),
             seq: targetSession.state.seq ?? 0,
             playInstanceId: targetSession.state.playInstanceId,
@@ -518,12 +557,12 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           if (queue.length > 0) {
             const currId = s.state.currentTrack?.trackId;
             const currIdx = currId ? queue.indexOf(currId) : -1;
-            const nextIdx =
-              msg.action === "NEXT"
-                ? currIdx >= 0
-                  ? currIdx + 1
-                  : 0
-                : currIdx - 1;
+            const nextIdx = resolveSessionStepIndex(
+              queue.length,
+              currIdx,
+              msg.action,
+              s.state.repeatMode,
+            );
             if (nextIdx >= 0 && nextIdx < queue.length) {
               s.state.playInstanceId = generateId();
             }
@@ -595,17 +634,48 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           broadcastSessionStateToRoles(s, ["controller"], deviceId);
           break;
         }
+        if (msg.action === "SET_REPEAT") {
+          const nextRepeat = normalizeRepeatMode(msg.payload?.repeatMode);
+          if (nextRepeat) {
+            s.state.repeatMode = nextRepeat;
+            bumpStateVersion(s);
+            broadcastSessionStateToRoles(s, ["controller"], deviceId);
+          }
+          break;
+        }
+        if (msg.action === "SET_SHUFFLE") {
+          if (typeof msg.payload?.enabled === "boolean") {
+            s.state.shuffleEnabled = msg.payload.enabled;
+            if (Array.isArray(msg.payload?.queue)) {
+              s.state.queue = msg.payload.queue;
+            }
+            bumpStateVersion(s);
+            broadcastSessionStateToRoles(s, ["controller"], deviceId);
+            if (Array.isArray(msg.payload?.queue)) {
+              const qi = (s.state.queue || []).map((tid: string) => ({
+                trackId: tid,
+              }));
+              const ci = s.state.currentTrack?.trackId
+                ? qi.findIndex(
+                    (q: any) => q.trackId === s.state.currentTrack!.trackId,
+                  )
+                : 0;
+              triggerWindowUpdate(qi, ci >= 0 ? ci : 0, cacheKey);
+            }
+          }
+          break;
+        }
         if (msg.action === "NEXT" || msg.action === "PREV") {
           const queue = s.state.queue || [];
           if (queue.length > 0) {
             const currId = s.state.currentTrack?.trackId;
             const currIdx = currId ? queue.indexOf(currId) : -1;
-            const nextIdx =
-              msg.action === "NEXT"
-                ? currIdx >= 0
-                  ? currIdx + 1
-                  : 0
-                : currIdx - 1;
+            const nextIdx = resolveSessionStepIndex(
+              queue.length,
+              currIdx,
+              msg.action,
+              s.state.repeatMode,
+            );
             if (nextIdx >= 0 && nextIdx < queue.length) {
               const targetTrackId = queue[nextIdx];
               s.state.currentTrack = resolveTrackStateFromDb(targetTrackId);
@@ -668,6 +738,10 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           s.state.isPlaying = msg.isPlaying;
         if (msg.currentTrack) s.state.currentTrack = msg.currentTrack;
         if (msg.queue && Array.isArray(msg.queue)) s.state.queue = msg.queue;
+        const normalizedRepeat = normalizeRepeatMode(msg.repeatMode);
+        if (normalizedRepeat) s.state.repeatMode = normalizedRepeat;
+        if (typeof msg.shuffleEnabled === "boolean")
+          s.state.shuffleEnabled = msg.shuffleEnabled;
         if (
           prevTrackId !== s.state.currentTrack?.trackId ||
           (s.state.currentTrack && !s.state.playInstanceId)

@@ -43,6 +43,11 @@
 
     button {
       display: flex;
+
+      &:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
     }
 
     .play-button-container {
@@ -101,6 +106,11 @@
     border: none;
     color: inherit;
     cursor: pointer;
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
   }
 
   .lyrics-button {

@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Added
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added functional Shuffle and Repeat (`off` / `all` / `one`) player controls on Desktop (`utils/queuePlayback.ts`, `PlaylistContext.tsx`, `Player/index.tsx`) and backward-compatible `repeatMode` / `shuffleEnabled` synchronization (`SET_REPEAT`, `SET_SHUFFLE`, `STATE_SYNC`, `STATE_UPDATE`) across WebSocket sessions.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added passive Releases Radar (`010_releases`, agnostic `ReleaseProvider` with public Deezer default and optional Spotify provider, periodic sync scheduler with 30-day discovery window and 60-day automatic cleanup, per-profile `seen`/`dismissed` state, Home & Artist release feeds, and Release Detail screen with disabled tracks and on-demand server download per album or track).
 
 ### Fixed
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Prevented unintended circular wrap in Android `next()`/`previous()` when Repeat is disabled, aligned `canPrev` across `player` and `controller` modes, preserved single-track shuffle snapshot on Android, and fixed stale closure when removing the active track in Desktop `PlaylistContext.tsx`.
 - **Mobile (`mobile/`):** Synchronized ExoPlayer's internal playlist window with `PlaybackManager._queue` as the single source of truth across all queue mutations (`removeFromQueue`, `moveQueueItem`, `addToQueue`, `addAllToQueue`, `reorderQueueByIds`, `hydrateQueueBatch`, `toggleShuffle`, `toggleRepeat`) without interrupting active playback, hardened `onMediaItemTransition` against phantom tracks and duplicate IDs, restored full queue window when leaving WS controller mode, and aligned `PlaybackService` notification `ACTION_NEXT`/`ACTION_PREV` controls.
 
 ### Added

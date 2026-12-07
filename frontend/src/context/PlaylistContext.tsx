@@ -4,6 +4,7 @@ import React, {
   useState,
   useEffect,
   useContext,
+  useRef,
 } from "react";
 import { Track } from "src/screens/Album";
 import {
@@ -15,6 +16,12 @@ import {
   HomeItemType,
 } from "../api/client";
 import { ProfileContext } from "./ProfileContext";
+import {
+  RepeatMode,
+  nextRepeatMode,
+  buildShuffledQueue,
+  restoreUnshuffledQueue,
+} from "../utils/queuePlayback";
 
 export interface PlaybackSource {
   type:
@@ -54,6 +61,12 @@ interface PlaylistContextType {
   setQueueOpen: React.Dispatch<React.SetStateAction<boolean>>;
   removeFromPlaylist: (id: string) => void;
   reorderPlaylist: (fromId: string, toId: string) => void;
+  shuffleEnabled: boolean;
+  repeatMode: RepeatMode;
+  toggleShuffle: () => void;
+  setShuffleMode: (enabled: boolean) => Track[];
+  toggleRepeat: () => void;
+  setRepeatMode: React.Dispatch<React.SetStateAction<RepeatMode>>;
   recentlyPlayed: Track[];
   currentTime: number;
   setCurrentTime: React.Dispatch<React.SetStateAction<number>>;
@@ -75,9 +88,16 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   );
   const [currentTime, setCurrentTime] = useState(0);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
+  const [repeatMode, setRepeatMode] = useState<RepeatMode>("off");
   const [recentlyPlayed, setRecentlyPlayed] = useState<Track[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const originalPlaylistRef = useRef<Track[] | null>(null);
+  const playlistRef = useRef<Track[]>(playlist);
+  playlistRef.current = playlist;
+  const playingRef = useRef<Track | undefined>(playing);
+  playingRef.current = playing;
 
   useEffect(() => {
     if (!activeProfile) {
@@ -118,13 +138,21 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   }, [playing?.id, playlist]);
 
   const removeFromPlaylist = (id: string) => {
-    setPlaylist((pl) => pl.filter((t) => t.id !== id));
-    setPlaying((p) => {
-      if (p && p.id === id) {
-        const remaining = playlist.filter((t) => t.id !== id);
-        return remaining[0] ?? undefined;
-      }
-      return p;
+    setPlaylist((pl) => {
+      const removedIdx = pl.findIndex((t) => t.id === id);
+      const remaining = pl.filter((t) => t.id !== id);
+      setPlaying((p) => {
+        if (p && p.id === id) {
+          if (remaining.length === 0) return undefined;
+          const nextIdx =
+            removedIdx >= 0
+              ? Math.min(removedIdx, remaining.length - 1)
+              : 0;
+          return remaining[nextIdx];
+        }
+        return p;
+      });
+      return remaining;
     });
   };
 
@@ -154,9 +182,19 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     isShuffle: boolean = false,
     source?: PlaybackSource,
   ) => {
-    const items = isShuffle ? shuffle(tracks) : tracks;
-    setPlaylist(items);
-    setPlaying(items[0]);
+    if (!tracks.length) return;
+    if (isShuffle) {
+      originalPlaylistRef.current = [...tracks];
+      setShuffleEnabled(true);
+      const items = shuffle(tracks);
+      setPlaylist(items);
+      setPlaying(items[0]);
+    } else {
+      originalPlaylistRef.current = null;
+      setShuffleEnabled(false);
+      setPlaylist(tracks);
+      setPlaying(tracks[0]);
+    }
     setPlaybackSource(source || null);
   };
 
@@ -166,9 +204,55 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     source?: PlaybackSource,
   ) => {
     if (!tracks.length) return;
+    originalPlaylistRef.current = null;
+    setShuffleEnabled(false);
     setPlaylist(tracks);
     setPlaying(tracks[startIndex] || tracks[0]);
     setPlaybackSource(source || null);
+  };
+
+  const setShuffleMode = (enabling: boolean): Track[] => {
+    setShuffleEnabled(enabling);
+    const currentList = playlistRef.current;
+    const currentPlaying = playingRef.current;
+    if (enabling) {
+      if (originalPlaylistRef.current === null && currentList.length > 0) {
+        originalPlaylistRef.current = [...currentList];
+      }
+      if (currentList.length > 1) {
+        const currentIdx = currentPlaying
+          ? currentList.findIndex((t) => t.id === currentPlaying.id)
+          : 0;
+        const shuffled = buildShuffledQueue(
+          currentList,
+          currentIdx >= 0 ? currentIdx : 0,
+        );
+        setPlaylist(shuffled);
+        return shuffled;
+      }
+      return currentList;
+    } else {
+      const snapshot = originalPlaylistRef.current;
+      originalPlaylistRef.current = null;
+      if (snapshot && currentList.length > 0) {
+        const { queue: restored } = restoreUnshuffledQueue(
+          snapshot,
+          currentList,
+          currentPlaying?.id,
+        );
+        setPlaylist(restored);
+        return restored;
+      }
+      return currentList;
+    }
+  };
+
+  const toggleShuffle = () => {
+    setShuffleMode(!shuffleEnabled);
+  };
+
+  const toggleRepeat = () => {
+    setRepeatMode((prev) => nextRepeatMode(prev));
   };
 
   const addToQueue = (items: Track | Track[]) => {
@@ -232,6 +316,12 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
         setQueueOpen,
         removeFromPlaylist,
         reorderPlaylist,
+        shuffleEnabled,
+        repeatMode,
+        toggleShuffle,
+        setShuffleMode,
+        toggleRepeat,
+        setRepeatMode,
         recentlyPlayed,
         currentTime,
         setCurrentTime,

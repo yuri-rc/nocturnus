@@ -14,6 +14,12 @@ import {
 import { Track } from "../../screens/Album";
 import { ProgressBar } from "../../components/ProgressBar";
 import { VolumeControl } from "./VolumeControl";
+import {
+  RepeatMode,
+  nextRepeatMode,
+  resolveNextIndex,
+  resolvePrevIndex,
+} from "../../utils/queuePlayback";
 
 export function Player() {
   const navigate = useNavigate();
@@ -30,6 +36,12 @@ export function Player() {
     setCurrentTime,
     queueOpen,
     setQueueOpen,
+    shuffleEnabled,
+    repeatMode,
+    toggleShuffle,
+    setShuffleMode,
+    toggleRepeat,
+    setRepeatMode,
   } = useContext(PlaylistContext);
 
   const {
@@ -110,28 +122,186 @@ export function Player() {
     duration: t.duration || fallbackDuration || 0,
   });
 
-  const canSkip = playlist.length > 1;
   const currentIndex = playlist.findIndex((t) => t.id === playing?.id);
+  const playlistRef = useRef(playlist);
+  playlistRef.current = playlist;
+  const currentIndexRef = useRef(currentIndex);
+  currentIndexRef.current = currentIndex;
+  const repeatModeRef = useRef(repeatMode);
+  repeatModeRef.current = repeatMode;
+  const shuffleEnabledRef = useRef(shuffleEnabled);
+  shuffleEnabledRef.current = shuffleEnabled;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
+  const playingRef = useRef(playing);
+  playingRef.current = playing;
+
+  const displayTrack =
+    isController && remoteState?.currentTrack
+      ? {
+          title: remoteState.currentTrack.title,
+          artistName: remoteState.currentTrack.artist,
+          coverPath: remoteState.currentTrack.coverUrl || "",
+        }
+      : playing
+        ? {
+            title: playing.title,
+            artistName: playing.artist?.name?.replace(/\//g, ", ") || "",
+            coverPath: playing.coverPath || "",
+          }
+        : null;
+
+  const effectiveIsPlaying = isController
+    ? (remoteState?.isPlaying ?? false)
+    : isPlaying;
+
+  const effectiveCurrentTime = isController ? controllerTime : currentTime;
+
+  const effectiveDuration =
+    isController && remoteState?.currentTrack?.duration
+      ? remoteState.currentTrack.duration
+      : duration;
+
+  const effectiveShuffle = isController
+    ? (remoteState?.shuffleEnabled ?? false)
+    : shuffleEnabled;
+
+  const effectiveRepeatMode: RepeatMode = isController
+    ? (remoteState?.repeatMode ?? "off")
+    : repeatMode;
+
+  const canNext = useMemo(() => {
+    if (isController) {
+      const q = remoteState?.queue ?? [];
+      const tid = remoteState?.currentTrack?.trackId;
+      const idx = tid ? q.indexOf(tid) : -1;
+      return (
+        q.length > 1 &&
+        (effectiveRepeatMode === "all" || (idx >= 0 && idx < q.length - 1))
+      );
+    }
+    return (
+      playlist.length > 1 &&
+      (repeatMode === "all" ||
+        (currentIndex >= 0 && currentIndex < playlist.length - 1))
+    );
+  }, [
+    isController,
+    remoteState?.queue,
+    remoteState?.currentTrack?.trackId,
+    effectiveRepeatMode,
+    currentIndex,
+    playlist.length,
+    repeatMode,
+  ]);
+
+  const canPrev = useMemo(() => {
+    if (!displayTrack) return false;
+    if (isController) {
+      const q = remoteState?.queue ?? [];
+      const tid = remoteState?.currentTrack?.trackId;
+      const idx = tid ? q.indexOf(tid) : -1;
+      return (
+        idx > 0 ||
+        (effectiveRepeatMode === "all" && q.length > 1) ||
+        effectiveCurrentTime > 3
+      );
+    }
+    return (
+      currentIndex > 0 ||
+      (repeatMode === "all" && playlist.length > 1) ||
+      currentTime > 3
+    );
+  }, [
+    displayTrack,
+    isController,
+    remoteState?.queue,
+    remoteState?.currentTrack?.trackId,
+    effectiveRepeatMode,
+    effectiveCurrentTime,
+    currentIndex,
+    repeatMode,
+    playlist.length,
+    currentTime,
+  ]);
 
   function playNext() {
     if (isController) {
+      if (!canNext) return;
       sendCommand("NEXT");
     } else {
-      if (!playing || !canSkip) return;
-      const next = playlist[currentIndex + 1];
-      if (next) setPlaying(next);
+      if (!playing) return;
+      const nextIdx = resolveNextIndex(
+        currentIndex,
+        playlist.length,
+        repeatMode,
+      );
+      if (nextIdx !== null && playlist[nextIdx]) {
+        setPlaying(playlist[nextIdx]);
+      }
     }
   }
 
   function playPrevious() {
     if (isController) {
-      sendCommand("PREV");
+      if (!canPrev) return;
+      if (effectiveCurrentTime > 3) {
+        sendCommand("SEEK", { currentTime: 0 });
+      } else {
+        sendCommand("PREV");
+      }
     } else {
-      if (!playing || !canSkip) return;
-      const prev = playlist[currentIndex - 1];
-      if (prev) setPlaying(prev);
+      if (!playing) return;
+      const currPos = audioRef.current?.currentTime ?? currentTime;
+      if (currPos > 3) {
+        if (audioRef.current) {
+          audioRef.current.currentTime = 0;
+        }
+        setCurrentTime(0);
+        if (sessionId && !isApplyingRemote.current) {
+          sendCommand("SEEK", { currentTime: 0 });
+        }
+        return;
+      }
+      const prevIdx = resolvePrevIndex(
+        currentIndex,
+        playlist.length,
+        repeatMode,
+      );
+      if (prevIdx !== null && playlist[prevIdx]) {
+        setPlaying(playlist[prevIdx]);
+      } else {
+        if (audioRef.current) {
+          audioRef.current.currentTime = 0;
+        }
+        setCurrentTime(0);
+        if (sessionId && !isApplyingRemote.current) {
+          sendCommand("SEEK", { currentTime: 0 });
+        }
+      }
     }
   }
+
+  const handleToggleShuffle = () => {
+    if (!displayTrack) return;
+    if (isController) {
+      sendCommand("SET_SHUFFLE", { enabled: !effectiveShuffle });
+      return;
+    }
+    toggleShuffle();
+  };
+
+  const handleToggleRepeat = () => {
+    if (!displayTrack) return;
+    const next = nextRepeatMode(effectiveRepeatMode);
+    if (isController) {
+      sendCommand("SET_REPEAT", { repeatMode: next });
+      return;
+    }
+    setRepeatMode(next);
+  };
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -345,6 +515,18 @@ export function Player() {
     if (remoteState.queue && remoteState.queue.length > 0) {
       syncQueueFromIds(remoteState.queue, rt);
     }
+    if (
+      remoteState.repeatMode &&
+      remoteState.repeatMode !== repeatModeRef.current
+    ) {
+      setRepeatMode(remoteState.repeatMode);
+    }
+    if (
+      typeof remoteState.shuffleEnabled === "boolean" &&
+      remoteState.shuffleEnabled !== shuffleEnabledRef.current
+    ) {
+      setShuffleMode(remoteState.shuffleEnabled);
+    }
 
     const timer = setTimeout(() => {
       isApplyingRemote.current = false;
@@ -400,12 +582,55 @@ export function Player() {
       const target = payload.currentTime + delta;
       if (audioRef.current) audioRef.current.currentTime = target;
       setCurrentTime(target);
-    } else if (action === "NEXT" && playlist.length > 0) {
-      const next = playlist[currentIndex + 1];
-      if (next) setPlaying(next);
-    } else if (action === "PREV" && playlist.length > 0) {
-      const prev = playlist[currentIndex - 1];
-      if (prev) setPlaying(prev);
+    } else if (action === "SET_REPEAT") {
+      const mode = payload?.repeatMode;
+      if (mode === "off" || mode === "all" || mode === "one") {
+        setRepeatMode(mode);
+        sendStateUpdate({
+          currentTrack: playingRef.current
+            ? buildTrackPayload(playingRef.current, duration)
+            : undefined,
+          currentTime:
+            audioRef.current?.currentTime ?? currentTimeRef.current,
+          isPlaying: isPlayingRef.current,
+          queue: playlistRef.current.map((t) => t.id),
+          repeatMode: mode,
+          shuffleEnabled: shuffleEnabledRef.current,
+        });
+      }
+    } else if (action === "SET_SHUFFLE") {
+      if (typeof payload?.enabled === "boolean") {
+        const nextQueue = setShuffleMode(payload.enabled);
+        sendStateUpdate({
+          currentTrack: playingRef.current
+            ? buildTrackPayload(playingRef.current, duration)
+            : undefined,
+          currentTime:
+            audioRef.current?.currentTime ?? currentTimeRef.current,
+          isPlaying: isPlayingRef.current,
+          queue: nextQueue.map((t) => t.id),
+          repeatMode: repeatModeRef.current,
+          shuffleEnabled: payload.enabled,
+        });
+      }
+    } else if (action === "NEXT" && playlistRef.current.length > 0) {
+      const nextIdx = resolveNextIndex(
+        currentIndexRef.current,
+        playlistRef.current.length,
+        repeatModeRef.current,
+      );
+      if (nextIdx !== null && playlistRef.current[nextIdx]) {
+        setPlaying(playlistRef.current[nextIdx]);
+      }
+    } else if (action === "PREV" && playlistRef.current.length > 0) {
+      const prevIdx = resolvePrevIndex(
+        currentIndexRef.current,
+        playlistRef.current.length,
+        repeatModeRef.current,
+      );
+      if (prevIdx !== null && playlistRef.current[prevIdx]) {
+        setPlaying(playlistRef.current[prevIdx]);
+      }
     }
 
     const timer = setTimeout(() => {
@@ -467,37 +692,19 @@ export function Player() {
     localStorage.setItem("muted", muted ? "1" : "0");
   }, [volume, muted]);
 
-  const canNext = useMemo(() => {
-    if (isController) {
-      const q = remoteState?.queue ?? [];
-      const tid = remoteState?.currentTrack?.trackId;
-      const idx = tid ? q.indexOf(tid) : -1;
-      return idx >= 0 && idx < q.length - 1;
-    }
-    return currentIndex >= 0 && currentIndex < playlist.length - 1;
-  }, [
-    isController,
-    remoteState?.queue,
-    remoteState?.currentTrack?.trackId,
-    currentIndex,
-    playlist.length,
-  ]);
-
-  const canPrev = useMemo(() => {
-    if (isController) {
-      const q = remoteState?.queue ?? [];
-      const tid = remoteState?.currentTrack?.trackId;
-      const idx = tid ? q.indexOf(tid) : -1;
-      return idx > 0 && q.length > 0;
-    }
-    return currentIndex > 0 && playlist.length > 0;
-  }, [
-    isController,
-    remoteState?.queue,
-    remoteState?.currentTrack?.trackId,
-    currentIndex,
-    playlist.length,
-  ]);
+  useEffect(() => {
+    if (!sessionId || isController || isApplyingRemote.current) return;
+    sendStateUpdate({
+      currentTrack: playingRef.current
+        ? buildTrackPayload(playingRef.current, duration)
+        : undefined,
+      currentTime: audioRef.current?.currentTime ?? currentTimeRef.current,
+      isPlaying: isPlayingRef.current,
+      queue: playlistRef.current.map((t) => t.id),
+      repeatMode,
+      shuffleEnabled,
+    });
+  }, [shuffleEnabled, repeatMode, sessionId, isController]);
 
   useEffect(() => {
     if (isController || !audioRef.current || !playing) return;
@@ -575,7 +782,10 @@ export function Player() {
     }
 
     // Next +1
-    const next1 = playlist[currentIndex + 1];
+    const next1 =
+      repeatMode === "all" && playlist.length > 1
+        ? playlist[(currentIndex + 1) % playlist.length]
+        : playlist[currentIndex + 1];
     if (next1 && next1.id !== prefetchedIds.current.next1) {
       prefetchedIds.current.next1 = next1.id;
       if (prefetch1Ref.current) {
@@ -589,7 +799,12 @@ export function Player() {
     }
 
     // Next +2
-    const next2 = playlist[currentIndex + 2];
+    const next2 =
+      repeatMode === "all" && playlist.length > 2
+        ? playlist[(currentIndex + 2) % playlist.length]
+        : repeatMode === "all"
+          ? undefined
+          : playlist[currentIndex + 2];
     if (next2 && next2.id !== prefetchedIds.current.next2) {
       prefetchedIds.current.next2 = next2.id;
       if (prefetch2Ref.current) {
@@ -601,7 +816,7 @@ export function Player() {
       prefetch2Ref.current.removeAttribute("src");
       prefetch2Ref.current.load();
     }
-  }, [currentIndex, playlist, isController]);
+  }, [currentIndex, playlist, isController, repeatMode]);
 
   const handleTimeUpdate = () => {
     if (!audioRef.current || isController) return;
@@ -612,32 +827,6 @@ export function Player() {
       setDuration(dur);
     }
   };
-
-  const displayTrack =
-    isController && remoteState?.currentTrack
-      ? {
-          title: remoteState.currentTrack.title,
-          artistName: remoteState.currentTrack.artist,
-          coverPath: remoteState.currentTrack.coverUrl || "",
-        }
-      : playing
-        ? {
-            title: playing.title,
-            artistName: playing.artist?.name?.replace(/\//g, ", ") || "",
-            coverPath: playing.coverPath || "",
-          }
-        : null;
-
-  const effectiveIsPlaying = isController
-    ? (remoteState?.isPlaying ?? false)
-    : isPlaying;
-
-  const effectiveCurrentTime = isController ? controllerTime : currentTime;
-
-  const effectiveDuration =
-    isController && remoteState?.currentTrack?.duration
-      ? remoteState.currentTrack.duration
-      : duration;
 
   const activeTrackId = isController
     ? (remoteState?.currentTrack?.trackId ?? null)
@@ -792,7 +981,57 @@ export function Player() {
           if (playAccRef.current) {
             flushPlayAcc(playAccRef.current, true);
           }
-          playNext();
+          if (
+            playing &&
+            (repeatMode === "one" ||
+              (repeatMode === "all" && playlist.length === 1))
+          ) {
+            playAccRef.current = {
+              trackId: playing.id,
+              duration: duration || playing.duration || 0,
+              accumulatedSec: 0,
+              clientEventId: genClientEventId(),
+              playInstanceId: null,
+              initialFlushed: false,
+              finalFlushed: false,
+            };
+            if (audioRef.current) {
+              audioRef.current.currentTime = 0;
+              audioRef.current.play().catch(() => {});
+            }
+            setCurrentTime(0);
+            setIsPlaying(true);
+            if (sessionId && !isController) {
+              sendCommand("PLAY", {
+                ...buildTrackPayload(playing, duration),
+                currentTime: 0,
+                queue: playlist.map((t) => t.id),
+              });
+            }
+            return;
+          }
+          const nextIdx = resolveNextIndex(
+            currentIndex,
+            playlist.length,
+            repeatMode,
+          );
+          if (nextIdx !== null && playlist[nextIdx]) {
+            setPlaying(playlist[nextIdx]);
+          } else {
+            setIsPlaying(false);
+            if (sessionId && !isController) {
+              sendStateUpdate({
+                currentTrack: playing
+                  ? buildTrackPayload(playing, duration)
+                  : undefined,
+                currentTime: 0,
+                isPlaying: false,
+                queue: playlist.map((t) => t.id),
+                repeatMode,
+                shuffleEnabled,
+              });
+            }
+          }
         }}
       />
       <audio ref={prefetch1Ref} preload="auto" muted style={{ display: "none" }} />
@@ -814,7 +1053,21 @@ export function Player() {
       </section>
       <section className="player-control">
         <div>
-          <Ph.Shuffle size={32} weight="bold" />
+          <button
+            type="button"
+            className={`player-action${effectiveShuffle ? " active" : ""}`}
+            onClick={handleToggleShuffle}
+            disabled={!displayTrack}
+            aria-pressed={effectiveShuffle}
+            aria-label="Ordem aleatória"
+            title={
+              effectiveShuffle
+                ? "Desativar ordem aleatória"
+                : "Ativar ordem aleatória"
+            }
+          >
+            <Ph.Shuffle size={32} weight="bold" />
+          </button>
           <div>
             <button onClick={playPrevious} disabled={!canPrev}>
               <Ph.SkipBack size={32} weight="fill" />
@@ -836,7 +1089,33 @@ export function Player() {
               <Ph.SkipForward size={32} weight="fill" />
             </button>
           </div>
-          <Ph.Repeat size={32} weight="bold" />
+          <button
+            type="button"
+            className={`player-action${effectiveRepeatMode !== "off" ? " active" : ""}`}
+            onClick={handleToggleRepeat}
+            disabled={!displayTrack}
+            aria-pressed={effectiveRepeatMode !== "off"}
+            aria-label={
+              effectiveRepeatMode === "one"
+                ? "Repetindo música atual"
+                : effectiveRepeatMode === "all"
+                  ? "Repetindo fila"
+                  : "Repetir"
+            }
+            title={
+              effectiveRepeatMode === "off"
+                ? "Repetir fila"
+                : effectiveRepeatMode === "all"
+                  ? "Repetir música atual"
+                  : "Desativar repetição"
+            }
+          >
+            {effectiveRepeatMode === "one" ? (
+              <Ph.RepeatOnce size={32} weight="bold" />
+            ) : (
+              <Ph.Repeat size={32} weight="bold" />
+            )}
+          </button>
         </div>
         <div className="slider-container">
           <p>{formatTime(effectiveCurrentTime)}</p>

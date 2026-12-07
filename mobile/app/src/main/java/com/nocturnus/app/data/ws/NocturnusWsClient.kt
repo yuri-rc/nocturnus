@@ -190,6 +190,8 @@ class NocturnusWsClient(
                     currentTime = msg.currentTime ?: 0.0,
                     isPlaying = msg.isPlaying ?: false,
                     queue = msg.queue ?: emptyList(),
+                    repeatMode = msg.repeatMode,
+                    shuffleEnabled = msg.shuffleEnabled,
                     fromDeviceId = msg.fromDeviceId,
                     timestamp = msg.timestamp ?: serverNowMs(),
                     seq = msg.seq,
@@ -205,11 +207,14 @@ class NocturnusWsClient(
                     lastSeq = msg.seq
                 }
                 _playInstanceId.value = msg.playInstanceId
+                val prev = _remotePlaybackState.value
                 _remotePlaybackState.value = WsPlaybackState(
                     currentTrack = msg.currentTrack,
                     currentTime = msg.currentTime ?: 0.0,
                     isPlaying = msg.isPlaying ?: false,
                     queue = msg.queue ?: emptyList(),
+                    repeatMode = msg.repeatMode ?: prev?.repeatMode,
+                    shuffleEnabled = msg.shuffleEnabled ?: prev?.shuffleEnabled,
                     fromDeviceId = msg.fromDeviceId,
                     timestamp = msg.timestamp ?: serverNowMs(),
                     seq = msg.seq,
@@ -342,7 +347,9 @@ class NocturnusWsClient(
         currentTrack: WsTrackState?,
         currentTime: Double,
         isPlaying: Boolean,
-        queue: List<String>
+        queue: List<String>,
+        repeatMode: String? = null,
+        shuffleEnabled: Boolean? = null,
     ) {
         if (_sessionId.value == null || _role.value != "player") return
         val json = JsonObject().apply {
@@ -354,6 +361,12 @@ class NocturnusWsClient(
             addProperty("currentTime", currentTime)
             addProperty("isPlaying", isPlaying)
             add("queue", gson.toJsonTree(queue))
+            if (repeatMode != null) {
+                addProperty("repeatMode", repeatMode)
+            }
+            if (shuffleEnabled != null) {
+                addProperty("shuffleEnabled", shuffleEnabled)
+            }
         }
         send(json.toString())
     }
