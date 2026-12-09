@@ -57,6 +57,7 @@ export interface UnifiedTrack {
   previewUrl?: string;
   popularity?: number;
   trackNumber?: number;
+  discNumber?: number;
   albumImage?: string;
 }
 
@@ -296,6 +297,7 @@ export async function getAlbumTracks(
     isrc: t.external_ids?.isrc,
     spotifyId: t.id,
     trackNumber: t.track_number,
+    discNumber: t.disc_number ?? 1,
   }));
 }
 

@@ -39,13 +39,14 @@ export async function runRadioGarbageCollector(
       ? "AND t.id NOT IN (SELECT track_id FROM weekly_discovery_tracks WHERE track_id IS NOT NULL)"
       : "";
 
-    // 1. Identificar faixas com origin = 'radio' sem vínculo ativo com NENHUM usuário
+    // 1. Identificar faixas com origin = 'radio' e áudio baixado sem vínculo ativo com NENHUM usuário
     const orphanTracks = db
       .prepare(
         `SELECT t.id, t.file_path, t.album_id, al.artist_id
          FROM tracks t
          LEFT JOIN albums al ON al.id = t.album_id
          WHERE t.origin = 'radio'
+           AND t.file_path IS NOT NULL
            AND t.id NOT IN (SELECT track_id FROM artist_radio_tracks WHERE track_id IS NOT NULL)
            AND t.id NOT IN (SELECT track_id FROM favorites)
            AND t.id NOT IN (SELECT track_id FROM playlist_tracks)
@@ -71,44 +72,11 @@ export async function runRadioGarbageCollector(
         }
       }
 
-      // Preserva histórico de execuções em plays (ON DELETE SET NULL + desvinculação explícita)
-      db.prepare("UPDATE plays SET track_id = NULL WHERE track_id = ?").run(track.id);
-      db.prepare("DELETE FROM tracks WHERE id = ? AND origin = 'radio'").run(track.id);
+      // Preserva histórico de execuções e registro da faixa na tracklist (file_path = NULL)
+      db.prepare("UPDATE tracks SET file_path = NULL WHERE id = ? AND origin = 'radio'").run(
+        track.id,
+      );
       deletedTracks++;
-
-      // Limpa álbuns 'radio' que ficaram sem nenhuma faixa
-      if (track.album_id) {
-        const remainingInAlbum = db
-          .prepare("SELECT COUNT(*) AS count FROM tracks WHERE album_id = ?")
-          .get(track.album_id) as { count: number };
-        if (remainingInAlbum.count === 0) {
-          const r = db
-            .prepare("DELETE FROM albums WHERE id = ? AND origin = 'radio'")
-            .run(track.album_id);
-          deletedAlbums += r.changes;
-        }
-      }
-
-      // Limpa artistas 'radio' que ficaram sem nenhuma faixa e sem álbuns
-      if (track.artist_id) {
-        const remainingInArtist = db
-          .prepare(
-            `SELECT COUNT(*) AS count
-             FROM tracks t
-             JOIN albums al ON al.id = t.album_id
-             WHERE al.artist_id = ?`,
-          )
-          .get(track.artist_id) as { count: number };
-        const remainingAlbums = db
-          .prepare("SELECT COUNT(*) AS count FROM albums WHERE artist_id = ?")
-          .get(track.artist_id) as { count: number };
-        if (remainingInArtist.count === 0 && remainingAlbums.count === 0) {
-          const r = db
-            .prepare("DELETE FROM artists WHERE id = ? AND origin = 'radio'")
-            .run(track.artist_id);
-          deletedArtists += r.changes;
-        }
-      }
     }
 
     if (deletedTracks > 0 || deletedAlbums > 0 || deletedArtists > 0) {

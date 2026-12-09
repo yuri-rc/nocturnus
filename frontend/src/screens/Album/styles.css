@@ -318,3 +318,63 @@
   background: #202020cc;
   transform: scale(1.05);
 }
+
+.play-album-button:disabled,
+.album-icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.album-disc-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.album-disc-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 16px 8px;
+  margin-top: 8px;
+  border-bottom: 1px solid #2a2a2a;
+  font-family: "Outfit", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #888888;
+}
+
+.track-row-unplayable {
+  cursor: default;
+}
+
+.track-row-unplayable:hover {
+  background-color: transparent;
+}
+
+.track-muted {
+  opacity: 0.5;
+}
+
+.track-server-download-btn {
+  background: #202020;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.track-server-download-btn:hover:not(:disabled) {
+  color: #fd59ca;
+  border-color: #fd59ca;
+}
+
+.track-server-download-btn:disabled {
+  cursor: default;
+}

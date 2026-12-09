@@ -96,8 +96,11 @@ export async function downloadRoutes(app: FastifyInstance) {
       artist: string;
       duration?: number;
       isrc?: string;
+      spotifyId?: string;
       trackNumber?: number;
+      discNumber?: number;
     }>;
+    let resolvedSpotifyAlbumId: string | undefined = b.spotifyAlbumId;
 
     try {
       if (b.spotifyAlbumId) {
@@ -111,6 +114,7 @@ export async function downloadRoutes(app: FastifyInstance) {
         if (!best?.spotifyId) {
           return rep.code(404).send({ error: "Album not found in catalog" });
         }
+        resolvedSpotifyAlbumId = best.spotifyId;
         albumTitle = best.title;
         artistName = best.artist;
         tracks = await getAlbumTracks(best.spotifyId);
@@ -185,8 +189,11 @@ export async function downloadRoutes(app: FastifyInstance) {
         title: t.title,
         album: albumTitle,
         isrc: t.isrc,
+        spotifyId: t.spotifyId,
+        spotifyAlbumId: resolvedSpotifyAlbumId,
         duration: t.duration,
         trackNumber: t.trackNumber,
+        discNumber: t.discNumber ?? 1,
         year,
         artistImageUrl,
         albumCoverUrl,
