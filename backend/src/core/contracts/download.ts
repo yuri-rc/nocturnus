@@ -4,6 +4,7 @@ export interface SearchQuery {
   album?: string;
   isrc?: string;
   duration?: number;
+  alternateTitles?: string[];
 }
 
 export interface SearchCandidate {
@@ -23,6 +24,7 @@ export interface DownloadRequest {
   format: "mp3" | "flac";
   bitrate?: string;
   candidateId?: string;
+  sourceUrl?: string;
 }
 
 export interface DownloadProgress {

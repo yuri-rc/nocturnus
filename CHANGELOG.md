@@ -6,13 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Backend (`backend/`):** Added ingestion hardening pipeline (`audioVerificationService.ts`, `mbLookupIsrcMetadata` in `musicbrainz.ts`, `lookupAcoustIdCandidates` in `acoustid.ts`, `alternateTitles` and `sourceUrl` on `DownloadRequest`/`SearchQuery`, and `AUDIO_VERIFY_*` config flags) with non-blocking ISRC enrichment, Unicode-safe title compatibility checks, and `fpcalc` + AcoustID high-confidence contradiction veto.
+
 ### Fixed
+- **Backend (`backend/`):** Enforced `try ... finally` cleanup of temporary download staging directories and updated `file_path` on `existingTrack` re-downloads in `jobQueueService.ts`, while keeping manual `sourceUrl` downloads bypassed from automatic search and acoustic veto.
 - **Mobile (`mobile/`):** Fixed `"Artista não encontrado"` when opening Liked Songs of an artist with no downloaded tracks offline or when `GET /api/artists/:id/favorites` fails (`ArtistFavoritesFallbackResolver`, in-memory `artistMap`/`artistCoverMap` population in `NocturnusRepository`, and fallback guard in `ArtistFavoritesViewModel`).
 
 <details>
 <summary>🇧🇷 Português</summary>
 
+### Adicionado
+- **Backend (`backend/`):** Adicionada blindagem no pipeline de ingestão (`audioVerificationService.ts`, `mbLookupIsrcMetadata` em `musicbrainz.ts`, `lookupAcoustIdCandidates` em `acoustid.ts`, `alternateTitles` e `sourceUrl` em `DownloadRequest`/`SearchQuery`, e variáveis `AUDIO_VERIFY_*` na configuração) com enriquecimento não-bloqueante por ISRC, comparação de títulos preservando alfabetos não-latinos e veto por contradição de alta confiança via `fpcalc` + AcoustID.
+
 ### Corrigido
+- **Backend (`backend/`):** Garantida a limpeza de diretórios temporários de download em `try ... finally` e atualização de `file_path` em re-downloads de `existingTrack` no `jobQueueService.ts`, preservando bypass completo para links manuais via `sourceUrl`.
 - **Mobile (`mobile/`):** Corrigido o erro `"Artista não encontrado"` ao abrir Músicas Curtidas de um artista sem faixas baixadas offline ou quando `GET /api/artists/:id/favorites` falha (`ArtistFavoritesFallbackResolver`, preenchimento de `artistMap`/`artistCoverMap` em `NocturnusRepository` e guarda de fallback em `ArtistFavoritesViewModel`).
 
 </details>
