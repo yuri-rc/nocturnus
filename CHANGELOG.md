@@ -6,11 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added Artist Radio (`011_artist_radio_blacklist_and_gc`, `radioService`, `radioGcService`, `/api/radio/*`) with 30-day Last.fm/Deezer similarity caching, balanced ~50-track mix with anti-repetition penalty (`radio_history`), asynchronous `type = 'radio'` download prioritization behind manual downloads, strict `'library'` vs `'radio'` isolation with automatic promotion on like/playlist save, multi-user Garbage Collector via `StorageAdapter.deleteTrack`, per-user artist blacklist (`user_blocked_artists`), Artist Radio screens on Desktop (`/artists/:artistId/radio`) and Android (`ArtistRadioScreen` with `OfflineTargetType.RADIO`), and global Settings screen (`/settings`, `SettingsScreen`) for managing hidden artists.
+
 ### Fixed
 - **Mobile (`mobile/`):** Fixed `"Artista não encontrado"` when opening Liked Songs of an artist with no downloaded tracks offline or when `GET /api/artists/:id/favorites` fails (`ArtistFavoritesFallbackResolver`, in-memory `artistMap`/`artistCoverMap` population in `NocturnusRepository`, and fallback guard in `ArtistFavoritesViewModel`).
 
 <details>
 <summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Adicionada a Rádio do Artista (`011_artist_radio_blacklist_and_gc`, `radioService`, `radioGcService`, `/api/radio/*`) com cache de similaridade de 30 dias (Last.fm/Deezer), seleção balanceada de ~50 faixas com penalidade anti-repetição (`radio_history`), priorização de downloads manuais sobre jobs `type = 'radio'`, isolamento estrito `'library'` vs `'radio'` com promoção automática ao curtir/salvar em playlist, Lixeiro automático (GC) multiusuário via `StorageAdapter.deleteTrack`, blacklist de artistas por usuário (`user_blocked_artists`), telas da Rádio no Desktop (`/artists/:artistId/radio`) e Android (`ArtistRadioScreen` com `OfflineTargetType.RADIO`), e tela global de Configurações (`/settings`, `SettingsScreen`) para gerenciar artistas ocultos.
 
 ### Corrigido
 - **Mobile (`mobile/`):** Corrigido o erro `"Artista não encontrado"` ao abrir Músicas Curtidas de um artista sem faixas baixadas offline ou quando `GET /api/artists/:id/favorites` falha (`ArtistFavoritesFallbackResolver`, preenchimento de `artistMap`/`artistCoverMap` em `NocturnusRepository` e guarda de fallback em `ArtistFavoritesViewModel`).

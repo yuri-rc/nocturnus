@@ -23,6 +23,7 @@ object NocturnusIcons {
     @DrawableRes val DotsThreeBold = R.drawable.ic_ph_dots_three_bold
     @DrawableRes val DotsThreeVerticalBold = R.drawable.ic_ph_dots_three_vertical_bold
     @DrawableRes val DownloadSimpleBold = R.drawable.ic_ph_download_simple_bold
+    @DrawableRes val GearSixBold = R.drawable.ic_ph_gear_six_bold
     @DrawableRes val HeartBold = R.drawable.ic_ph_heart_bold
     @DrawableRes val HouseLineBold = R.drawable.ic_ph_house_line_bold
     @DrawableRes val LaptopBold = R.drawable.ic_ph_laptop_bold

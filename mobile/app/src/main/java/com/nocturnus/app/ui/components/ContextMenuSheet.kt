@@ -50,6 +50,7 @@ sealed interface ContextMenuTarget {
     data class TrackTarget(
         val track: Track,
         val playlistId: String? = null,
+        val radioSeedArtistName: String? = null,
     ) : ContextMenuTarget
 
     data class AlbumTarget(
@@ -90,6 +91,7 @@ fun ContextMenuSheet(
     onRequestDeleteAlbum: (Album) -> Unit,
     onRequestDeletePlaylist: (Playlist) -> Unit,
     onTogglePlaylistSharing: (Playlist) -> Unit = {},
+    onBlockArtist: ((String) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -165,6 +167,22 @@ fun ContextMenuSheet(
                             label = "Remover desta playlist",
                             onClick = {
                                 onRemoveFromPlaylist(playlistId, target.track.id)
+                                onDismiss()
+                            },
+                        )
+                    }
+                    val seedArtistName = target.radioSeedArtistName
+                    val trackArtistName = target.track.displayArtist
+                    if (!seedArtistName.isNullOrBlank() &&
+                        trackArtistName.isNotBlank() &&
+                        !trackArtistName.equals(seedArtistName, ignoreCase = true) &&
+                        onBlockArtist != null
+                    ) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.ProhibitBold,
+                            label = "Não recomendar este artista",
+                            onClick = {
+                                onBlockArtist(trackArtistName)
                                 onDismiss()
                             },
                         )

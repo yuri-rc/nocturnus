@@ -17,7 +17,12 @@ import {
 } from "./lastfm.js";
 import { mbSearchRecording, mbGetRecordingByIsrc } from "./musicbrainz.js";
 import { lrclibGetLyrics } from "./lrclib.js";
-import { deezerGetArtistImage } from "./deezer.js";
+import {
+  deezerGetArtistImage,
+  deezerSearchArtists,
+  deezerGetRelatedArtists,
+  deezerGetArtistTopTracks,
+} from "./deezer.js";
 import { scrobbleTrack } from "./scrobble.js";
 
 export * from "./spotify.js";
@@ -189,26 +194,60 @@ export async function getAlbumTracks(
 
 export async function getRelatedArtists(
   name: string,
-  sid?: string,
+  _sid?: string,
 ): Promise<UnifiedArtist[]> {
-  if (sid) {
-    try {
-      const r = await spotifyGetRelatedArtists(sid);
-      return r.map((a: any) => ({
-        name: a.name,
-        spotifyId: a.id,
-        image: a.images?.[0]?.url,
-      }));
-    } catch (e) {}
-  }
-  const lf = await lastfmGetSimilarArtists(name);
-  return lf.map((a: any) => ({ name: a.name, lastfmName: a.name }));
+  // Prioriza Last.fm + Deezer (sem depender do endpoint deprecado do Spotify)
+  try {
+    const lf = await lastfmGetSimilarArtists(name, 30);
+    if (lf.length > 0) {
+      return lf.map((a) => ({ name: a.name, lastfmName: a.name }));
+    }
+  } catch {}
+
+  try {
+    const found = await deezerSearchArtists(name, 3);
+    const dzId = Number(found?.[0]?.id);
+    if (Number.isFinite(dzId) && dzId > 0) {
+      const rel = await deezerGetRelatedArtists(dzId, 30);
+      return rel.map((a) => ({ name: a.name }));
+    }
+  } catch {}
+
+  return [];
 }
 
 export async function getTopTracks(
   name: string,
   sid?: string,
 ): Promise<UnifiedTrack[]> {
+  try {
+    const found = await deezerSearchArtists(name, 3);
+    const dzId = Number(found?.[0]?.id);
+    if (Number.isFinite(dzId) && dzId > 0) {
+      const top = await deezerGetArtistTopTracks(dzId, 15);
+      if (top.length > 0) {
+        return top.map((t) => ({
+          title: t.title,
+          artist: t.artist || name,
+          album: t.album,
+          duration: t.duration || undefined,
+          albumImage: t.albumImage || undefined,
+        }));
+      }
+    }
+  } catch {}
+
+  try {
+    const lf = await lastfmGetTopTracks(name, 15);
+    if (lf.length > 0) {
+      return lf.map((t) => ({
+        title: t.title,
+        artist: t.artist || name,
+        duration: t.duration,
+      }));
+    }
+  } catch {}
+
   if (sid) {
     try {
       const t = await spotifyGetArtistTopTracks(sid);
@@ -224,10 +263,5 @@ export async function getTopTracks(
       }));
     } catch (e) {}
   }
-  const lf = await lastfmGetTopTracks(name);
-  return lf.map((t: any) => ({
-    title: t.name,
-    artist: name,
-    duration: parseInt(t.duration, 10) || undefined,
-  }));
+  return [];
 }

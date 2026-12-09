@@ -191,4 +191,25 @@ interface NocturnusApiService {
         @Path("id") releaseId: String,
         @Path("trackId") trackId: String,
     ): Response<JsonObject>
+
+    @GET("api/radio/artist/{artistId}")
+    suspend fun getArtistRadio(@Path("artistId") artistId: String): Response<JsonObject>
+
+    @POST("api/radio/artist/{artistId}/generate")
+    suspend fun generateArtistRadio(@Path("artistId") artistId: String): Response<JsonObject>
+
+    @POST("api/radio/artist/{artistId}/save-playlist")
+    suspend fun saveRadioAsPlaylist(
+        @Path("artistId") artistId: String,
+        @Body body: Map<String, String> = emptyMap(),
+    ): Response<JsonObject>
+
+    @GET("api/radio/blocked-artists")
+    suspend fun getBlockedArtists(): Response<JsonObject>
+
+    @POST("api/radio/blocked-artists")
+    suspend fun blockArtist(@Body body: Map<String, Any>): Response<JsonObject>
+
+    @DELETE("api/radio/blocked-artists/{artistNameNorm}")
+    suspend fun unblockArtist(@Path("artistNameNorm") artistNameNorm: String): Response<Unit>
 }

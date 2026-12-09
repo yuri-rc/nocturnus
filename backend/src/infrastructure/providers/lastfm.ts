@@ -31,16 +31,47 @@ export async function lastfmSearchTrack(name: string): Promise<any[]> {
   );
 }
 
-export async function lastfmGetSimilarArtists(name: string): Promise<any[]> {
-  return (
-    (await call({ method: "artist.getSimilar", artist: name, limit: "10" }))
-      .similarartists?.artist || []
-  );
+export async function lastfmGetSimilarArtists(
+  name: string,
+  limit = 40,
+): Promise<Array<{ name: string; match: number; mbid: string | null }>> {
+  const raw =
+    (
+      await call({
+        method: "artist.getSimilar",
+        artist: name,
+        limit: String(limit),
+      })
+    ).similarartists?.artist || [];
+  const list = Array.isArray(raw) ? raw : [raw];
+  return list
+    .filter((a: any) => a?.name)
+    .map((a: any) => ({
+      name: String(a.name),
+      match: Number.parseFloat(String(a.match ?? "0")) || 0,
+      mbid: a.mbid ? String(a.mbid).trim() || null : null,
+    }));
 }
 
-export async function lastfmGetTopTracks(artist: string): Promise<any[]> {
-  return (
-    (await call({ method: "artist.getTopTracks", artist, limit: "5" }))
-      .toptracks?.track || []
-  );
+export async function lastfmGetTopTracks(
+  artist: string,
+  limit = 15,
+): Promise<Array<{ title: string; artist: string; mbid: string | null; duration?: number }>> {
+  const raw =
+    (
+      await call({
+        method: "artist.getTopTracks",
+        artist,
+        limit: String(limit),
+      })
+    ).toptracks?.track || [];
+  const list = Array.isArray(raw) ? raw : [raw];
+  return list
+    .filter((t: any) => t?.name)
+    .map((t: any) => ({
+      title: String(t.name),
+      artist: String(t.artist?.name || artist),
+      mbid: t.mbid ? String(t.mbid).trim() || null : null,
+      duration: Number.parseInt(String(t.duration ?? "0"), 10) || undefined,
+    }));
 }

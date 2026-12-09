@@ -25,7 +25,7 @@ export async function trackRoutes(app: FastifyInstance) {
     let sql = `SELECT ${sel} FROM tracks t`,
       cs = "SELECT COUNT(*) as total FROM tracks t";
     const j: string[] = [],
-      c: string[] = [],
+      c: string[] = ["t.origin = 'library'"],
       p: any[] = [];
     if (artistId) {
       j.push("JOIN albums al ON al.id = t.album_id");

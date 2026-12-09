@@ -72,7 +72,8 @@ fun NocturnusBottomBar(
         NocturnusRoutes.FAVORITES,
         NocturnusRoutes.PLAYLIST_DETAIL,
         NocturnusRoutes.ARTIST_DETAIL,
-        NocturnusRoutes.ARTIST_FAVORITES -> NocturnusRoutes.LIBRARY
+        NocturnusRoutes.ARTIST_FAVORITES,
+        NocturnusRoutes.ARTIST_RADIO -> NocturnusRoutes.LIBRARY
         else -> NocturnusRoutes.HOME
     }
 

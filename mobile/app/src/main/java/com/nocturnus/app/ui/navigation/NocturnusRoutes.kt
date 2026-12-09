@@ -10,11 +10,13 @@ object NocturnusRoutes {
     const val FAVORITES = "favorites"
     const val DOWNLOADS = "downloads"
     const val RETROSPECTIVES = "retrospectives"
+    const val SETTINGS = "settings"
 
     const val ALBUM_DETAIL = "albums/{albumId}"
     const val PLAYLIST_DETAIL = "playlists/{playlistId}"
     const val ARTIST_DETAIL = "artists/{artistId}"
     const val ARTIST_FAVORITES = "artists/{artistId}/favorites"
+    const val ARTIST_RADIO = "artists/{artistId}/radio"
     const val RELEASE_DETAIL = "releases/{releaseId}"
     const val DOWNLOAD_SESSION_DETAIL = "downloads/{sessionId}"
 
@@ -22,6 +24,7 @@ object NocturnusRoutes {
     fun playlistDetail(playlistId: String) = "playlists/$playlistId"
     fun artistDetail(artistId: String) = "artists/$artistId"
     fun artistFavorites(artistId: String) = "artists/$artistId/favorites"
+    fun artistRadio(artistId: String) = "artists/$artistId/radio"
     fun releaseDetail(releaseId: String) = "releases/$releaseId"
     fun downloadSessionDetail(sessionId: String) = "downloads/${Uri.encode(sessionId)}"
 }

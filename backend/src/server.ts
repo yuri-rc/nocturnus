@@ -37,6 +37,10 @@ import {
   startReleaseScheduler,
   stopReleaseScheduler,
 } from "./core/services/releaseScheduler.js";
+import {
+  startRadioGcScheduler,
+  stopRadioGcScheduler,
+} from "./core/services/radioGcService.js";
 
 const app = Fastify({ logger: true });
 
@@ -119,6 +123,7 @@ app.register(wsRoutes, { prefix: "/ws" });
 
 process.on("SIGTERM", async () => {
   stopReleaseScheduler();
+  stopRadioGcScheduler();
   await getStorageAdapter().shutdown?.();
   await app.close();
   process.exit(0);
@@ -126,6 +131,7 @@ process.on("SIGTERM", async () => {
 
 process.on("SIGINT", async () => {
   stopReleaseScheduler();
+  stopRadioGcScheduler();
   await getStorageAdapter().shutdown?.();
   await app.close();
   process.exit(0);
@@ -144,6 +150,7 @@ async function start() {
     startCleanupScheduler();
     startRetrospectiveScheduler(db);
     startReleaseScheduler(db);
+    startRadioGcScheduler();
     await app.listen({ port: config.port, host: "0.0.0.0" });
     console.log(`Music Backend: http://0.0.0.0:${config.port}`);
     console.log(`WebSocket: ws://0.0.0.0:${config.port}/ws`);

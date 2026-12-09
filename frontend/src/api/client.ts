@@ -1314,3 +1314,128 @@ export async function downloadReleaseTrack(
   );
   return data;
 }
+
+export type ArtistRadioStatus = "idle" | "generating" | "ready" | "failed";
+
+export interface ArtistRadio {
+  id: string;
+  userId: string;
+  artistId: string;
+  artistName: string;
+  artistCover: string | null;
+  status: ArtistRadioStatus;
+  targetCount: number;
+  readyCount: number;
+  failedCount: number;
+  featuredArtists: string[];
+  generatedAt: number | null;
+  updatedAt: number;
+}
+
+export interface ArtistRadioResponse {
+  radio: ArtistRadio | null;
+  tracks: AppTrack[];
+}
+
+export interface BlockedArtist {
+  artistNameNorm: string;
+  artistName: string;
+  mbid: string | null;
+  deezerId: number | null;
+  createdAt: number;
+}
+
+function mapArtistRadioResponse(data: any): ArtistRadioResponse {
+  const rawRadio = data?.radio;
+  const radio: ArtistRadio | null = rawRadio
+    ? {
+        id: rawRadio.id,
+        userId: rawRadio.userId,
+        artistId: rawRadio.artistId,
+        artistName: rawRadio.artistName || "",
+        artistCover: rawRadio.artistCover ? coverUrl(rawRadio.artistCover) : null,
+        status: rawRadio.status || "idle",
+        targetCount: rawRadio.targetCount || 50,
+        readyCount: rawRadio.readyCount || 0,
+        failedCount: rawRadio.failedCount || 0,
+        featuredArtists: Array.isArray(rawRadio.featuredArtists)
+          ? rawRadio.featuredArtists
+          : [],
+        generatedAt: rawRadio.generatedAt ?? null,
+        updatedAt: rawRadio.updatedAt || 0,
+      }
+    : null;
+
+  const tracks: AppTrack[] = (data?.tracks || []).map((t: any) =>
+    mapTrack(t, {
+      artistName: t.artist_name || radio?.artistName || "Desconhecido",
+      albumTitle: t.album_title || "Álbum",
+      artistCoverPath: t.artist_cover ? coverUrl(t.artist_cover) : undefined,
+    }),
+  );
+
+  return { radio, tracks };
+}
+
+export async function getArtistRadio(
+  artistId: string,
+): Promise<ArtistRadioResponse> {
+  const { data } = await http.get(
+    `/api/radio/artist/${encodeURIComponent(artistId)}`,
+  );
+  return mapArtistRadioResponse(data);
+}
+
+export async function generateArtistRadio(
+  artistId: string,
+): Promise<ArtistRadioResponse> {
+  const { data } = await http.post(
+    `/api/radio/artist/${encodeURIComponent(artistId)}/generate`,
+  );
+  return mapArtistRadioResponse(data);
+}
+
+export async function saveRadioAsPlaylist(
+  artistId: string,
+  name?: string,
+): Promise<AppPlaylist> {
+  const { data } = await http.post(
+    `/api/radio/artist/${encodeURIComponent(artistId)}/save-playlist`,
+    name ? { name } : {},
+  );
+  const p = data.playlist;
+  return {
+    id: p.id,
+    name: p.name,
+    description: p.description || null,
+    coverPath: p.cover_path ? coverUrl(p.cover_path) : null,
+    covers: [],
+    trackCount: p.track_count || 0,
+    totalDurationSeconds: p.total_duration || 0,
+    createdAt: p.created_at ? new Date(p.created_at * 1000).toISOString() : "",
+    userId: p.user_id,
+    isShared: Boolean(p.is_shared),
+  };
+}
+
+export async function getBlockedArtists(): Promise<BlockedArtist[]> {
+  const { data } = await http.get("/api/radio/blocked-artists");
+  return data?.blockedArtists || [];
+}
+
+export async function blockArtist(
+  artistName: string,
+  opts?: { mbid?: string; deezerId?: number },
+): Promise<void> {
+  await http.post("/api/radio/blocked-artists", {
+    artistName,
+    ...(opts?.mbid ? { mbid: opts.mbid } : {}),
+    ...(opts?.deezerId != null ? { deezerId: opts.deezerId } : {}),
+  });
+}
+
+export async function unblockArtist(artistNameNorm: string): Promise<void> {
+  await http.delete(
+    `/api/radio/blocked-artists/${encodeURIComponent(artistNameNorm)}`,
+  );
+}
