@@ -45,6 +45,7 @@ import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
+import com.nocturnus.app.ui.components.ContextMenuTarget
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.components.TrackRow
@@ -66,6 +67,7 @@ fun DiscoverWeeklyScreen(
     playbackManager: PlaybackManager,
     onBack: () -> Unit,
     onOpenTrackMenu: (Track) -> Unit,
+    onOpenHeaderMenu: (ContextMenuTarget.RadioTarget) -> Unit = {},
     onFeedback: (String) -> Unit,
     onPlaylistSaved: () -> Unit = {},
     refreshSignal: Int = 0,
@@ -160,6 +162,44 @@ fun DiscoverWeeklyScreen(
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp),
                     )
+                }
+                if (discovery != null && tracks.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    onOpenHeaderMenu(
+                                        ContextMenuTarget.RadioTarget(
+                                            title = "Descobertas da Semana",
+                                            subtitle = "${tracks.size} músicas",
+                                            coverUrl = covers.firstOrNull(),
+                                            tracks = tracks,
+                                            canRefresh = false,
+                                            canSavePlaylist = isServerReachable && !state.isSavingPlaylist && tracks.isNotEmpty(),
+                                            isSavingPlaylist = state.isSavingPlaylist,
+                                            onRefresh = {},
+                                            onSavePlaylist = {
+                                                viewModel.saveAsPlaylist(
+                                                    onFeedback = onFeedback,
+                                                    onSaved = onPlaylistSaved,
+                                                )
+                                            },
+                                        ),
+                                    )
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
+                            contentDescription = "Mais opções",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
