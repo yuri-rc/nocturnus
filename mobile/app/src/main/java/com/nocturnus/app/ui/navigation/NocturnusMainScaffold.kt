@@ -59,8 +59,10 @@ import com.nocturnus.app.ui.screens.home.HomeScreen
 import com.nocturnus.app.ui.screens.library.LibraryScreen
 import com.nocturnus.app.ui.screens.playlists.PlaylistDetailScreen
 import com.nocturnus.app.ui.screens.profiles.ProfileSelectorScreen
+import com.nocturnus.app.ui.screens.radio.ArtistRadioScreen
 import com.nocturnus.app.ui.screens.release.ReleaseDetailScreen
 import com.nocturnus.app.ui.screens.search.SearchScreen
+import com.nocturnus.app.ui.screens.settings.SettingsScreen
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.SurfaceElevated
 import com.nocturnus.app.ui.theme.TextPrimary
@@ -116,6 +118,7 @@ fun NocturnusMainScaffold(
     var playlistFilterTrigger by remember { mutableIntStateOf(0) }
     var favoritesFilterTrigger by remember { mutableIntStateOf(0) }
     var artistFavoritesFilterTrigger by remember { mutableIntStateOf(0) }
+    var blockedArtistRemovedSignal by remember { mutableStateOf(0 to "") }
 
     val activeProfile by ApiClient.activeProfile.collectAsStateWithLifecycle()
     var isProfileSelectorOpen by remember { mutableStateOf(false) }
@@ -276,6 +279,7 @@ fun NocturnusMainScaffold(
                         },
                         isDeviceModalOpen = isDeviceSheetOpen,
                         onOpenDevices = { isDeviceSheetOpen = true },
+                        onOpenSettings = { navController.navigate(NocturnusRoutes.SETTINGS) },
                         activeProfile = activeProfile,
                         onOpenProfileSelector = { isProfileSelectorOpen = true },
                         refreshSignal = homeRefreshSignal,
@@ -402,6 +406,9 @@ fun NocturnusMainScaffold(
                         onArtistFavoritesClick = { id ->
                             navController.navigate(NocturnusRoutes.artistFavorites(id))
                         },
+                        onArtistRadioClick = { id ->
+                            navController.navigate(NocturnusRoutes.artistRadio(id))
+                        },
                         onReleaseClick = { releaseId ->
                             navController.navigate(NocturnusRoutes.releaseDetail(releaseId))
                         },
@@ -432,6 +439,32 @@ fun NocturnusMainScaffold(
                         onOpenTrackMenu = { track ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(track = track)
                         },
+                    )
+                }
+
+                composable(
+                    route = NocturnusRoutes.ARTIST_RADIO,
+                    arguments = listOf(navArgument("artistId") { type = NavType.StringType }),
+                ) { entry ->
+                    val artistId = entry.arguments?.getString("artistId").orEmpty()
+                    ArtistRadioScreen(
+                        artistId = artistId,
+                        playbackManager = playbackManager,
+                        onBack = { navController.popBackStack() },
+                        onOpenTrackMenu = { track, seedArtistName ->
+                            contextMenuTarget = ContextMenuTarget.TrackTarget(
+                                track = track,
+                                radioSeedArtistName = seedArtistName,
+                            )
+                        },
+                        onShowMessage = { msg -> showFeedback(msg) },
+                        blockedArtistRemovedSignal = blockedArtistRemovedSignal,
+                    )
+                }
+
+                composable(NocturnusRoutes.SETTINGS) {
+                    SettingsScreen(
+                        onBack = { navController.popBackStack() },
                     )
                 }
 
@@ -681,6 +714,17 @@ fun NocturnusMainScaffold(
                             showFeedback(
                                 if (nextShared) "Playlist compartilhada com todos" else "Playlist tornada privada",
                             )
+                        }
+                    }
+                },
+                onBlockArtist = { artistName ->
+                    scope.launch {
+                        val ok = repository.blockArtist(artistName)
+                        if (ok) {
+                            blockedArtistRemovedSignal = (blockedArtistRemovedSignal.first + 1) to artistName
+                            showFeedback("$artistName não será mais recomendado")
+                        } else {
+                            showFeedback("Não foi possível ocultar este artista")
                         }
                     }
                 },

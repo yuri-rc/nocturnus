@@ -60,3 +60,50 @@ export async function deezerGetArtistAlbums(
 export async function deezerGetAlbumDetail(albumId: string): Promise<any> {
   return deezerFetchJson(`${BASE}/album/${encodeURIComponent(albumId)}`);
 }
+
+export async function deezerGetRelatedArtists(
+  deezerArtistId: number,
+  limit = 30,
+): Promise<Array<{ id: number; name: string }>> {
+  const data = await deezerFetchJson(
+    `${BASE}/artist/${encodeURIComponent(String(deezerArtistId))}/related?limit=${limit}`,
+  );
+  const list = Array.isArray(data?.data) ? data.data : [];
+  return list
+    .filter((a: any) => a?.id && a?.name)
+    .map((a: any) => ({
+      id: Number(a.id),
+      name: String(a.name),
+    }));
+}
+
+export async function deezerGetArtistTopTracks(
+  deezerArtistId: number,
+  limit = 15,
+): Promise<
+  Array<{
+    title: string;
+    artist: string;
+    album: string;
+    duration: number;
+    albumImage: string;
+    deezerId: number;
+  }>
+> {
+  const data = await deezerFetchJson(
+    `${BASE}/artist/${encodeURIComponent(String(deezerArtistId))}/top?limit=${limit}`,
+  );
+  const list = Array.isArray(data?.data) ? data.data : [];
+  return list
+    .filter((t: any) => t?.title)
+    .map((t: any) => ({
+      title: String(t.title),
+      artist: String(t.artist?.name || ""),
+      album: String(t.album?.title || "Single"),
+      duration: Number(t.duration) || 0,
+      albumImage: String(
+        t.album?.cover_xl || t.album?.cover_big || t.album?.cover_medium || "",
+      ),
+      deezerId: Number(t.id) || 0,
+    }));
+}

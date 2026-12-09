@@ -1,0 +1,112 @@
+.settings-screen {
+  overflow-y: auto;
+  overflow-x: hidden;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-right: 32px;
+  padding-bottom: 32px;
+}
+
+.settings-header h1 {
+  font-family: "Outfit", sans-serif;
+  font-size: 32px;
+  font-weight: 700;
+  color: #ffffff;
+  margin: 8px 0 0 0;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 720px;
+}
+
+.settings-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-section-head h2 {
+  font-family: "Outfit", sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+  color: #ffffff;
+  margin: 0;
+}
+
+.settings-section-desc {
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 400;
+  color: #888888;
+  margin: 0;
+}
+
+.settings-empty-state {
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  color: #888888;
+  margin: 8px 0 0 0;
+}
+
+.settings-blocked-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  background-color: #202020;
+  border: 1px solid #2a2a2a;
+  overflow: hidden;
+}
+
+.settings-blocked-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid #2a2a2a;
+}
+
+.settings-blocked-row:last-child {
+  border-bottom: none;
+}
+
+.settings-blocked-name {
+  font-family: "Outfit", sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+  color: #ffffff;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.settings-unblock-btn {
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background-color: #202020;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+
+.settings-unblock-btn:hover:not(:disabled) {
+  background-color: #2a2a2a;
+}
+
+.settings-unblock-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

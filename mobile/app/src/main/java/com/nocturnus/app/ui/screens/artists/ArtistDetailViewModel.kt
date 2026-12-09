@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nocturnus.app.data.model.Artist
+import com.nocturnus.app.data.model.ArtistRadio
 import com.nocturnus.app.data.model.ReleaseItem
 import com.nocturnus.app.data.repository.NocturnusRepository
 import com.nocturnus.app.ui.AppDependencies
@@ -19,12 +20,20 @@ data class ArtistDetailUiState(
     val artist: Artist? = null,
     val likedTrackIds: List<String> = emptyList(),
     val releases: List<ReleaseItem> = emptyList(),
+    val radio: ArtistRadio? = null,
     val isLoading: Boolean = true,
     val error: String? = null,
 ) {
     val likedTracksCount: Int
         get() = likedTrackIds.size
 }
+
+private data class Quadruple<A, B, C, D>(
+    val first: A,
+    val second: B,
+    val third: C,
+    val fourth: D,
+)
 
 class ArtistDetailViewModel(
     private val artistId: String,
@@ -52,22 +61,27 @@ class ArtistDetailViewModel(
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             try {
-                val (artist, likedTracks, releases) = coroutineScope {
+                val (artist, likedTracks, releases, radio) = coroutineScope {
                     val artistDeferred = async { repository.getArtist(artistId) }
                     val favoritesDeferred = async { repository.getArtistFavorites(artistId) }
                     val releasesDeferred = async {
                         repository.getReleases(scope = "all", artistId = artistId)
                     }
-                    Triple(
+                    val radioDeferred = async {
+                        runCatching { repository.getArtistRadio(artistId).radio }.getOrNull()
+                    }
+                    Quadruple(
                         artistDeferred.await(),
                         favoritesDeferred.await().second,
                         releasesDeferred.await(),
+                        radioDeferred.await(),
                     )
                 }
                 _uiState.value = ArtistDetailUiState(
                     artist = artist,
                     likedTrackIds = likedTracks.map { it.id },
                     releases = releases,
+                    radio = radio,
                     isLoading = false,
                     error = if (artist == null) "Artista não encontrado" else null,
                 )

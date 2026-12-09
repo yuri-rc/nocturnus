@@ -14,6 +14,11 @@ import {
 } from "../../infrastructure/providers/index.js";
 import { config } from "../../config/index.js";
 import { reconcileReleaseAfterTrackDownload } from "./releaseSyncService.js";
+import {
+  onRadioTrackReady,
+  onRadioTrackFailed,
+  promoteTrackToLibrary,
+} from "./radioService.js";
 import { verifyDownloadedAudio } from "./audioVerificationService.js";
 import type { Job } from "../types/domain.js";
 import path from "path";
@@ -49,7 +54,10 @@ export function enqueueJob(
 export function getNextPendingJob(): Job | null {
   const job = getDb()
     .prepare(
-      "SELECT * FROM jobs WHERE status = 'pending' ORDER BY created_at ASC LIMIT 1",
+      `SELECT * FROM jobs
+       WHERE status = 'pending'
+       ORDER BY CASE WHEN type = 'download' THEN 0 ELSE 1 END, created_at ASC
+       LIMIT 1`,
     )
     .get() as Job | undefined;
   return job || null;
@@ -137,6 +145,13 @@ async function runWorkerLoop(): Promise<void> {
     } catch (err: any) {
       console.error(`[worker] Job ${job.id} failed:`, err.message);
       markJobFailed(job.id, err.message || "Unknown error");
+      if (job.type === "radio") {
+        try {
+          onRadioTrackFailed(job.id);
+        } catch (cbErr: any) {
+          console.warn("[worker] onRadioTrackFailed error:", cbErr?.message || cbErr);
+        }
+      }
     } finally {
       isWorkerRunning = false;
       currentJobId = null;
@@ -197,6 +212,8 @@ async function processJob(job: Job): Promise<void> {
     }
 
     const file = result.files[0];
+    const isRadioJob = job.type === "radio" || payload.origin === "radio";
+    const entityOrigin: "library" | "radio" = isRadioJob ? "radio" : "library";
 
     if (!sourceUrl) {
       const verification = await verifyDownloadedAudio(file.path, {
@@ -219,19 +236,21 @@ async function processJob(job: Job): Promise<void> {
     }
 
   let artist = db
-    .prepare("SELECT id FROM artists WHERE name = ? COLLATE NOCASE")
+    .prepare("SELECT id, origin FROM artists WHERE name = ? COLLATE NOCASE")
     .get(query.artist) as any;
   if (!artist) {
     const artistId = generateId();
     db.prepare(
-      "INSERT INTO artists (id, name, created_at) VALUES (?, ?, ?)",
-    ).run(artistId, query.artist, nowSeconds());
-    artist = { id: artistId };
+      "INSERT INTO artists (id, name, origin, created_at) VALUES (?, ?, ?, ?)",
+    ).run(artistId, query.artist, entityOrigin, nowSeconds());
+    artist = { id: artistId, origin: entityOrigin };
+  } else if (!isRadioJob && artist.origin === "radio") {
+    db.prepare("UPDATE artists SET origin = 'library' WHERE id = ?").run(artist.id);
   }
 
   const albumTitle = query.album || "Unknown";
   let album = db
-    .prepare("SELECT id FROM albums WHERE title = ? AND artist_id = ?")
+    .prepare("SELECT id, origin FROM albums WHERE title = ? AND artist_id = ?")
     .get(albumTitle, artist.id) as any;
 
   const relAlbumDir = path.join(query.artist, albumTitle);
@@ -250,16 +269,19 @@ async function processJob(job: Job): Promise<void> {
     }
 
     db.prepare(
-      "INSERT INTO albums (id, artist_id, title, folder_path, year, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO albums (id, artist_id, title, folder_path, year, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     ).run(
       albumId,
       artist.id,
       albumTitle,
       mountAlbumFolder,
       albumYear,
+      entityOrigin,
       nowSeconds(),
     );
-    album = { id: albumId };
+    album = { id: albumId, origin: entityOrigin };
+  } else if (!isRadioJob && album.origin === "radio") {
+    db.prepare("UPDATE albums SET origin = 'library' WHERE id = ?").run(album.id);
   }
 
   const destinationRelPath = path.join(relAlbumDir, path.basename(file.path));
@@ -352,7 +374,7 @@ async function processJob(job: Job): Promise<void> {
 
   const existingTrack = db
     .prepare(
-      "SELECT id FROM tracks WHERE album_id = ? AND LOWER(title) = LOWER(?)",
+      "SELECT id, origin FROM tracks WHERE album_id = ? AND LOWER(title) = LOWER(?)",
     )
     .get(album.id, query.title || "") as any;
 
@@ -367,8 +389,8 @@ async function processJob(job: Job): Promise<void> {
     trackId = generateId();
     db.prepare(
       `
-      INSERT INTO tracks (id, album_id, title, file_path, track_number, duration, isrc, cover_path, artist_name, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tracks (id, album_id, title, file_path, track_number, duration, isrc, cover_path, artist_name, origin, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       trackId,
@@ -380,12 +402,16 @@ async function processJob(job: Job): Promise<void> {
       query.isrc ?? null,
       albumCoverUrl,
       trackArtistName,
+      entityOrigin,
       nowSeconds(),
     );
   } else {
     db.prepare(
       "UPDATE tracks SET file_path = ?, cover_path = COALESCE(?, cover_path), artist_name = COALESCE(?, artist_name) WHERE id = ?",
     ).run(finalMountPath, albumCoverUrl, trackArtistName, trackId);
+    if (!isRadioJob && existingTrack.origin === "radio") {
+      promoteTrackToLibrary(trackId);
+    }
   }
 
   // 3. Busca e persiste letra automaticamente (com feats e sync)
@@ -411,6 +437,13 @@ async function processJob(job: Job): Promise<void> {
       reconcileReleaseAfterTrackDownload(db, String(payload.releaseId), album.id, job.id);
     } catch (err: any) {
       console.warn("[worker] Falha ao reconciliar lançamento:", err?.message || err);
+    }
+  }
+  if (isRadioJob && trackId) {
+    try {
+      onRadioTrackReady(job.id, trackId);
+    } catch (err: any) {
+      console.warn("[worker] Falha ao vincular faixa na rádio:", err?.message || err);
     }
   }
   } finally {

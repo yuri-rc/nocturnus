@@ -208,6 +208,9 @@ export async function syncReleases(
          JOIN albums al ON al.artist_id = a.id
          JOIN tracks t ON t.album_id = al.id
          WHERE t.file_path IS NOT NULL
+           AND a.origin = 'library'
+           AND al.origin = 'library'
+           AND t.origin = 'library'
          GROUP BY a.id
          HAVING COUNT(t.id) >= ?
          ORDER BY a.name ASC`,

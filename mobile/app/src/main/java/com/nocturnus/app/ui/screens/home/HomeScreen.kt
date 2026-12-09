@@ -70,6 +70,7 @@ fun HomeScreen(
     onOpenRetrospective: (RetrospectiveHighlight) -> Unit = {},
     isDeviceModalOpen: Boolean = false,
     onOpenDevices: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     activeProfile: UserProfile? = null,
     onOpenProfileSelector: () -> Unit = {},
     refreshSignal: Int = 0,
@@ -159,6 +160,24 @@ fun HomeScreen(
                                 color = TextPrimary,
                             )
                         }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onOpenSettings,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.GearSixBold),
+                            contentDescription = "Configurações",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                     Box(
                         modifier = Modifier

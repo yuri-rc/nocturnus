@@ -1,5 +1,6 @@
 import { FastifyInstance } from "fastify";
 import { getDb, nowSeconds } from "../../infrastructure/database/client.js";
+import { promoteTrackToLibrary } from "../../core/services/radioService.js";
 
 export async function favoriteRoutes(app: FastifyInstance) {
   const uid = (req: any) => req.userId;
@@ -31,9 +32,11 @@ export async function favoriteRoutes(app: FastifyInstance) {
       db.prepare(
         "INSERT INTO favorites (user_id, track_id, created_at) VALUES (?, ?, ?)",
       ).run(uid(req), b.trackId, nowSeconds());
+      promoteTrackToLibrary(b.trackId);
       return rep.code(201).send({ userId: uid(req), trackId: b.trackId });
     } catch (e: any) {
       if (e.message?.includes("UNIQUE")) {
+        promoteTrackToLibrary(b.trackId);
         return rep.code(409).send({ error: "Already in favorites" });
       }
       throw e;

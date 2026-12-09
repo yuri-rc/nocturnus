@@ -4,6 +4,7 @@ import {
   generateId,
   nowSeconds,
 } from "../../infrastructure/database/client.js";
+import { promoteTrackToLibrary } from "../../core/services/radioService.js";
 
 export async function playlistRoutes(app: FastifyInstance) {
   const uid = (req: any) => req.userId;
@@ -21,7 +22,8 @@ export async function playlistRoutes(app: FastifyInstance) {
          LEFT JOIN users u ON u.id = p.user_id
          LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
          LEFT JOIN tracks t ON t.id = pt.track_id
-         WHERE p.user_id = ? OR p.is_shared = 1
+         WHERE (p.user_id = ? OR p.is_shared = 1)
+           AND COALESCE(p.is_radio, 0) = 0
          GROUP BY p.id
          ORDER BY p.created_at DESC`,
       )
@@ -239,6 +241,7 @@ export async function playlistRoutes(app: FastifyInstance) {
     db.prepare(
       "INSERT INTO playlist_tracks (playlist_id, track_id, position, added_at) VALUES (?, ?, ?, ?)",
     ).run(id, b.trackId, pos, nowSeconds());
+    promoteTrackToLibrary(b.trackId);
     return rep
       .code(201)
       .send({ playlistId: id, trackId: b.trackId, position: pos });

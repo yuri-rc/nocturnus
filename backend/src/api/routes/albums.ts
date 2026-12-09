@@ -11,7 +11,7 @@ export async function albumRoutes(app: FastifyInstance) {
     let sql =
       "SELECT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover FROM albums al LEFT JOIN artists ar ON ar.id = al.artist_id";
     let cs = "SELECT COUNT(*) as total FROM albums al";
-    const c: string[] = [],
+    const c: string[] = ["al.origin = 'library'"],
       p: any[] = [];
     if (search) {
       c.push("al.title LIKE ?");

@@ -2259,6 +2259,175 @@ class NocturnusRepository {
             }
         }
 
+    private fun parseArtistRadioResponse(body: JsonObject): ArtistRadioResponse {
+        val rawRadio = if (body.has("radio") && body.get("radio").isJsonObject) {
+            body.getAsJsonObject("radio")
+        } else {
+            null
+        }
+        val radio = rawRadio?.let { r ->
+            val featured = mutableListOf<String>()
+            if (r.has("featuredArtists") && r.get("featuredArtists").isJsonArray) {
+                r.getAsJsonArray("featuredArtists").forEach { el ->
+                    if (!el.isJsonNull) featured.add(el.asString)
+                }
+            }
+            ArtistRadio(
+                id = r.optString("id"),
+                userId = r.optString("userId"),
+                artistId = r.optString("artistId"),
+                artistName = r.optString("artistName"),
+                artistCover = r.optNullableString("artistCover")?.let { ApiClient.coverUrl(it) },
+                status = r.optString("status", "idle"),
+                targetCount = r.optInt("targetCount", 50),
+                readyCount = r.optInt("readyCount", 0),
+                failedCount = r.optInt("failedCount", 0),
+                featuredArtists = featured,
+                generatedAt = r.optNullableLong("generatedAt"),
+                updatedAt = r.optLong("updatedAt", 0L),
+            )
+        }
+
+        val tracks = mutableListOf<Track>()
+        if (body.has("tracks") && body.get("tracks").isJsonArray) {
+            body.getAsJsonArray("tracks").forEach { el ->
+                if (el.isJsonObject) {
+                    tracks.add(
+                        parseTrack(
+                            json = el.asJsonObject,
+                            defaultArtistName = radio?.artistName ?: "Desconhecido",
+                        ),
+                    )
+                }
+            }
+        }
+        return ArtistRadioResponse(radio = radio, tracks = tracks)
+    }
+
+    suspend fun getArtistRadio(artistId: String): ArtistRadioResponse = withContext(Dispatchers.IO) {
+        try {
+            val res = api.getArtistRadio(artistId)
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                markSuccess()
+                return@withContext parseArtistRadioResponse(body)
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
+        ArtistRadioResponse()
+    }
+
+    suspend fun generateArtistRadio(artistId: String): Result<ArtistRadioResponse> =
+        withContext(Dispatchers.IO) {
+            if (!isReachable()) {
+                return@withContext Result.failure(IllegalStateException("Servidor indisponível offline"))
+            }
+            try {
+                val res = api.generateArtistRadio(artistId)
+                val body = res.body()
+                if (res.isSuccessful && body != null) {
+                    markSuccess()
+                    return@withContext Result.success(parseArtistRadioResponse(body))
+                }
+                if (res.code() == 409) {
+                    return@withContext Result.failure(IllegalStateException("CONFLICT_409"))
+                }
+                Result.failure(IllegalStateException("Erro HTTP ${res.code()}"))
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
+                Result.failure(e)
+            }
+        }
+
+    suspend fun saveRadioAsPlaylist(artistId: String, name: String? = null): Result<String> =
+        withContext(Dispatchers.IO) {
+            if (!isReachable()) {
+                return@withContext Result.failure(IllegalStateException("Servidor indisponível offline"))
+            }
+            try {
+                val bodyMap = if (!name.isNullOrBlank()) mapOf("name" to name) else emptyMap()
+                val res = api.saveRadioAsPlaylist(artistId, bodyMap)
+                val body = res.body()
+                if (res.isSuccessful && body != null) {
+                    markSuccess()
+                    val playlistName = if (body.has("playlist") && body.get("playlist").isJsonObject) {
+                        body.getAsJsonObject("playlist").optString("name", "Playlist salva")
+                    } else {
+                        "Playlist salva"
+                    }
+                    return@withContext Result.success(playlistName)
+                }
+                Result.failure(IllegalStateException("Erro HTTP ${res.code()}"))
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
+                Result.failure(e)
+            }
+        }
+
+    suspend fun getBlockedArtists(): List<BlockedArtist> = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext emptyList()
+        try {
+            val res = api.getBlockedArtists()
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                markSuccess()
+                val list = mutableListOf<BlockedArtist>()
+                if (body.has("blockedArtists") && body.get("blockedArtists").isJsonArray) {
+                    body.getAsJsonArray("blockedArtists").forEach { el ->
+                        if (el.isJsonObject) {
+                            val obj = el.asJsonObject
+                            list.add(
+                                BlockedArtist(
+                                    artistNameNorm = obj.optString("artistNameNorm"),
+                                    artistName = obj.optString("artistName"),
+                                    mbid = obj.optNullableString("mbid"),
+                                    deezerId = obj.optNullableInt("deezerId"),
+                                    createdAt = obj.optLong("createdAt", 0L),
+                                ),
+                            )
+                        }
+                    }
+                }
+                return@withContext list
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
+        emptyList()
+    }
+
+    suspend fun blockArtist(
+        artistName: String,
+        mbid: String? = null,
+        deezerId: Int? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext false
+        try {
+            val payload = mutableMapOf<String, Any>("artistName" to artistName)
+            if (!mbid.isNullOrBlank()) payload["mbid"] = mbid
+            if (deezerId != null) payload["deezerId"] = deezerId
+            val res = api.blockArtist(payload)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            false
+        }
+    }
+
+    suspend fun unblockArtist(artistNameNorm: String): Boolean = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext false
+        try {
+            val res = api.unblockArtist(artistNameNorm)
+            markSuccess()
+            res.isSuccessful
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            false
+        }
+    }
+
     companion object {
         fun parseLrc(lrcContent: String): List<ParsedLyricLine> {
             val lines = lrcContent.lines()

@@ -4,9 +4,11 @@ import * as Ph from "phosphor-react";
 import { Album, Artist } from "../Home";
 import { Track } from "../Album";
 import {
+  ArtistRadio,
   getArtist,
   getArtistAlbums,
   getArtistFavorites,
+  getArtistRadio,
   getArtistReleases,
   ReleaseItem,
 } from "../../api/client";
@@ -24,6 +26,7 @@ export function ArtistComponent() {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [likedTracks, setLikedTracks] = useState<Track[]>([]);
   const [releases, setReleases] = useState<ReleaseItem[]>([]);
+  const [radio, setRadio] = useState<ArtistRadio | null>(null);
   const prevFavoriteIdsRef = useRef<Set<string> | null>(null);
 
   const loadLikedTracks = useCallback(() => {
@@ -47,6 +50,9 @@ export function ArtistComponent() {
     getArtistReleases(artistId)
       .then(setReleases)
       .catch(() => setReleases([]));
+    getArtistRadio(artistId)
+      .then((res) => setRadio(res.radio))
+      .catch(() => setRadio(null));
   }, [artistId]);
 
   useEffect(() => {
@@ -72,12 +78,68 @@ export function ArtistComponent() {
 
   if (!artist) return null;
 
+  const radioSubtitle = (() => {
+    if (!radio || radio.status === "idle") {
+      return "Toque para gerar uma mix de descoberta";
+    }
+    if (radio.status === "generating") {
+      return `Gerando rádio • ${radio.readyCount}/${radio.targetCount} faixas prontas...`;
+    }
+    if (radio.featuredArtists.length >= 2) {
+      return `Com ${radio.featuredArtists[0]}, ${radio.featuredArtists[1]} e mais`;
+    }
+    if (radio.featuredArtists.length === 1) {
+      return `Com ${radio.featuredArtists[0]} e mais`;
+    }
+    return `${radio.readyCount} ${radio.readyCount === 1 ? "música" : "músicas"}`;
+  })();
+
   return (
     <section className="artist-detail">
       <header className="artist-header">
         <img className="artist-photo" src={artist.coverPath || undefined} />
         <h1>{artist.name}</h1>
       </header>
+      <div
+        className="artist-radio-card"
+        role="button"
+        tabIndex={0}
+        onClick={() => navigate(`/artists/${artistId}/radio`)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            navigate(`/artists/${artistId}/radio`);
+          }
+        }}
+      >
+        <div className="artist-radio-avatar-wrap">
+          {artist.coverPath ? (
+            <img
+              className="artist-radio-avatar"
+              src={artist.coverPath}
+              alt={artist.name}
+            />
+          ) : (
+            <div className="artist-radio-avatar-fallback">
+              <Ph.Broadcast size={22} weight="bold" color="#fd59ca" />
+            </div>
+          )}
+          <span className="artist-radio-badge" aria-hidden="true">
+            <Ph.Broadcast size={12} weight="bold" color="#fd59ca" />
+          </span>
+        </div>
+        <div className="artist-radio-texts">
+          <span className="artist-radio-label">RÁDIO</span>
+          <p className="artist-radio-title">Rádio de {artist.name}</p>
+          <p className="artist-radio-subtitle">{radioSubtitle}</p>
+        </div>
+        <Ph.CaretRight
+          size={18}
+          weight="bold"
+          color="#888888"
+          className="artist-radio-caret"
+        />
+      </div>
       {likedTracks.length > 0 && (
         <div
           className="artist-liked-banner"

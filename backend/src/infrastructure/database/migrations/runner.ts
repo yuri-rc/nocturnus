@@ -9,6 +9,7 @@ import { migration007 } from "./007_plays_telemetry_and_dedup.js";
 import { migration008 } from "./008_retrospective_and_stats.js";
 import { migration009 } from "./009_pi_performance_indexes.js";
 import { migration010 } from "./010_releases.js";
+import { migration011 } from "./011_artist_radio_blacklist_and_gc.js";
 
 const migrations = [
   migration001,
@@ -21,6 +22,7 @@ const migrations = [
   migration008,
   migration009,
   migration010,
+  migration011,
 ];
 
 export function runMigrations(): void {

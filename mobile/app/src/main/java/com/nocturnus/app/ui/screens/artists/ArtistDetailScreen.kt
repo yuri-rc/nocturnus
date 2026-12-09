@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +61,7 @@ fun ArtistDetailScreen(
     onAlbumClick: (String) -> Unit,
     likedTrackIds: Set<String> = emptySet(),
     onArtistFavoritesClick: (String) -> Unit = {},
+    onArtistRadioClick: (String) -> Unit = {},
     onReleaseClick: (String) -> Unit = {},
     refreshSignal: Int = 0,
     modifier: Modifier = Modifier,
@@ -220,6 +222,93 @@ fun ArtistDetailScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+            }
+        }
+
+        item(key = "artist_radio_card", span = { GridItemSpan(2) }) {
+            val radio = state.radio
+            val radioSubtitle = when {
+                radio == null || radio.status == "idle" -> "Toque para gerar uma mix de descoberta"
+                radio.status == "generating" -> "Gerando rádio • ${radio.readyCount}/${radio.targetCount} faixas prontas..."
+                radio.featuredArtists.size >= 2 -> "Com ${radio.featuredArtists[0]}, ${radio.featuredArtists[1]} e mais"
+                radio.featuredArtists.size == 1 -> "Com ${radio.featuredArtists[0]} e mais"
+                else -> "${radio.readyCount} ${if (radio.readyCount == 1) "música" else "músicas"}"
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.horizontalGradient(listOf(BrandAccentSurface, SurfaceElevated)),
+                    )
+                    .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onArtistRadioClick(artistId) },
+                    )
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(modifier = Modifier.size(56.dp)) {
+                    NocturnusCardCover(
+                        src = artist.coverPath,
+                        contentDescription = artist.name,
+                        shape = NocturnusCoverShape.Square,
+                        size = 56.dp,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(BackgroundBase)
+                            .border(2.dp, SurfaceElevated, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.BroadcastBold),
+                            contentDescription = null,
+                            tint = BrandPink,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "RÁDIO",
+                        style = NocturnusTypography.labelSmall,
+                        color = BrandPink,
+                    )
+                    Text(
+                        text = "Rádio de ${artist.name}",
+                        style = NocturnusTypography.titleMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = radioSubtitle,
+                        style = NocturnusTypography.labelMedium,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Icon(
+                    painter = painterResource(NocturnusIcons.CaretRightBold),
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
 

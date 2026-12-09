@@ -77,8 +77,16 @@ export default function Menu() {
           </button>
         </li>
       </ul>
-      {activeProfile && (
-        <div className="menu-profile-footer">
+      <div className="menu-profile-footer">
+        <button
+          type="button"
+          className={`menu-settings-btn ${isActive("/settings") ? "selected" : ""}`}
+          onClick={() => navigate("/settings")}
+        >
+          <Ph.GearSix size={20} weight="bold" />
+          <span>Configurações</span>
+        </button>
+        {activeProfile && (
           <button
             type="button"
             className="menu-profile-btn"
@@ -96,8 +104,8 @@ export default function Menu() {
               <span className="menu-profile-action">Trocar perfil</span>
             </div>
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </nav>
   );
 }
