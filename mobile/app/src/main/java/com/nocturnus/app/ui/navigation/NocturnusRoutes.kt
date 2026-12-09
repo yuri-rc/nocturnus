@@ -21,6 +21,17 @@ object NocturnusRoutes {
     const val RELEASE_DETAIL = "releases/{releaseId}"
     const val DOWNLOAD_SESSION_DETAIL = "downloads/{sessionId}"
 
+    val TOP_LEVEL_ROUTES: Set<String> = setOf(
+        HOME,
+        SEARCH,
+        LIBRARY,
+    )
+
+    fun shouldShowBottomBar(currentRoute: String?): Boolean {
+        val effectiveRoute = currentRoute ?: HOME
+        return effectiveRoute in TOP_LEVEL_ROUTES
+    }
+
     fun albumDetail(albumId: String) = "albums/$albumId"
     fun playlistDetail(playlistId: String) = "playlists/$playlistId"
     fun artistDetail(artistId: String) = "artists/$artistId"
