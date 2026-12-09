@@ -225,4 +225,11 @@ interface NocturnusApiService {
     suspend fun debugGenerateDiscoverWeekly(
         @Body body: Map<String, String> = emptyMap(),
     ): Response<JsonObject>
+
+    @GET("api/radio/autoplay")
+    suspend fun getAutoplayTracks(
+        @Query("seedTrackId") seedTrackId: String,
+        @Query("exclude") exclude: String? = null,
+        @Query("limit") limit: Int = 10,
+    ): Response<JsonObject>
 }

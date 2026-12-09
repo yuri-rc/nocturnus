@@ -10,6 +10,7 @@ import {
   spotifySearchArtist,
   spotifySearchAlbum,
   lrclibGetLyrics,
+  mbLookupIsrcMetadata,
 } from "../../infrastructure/providers/index.js";
 import { config } from "../../config/index.js";
 import { reconcileReleaseAfterTrackDownload } from "./releaseSyncService.js";
@@ -22,6 +23,7 @@ import {
   onWeeklyDiscoveryTrackReady,
   onWeeklyDiscoveryTrackFailed,
 } from "./weeklyDiscoveryService.js";
+import { verifyDownloadedAudio } from "./audioVerificationService.js";
 import type { Job } from "../types/domain.js";
 import path from "path";
 import fs from "fs";
@@ -172,27 +174,71 @@ async function processJob(job: Job): Promise<void> {
   const outDir = path.join(config.downloadsPath, job.id);
   if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
 
-  const result = await downloadAdapter.download(
-    {
-      jobId: job.id,
-      type: payload.type || "track",
-      query: payload.query || {},
-      outputDir: outDir,
-      format: "mp3",
-    },
-    (p) => {
-      currentProgress = p.percent || 0;
-    },
-  );
+  try {
+    const query = payload.query || {};
+    const sourceUrl =
+      typeof payload.sourceUrl === "string" && payload.sourceUrl.trim()
+        ? payload.sourceUrl.trim()
+        : undefined;
 
-  if (result.status === "failed" || result.files.length === 0) {
-    throw new Error(result.errors.join("; ") || "Download failed");
-  }
+    let mbMeta: { recordingIds: string[]; titles: string[] } = {
+      recordingIds: [],
+      titles: [],
+    };
+    let alternateTitles: string[] = [];
 
-  const query = payload.query || {};
-  const file = result.files[0];
-  const isRadioJob = job.type === "radio" || payload.origin === "radio";
-  const entityOrigin: "library" | "radio" = isRadioJob ? "radio" : "library";
+    if (!sourceUrl && typeof query.isrc === "string" && query.isrc.trim()) {
+      mbMeta = await mbLookupIsrcMetadata(query.isrc);
+      const primaryNormalized = (query.title || "").trim().toLowerCase();
+      alternateTitles = mbMeta.titles.filter(
+        (t) => t.trim().toLowerCase() !== primaryNormalized,
+      );
+    }
+
+    const enrichedQuery =
+      alternateTitles.length > 0 ? { ...query, alternateTitles } : query;
+
+    const result = await downloadAdapter.download(
+      {
+        jobId: job.id,
+        type: payload.type || "track",
+        query: enrichedQuery,
+        outputDir: outDir,
+        format: "mp3",
+        ...(sourceUrl ? { sourceUrl } : {}),
+      },
+      (p) => {
+        currentProgress = p.percent || 0;
+      },
+    );
+
+    if (result.status === "failed" || result.files.length === 0) {
+      throw new Error(result.errors.join("; ") || "Download failed");
+    }
+
+    const file = result.files[0];
+    const isRadioJob = job.type === "radio" || payload.origin === "radio";
+    const entityOrigin: "library" | "radio" = isRadioJob ? "radio" : "library";
+
+    if (!sourceUrl) {
+      const verification = await verifyDownloadedAudio(file.path, {
+        title: query.title || "",
+        artist: query.artist || "",
+        trackArtist: query.trackArtist,
+        alternateTitles,
+        recordingIds: mbMeta.recordingIds,
+        duration: query.duration,
+      });
+
+      if (verification.verdict === "mismatch") {
+        console.warn(
+          `[worker] Veto acústico para job ${job.id}: esperado="${query.title}", detectado="${verification.detectedTitle || "unknown"}" (artista="${verification.detectedArtist || "unknown"}", score=${verification.score?.toFixed(2) ?? "?"})`,
+        );
+        throw new Error(
+          `Audio mismatch detected: expected "${query.title}", got "${verification.detectedTitle || "unknown"}" (score ${verification.score?.toFixed(2) ?? "?"})`,
+        );
+      }
+    }
 
   let artist = db
     .prepare("SELECT id, origin FROM artists WHERE name = ? COLLATE NOCASE")
@@ -339,13 +385,13 @@ async function processJob(job: Job): Promise<void> {
 
   let trackId = existingTrack?.id;
   const trackArtistName = query.trackArtist || query.artist || artist.name || null;
+  const finalMountPath = path.join(
+    mountAlbumFolder,
+    path.basename(file.path),
+  );
 
   if (!existingTrack) {
     trackId = generateId();
-    const finalMountPath = path.join(
-      mountAlbumFolder,
-      path.basename(file.path),
-    );
     db.prepare(
       `
       INSERT INTO tracks (id, album_id, title, file_path, track_number, duration, isrc, cover_path, artist_name, origin, created_at)
@@ -366,8 +412,8 @@ async function processJob(job: Job): Promise<void> {
     );
   } else {
     db.prepare(
-      "UPDATE tracks SET cover_path = COALESCE(?, cover_path), artist_name = COALESCE(?, artist_name) WHERE id = ?",
-    ).run(albumCoverUrl, trackArtistName, trackId);
+      "UPDATE tracks SET file_path = ?, cover_path = COALESCE(?, cover_path), artist_name = COALESCE(?, artist_name) WHERE id = ?",
+    ).run(finalMountPath, albumCoverUrl, trackArtistName, trackId);
     if (!isRadioJob && existingTrack.origin === "radio") {
       promoteTrackToLibrary(trackId);
     }
@@ -398,7 +444,6 @@ async function processJob(job: Job): Promise<void> {
       console.warn("[worker] Falha ao reconciliar lançamento:", err?.message || err);
     }
   }
-
   if (isRadioJob && trackId) {
     try {
       if (payload.weeklyDiscoveryId) {
@@ -410,8 +455,9 @@ async function processJob(job: Job): Promise<void> {
       console.warn("[worker] Falha ao vincular faixa na rádio:", err?.message || err);
     }
   }
-
-  try {
-    fs.rmSync(outDir, { recursive: true, force: true });
-  } catch (e) {}
+  } finally {
+    try {
+      fs.rmSync(outDir, { recursive: true, force: true });
+    } catch (e) {}
+  }
 }

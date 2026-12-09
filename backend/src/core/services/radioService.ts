@@ -449,17 +449,20 @@ export async function getSimilarArtistsCached(
   return finalList;
 }
 
-function interleaveByArtist(items: CandidateTrack[]): CandidateTrack[] {
+function interleaveByArtist<T>(
+  items: T[],
+  getArtistNorm: (item: T) => string = (item: any) => item.artistNameNorm || "",
+): T[] {
   const remaining = [...items];
-  const ordered: CandidateTrack[] = [];
+  const ordered: T[] = [];
   let lastArtistNorm = "";
 
   while (remaining.length > 0) {
-    let pickIdx = remaining.findIndex((c) => c.artistNameNorm !== lastArtistNorm);
+    let pickIdx = remaining.findIndex((c) => getArtistNorm(c) !== lastArtistNorm);
     if (pickIdx === -1) pickIdx = 0;
     const [picked] = remaining.splice(pickIdx, 1);
     ordered.push(picked);
-    lastArtistNorm = picked.artistNameNorm;
+    lastArtistNorm = getArtistNorm(picked);
   }
 
   return ordered;
@@ -1048,4 +1051,222 @@ export function saveArtistRadioAsPlaylist(
     ...created,
     track_count: readyTracks.length,
   };
+}
+
+interface AutoplayTrackRow {
+  id: string;
+  album_id: string | null;
+  artist_name: string | null;
+  artist_cover: string | null;
+  album_title: string | null;
+  last_played_at: number | null;
+  _artist_mbid?: string | null;
+  _artist_deezer_id?: number | null;
+  [key: string]: any;
+}
+
+function stripInternalAutoplayFields(row: AutoplayTrackRow): Record<string, any> {
+  const { _artist_mbid, _artist_deezer_id, ...clean } = row;
+  return clean;
+}
+
+export function getAutoplayTracks(
+  userId: string,
+  seedTrackId: string,
+  excludeIds: string[] = [],
+  limit = 10,
+): Array<Record<string, any>> {
+  const db = getDb();
+  const safeLimit = Math.max(1, Math.min(20, Math.floor(Number(limit) || 10)));
+
+  const excludeSet = new Set(
+    excludeIds
+      .slice(0, 50)
+      .map((id) => String(id || "").trim())
+      .filter(Boolean),
+  );
+  excludeSet.add(seedTrackId);
+
+  const seed = db
+    .prepare(
+      `SELECT t.id, t.album_id, COALESCE(t.artist_name, ar.name) AS artist_name,
+              ar.id AS artist_id
+       FROM tracks t
+       LEFT JOIN albums al ON al.id = t.album_id
+       LEFT JOIN artists ar ON ar.id = al.artist_id
+       WHERE t.id = ?`,
+    )
+    .get(seedTrackId) as
+    | {
+        id: string;
+        album_id: string | null;
+        artist_name: string | null;
+        artist_id: string | null;
+      }
+    | undefined;
+
+  const blocked = getBlockedSet(userId);
+  const picked: AutoplayTrackRow[] = [];
+  const pickedIds = new Set<string>();
+
+  const isEligible = (row: AutoplayTrackRow): boolean => {
+    if (!row.id || excludeSet.has(row.id) || pickedIds.has(row.id)) return false;
+    if (
+      isArtistBlocked(
+        blocked,
+        row.artist_name || "",
+        row._artist_mbid,
+        row._artist_deezer_id,
+      )
+    ) {
+      return false;
+    }
+    return true;
+  };
+
+  const baseSelect = `
+    SELECT t.*, al.title AS album_title,
+           COALESCE(t.artist_name, ar.name) AS artist_name,
+           ar.cover_path AS artist_cover,
+           ar.mbid AS _artist_mbid,
+           ar.deezer_id AS _artist_deezer_id
+    FROM tracks t
+    LEFT JOIN albums al ON al.id = t.album_id
+    LEFT JOIN artists ar ON ar.id = al.artist_id
+  `;
+
+  const seedArtistName = seed?.artist_name?.trim() || "";
+  const seedArtistNorm = normalizeArtistName(seedArtistName);
+
+  // Nível 1: Faixas de artistas similares na biblioteca (cache em artist_similarities)
+  if (seedArtistNorm) {
+    const minFetchedAt = nowSeconds() - SIMILARITY_CACHE_TTL_SECONDS;
+    const cachedSimilar = db
+      .prepare(
+        `SELECT target_artist_norm, target_name, target_mbid, target_deezer_id, match_score
+         FROM artist_similarities
+         WHERE source_artist_norm = ? AND fetched_at >= ?
+         ORDER BY match_score DESC
+         LIMIT 40`,
+      )
+      .all(seedArtistNorm, minFetchedAt) as Array<{
+      target_artist_norm: string;
+      target_name: string;
+      target_mbid: string | null;
+      target_deezer_id: number | null;
+      match_score: number;
+    }>;
+
+    if (cachedSimilar.length === 0) {
+      // Aquecimento assíncrono em background sem travar o autoplay atual
+      void getSimilarArtistsCached(
+        seedArtistName,
+        seed?.artist_id || undefined,
+        40,
+      ).catch(() => {});
+    } else {
+      const similarScoreMap = new Map<string, number>();
+      for (const sim of cachedSimilar) {
+        if (
+          !isArtistBlocked(
+            blocked,
+            sim.target_name,
+            sim.target_mbid,
+            sim.target_deezer_id,
+          )
+        ) {
+          similarScoreMap.set(sim.target_artist_norm, sim.match_score);
+        }
+      }
+
+      if (similarScoreMap.size > 0) {
+        const candidates = db
+          .prepare(
+            `${baseSelect}
+             WHERE t.origin = 'library' AND t.file_path IS NOT NULL
+             ORDER BY COALESCE(t.last_played_at, 0) ASC, RANDOM()`,
+          )
+          .all() as AutoplayTrackRow[];
+
+        const matched = candidates
+          .filter((row) => {
+            if (!isEligible(row)) return false;
+            const norm = normalizeArtistName(row.artist_name || "");
+            return similarScoreMap.has(norm);
+          })
+          .sort((a, b) => {
+            const playDiff =
+              (a.last_played_at ?? 0) - (b.last_played_at ?? 0);
+            if (playDiff !== 0) return playDiff;
+            const scoreA =
+              similarScoreMap.get(normalizeArtistName(a.artist_name || "")) ?? 0;
+            const scoreB =
+              similarScoreMap.get(normalizeArtistName(b.artist_name || "")) ?? 0;
+            return scoreB - scoreA;
+          });
+
+        const perArtistCount = new Map<string, number>();
+        for (const row of matched) {
+          if (picked.length >= safeLimit) break;
+          const norm = normalizeArtistName(row.artist_name || "");
+          const count = perArtistCount.get(norm) ?? 0;
+          if (count >= 2) continue;
+          perArtistCount.set(norm, count + 1);
+          picked.push(row);
+          pickedIds.add(row.id);
+        }
+      }
+    }
+  }
+
+  // Nível 2: Outras faixas do mesmo artista (preferindo álbuns diferentes da seed)
+  if (picked.length < safeLimit && seedArtistNorm) {
+    const sameArtistRows = db
+      .prepare(
+        `${baseSelect}
+         WHERE t.origin = 'library'
+           AND t.file_path IS NOT NULL
+           AND (ar.id = ? OR LOWER(COALESCE(t.artist_name, ar.name)) = LOWER(?))
+         ORDER BY CASE WHEN COALESCE(t.album_id, '') != ? THEN 0 ELSE 1 END,
+                  COALESCE(t.last_played_at, 0) ASC,
+                  RANDOM()
+         LIMIT ?`,
+      )
+      .all(
+        seed?.artist_id || "",
+        seedArtistName,
+        seed?.album_id || "",
+        safeLimit * 3,
+      ) as AutoplayTrackRow[];
+
+    for (const row of sameArtistRows) {
+      if (picked.length >= safeLimit) break;
+      if (!isEligible(row)) continue;
+      picked.push(row);
+      pickedIds.add(row.id);
+    }
+  }
+
+  // Nível 3: Fallback aleatório da biblioteca (não bloqueadas e fora de exclude)
+  if (picked.length < safeLimit) {
+    const fallbackRows = db
+      .prepare(
+        `${baseSelect}
+         WHERE t.origin = 'library' AND t.file_path IS NOT NULL
+         ORDER BY COALESCE(t.last_played_at, 0) ASC, RANDOM()
+         LIMIT ?`,
+      )
+      .all(safeLimit * 6 + excludeSet.size) as AutoplayTrackRow[];
+
+    for (const row of fallbackRows) {
+      if (picked.length >= safeLimit) break;
+      if (!isEligible(row)) continue;
+      picked.push(row);
+      pickedIds.add(row.id);
+    }
+  }
+
+  return interleaveByArtist(picked, (t) =>
+    normalizeArtistName(t.artist_name || ""),
+  ).map(stripInternalAutoplayFields);
 }

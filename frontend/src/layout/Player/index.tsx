@@ -10,6 +10,7 @@ import {
   coverUrl,
   getTracksBatch,
   recordPlay,
+  getAutoplayTracks,
 } from "../../api/client";
 import { Track } from "../../screens/Album";
 import { ProgressBar } from "../../components/ProgressBar";
@@ -137,6 +138,7 @@ export function Player() {
   currentTimeRef.current = currentTime;
   const playingRef = useRef(playing);
   playingRef.current = playing;
+  const autoplayInFlightRef = useRef(false);
 
   const displayTrack =
     isController && remoteState?.currentTrack
@@ -1017,6 +1019,49 @@ export function Player() {
           );
           if (nextIdx !== null && playlist[nextIdx]) {
             setPlaying(playlist[nextIdx]);
+          } else if (
+            !isController &&
+            playing &&
+            repeatMode === "off" &&
+            !autoplayInFlightRef.current
+          ) {
+            const seedTrack = playing;
+            const excludeIds = playlist.slice(-30).map((t) => t.id);
+            const fallbackDuration = duration;
+            autoplayInFlightRef.current = true;
+
+            const stopPlaybackNormally = () => {
+              setIsPlaying(false);
+              if (sessionId && !isController) {
+                sendStateUpdate({
+                  currentTrack: buildTrackPayload(seedTrack, fallbackDuration),
+                  currentTime: 0,
+                  isPlaying: false,
+                  queue: playlistRef.current.map((t) => t.id),
+                  repeatMode: repeatModeRef.current,
+                  shuffleEnabled: shuffleEnabledRef.current,
+                });
+              }
+            };
+
+            getAutoplayTracks(seedTrack.id, excludeIds)
+              .then((tracks) => {
+                if (playingRef.current?.id !== seedTrack.id) return;
+                if (tracks.length > 0) {
+                  setPlaylist((prev) => [...prev, ...tracks]);
+                  setPlaying(tracks[0]);
+                } else {
+                  stopPlaybackNormally();
+                }
+              })
+              .catch(() => {
+                if (playingRef.current?.id === seedTrack.id) {
+                  stopPlaybackNormally();
+                }
+              })
+              .finally(() => {
+                autoplayInFlightRef.current = false;
+              });
           } else {
             setIsPlaying(false);
             if (sessionId && !isController) {
