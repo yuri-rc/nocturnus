@@ -522,27 +522,34 @@ fun AlbumDetailScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = false, onClick = {})
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = (track.trackNumber?.takeIf { it > 0 } ?: (index + 1)).toString(),
-                                style = TextStyle(
-                                    fontFamily = OutfitFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 14.sp,
-                                    color = TextSecondary,
-                                ),
+                            Box(
                                 modifier = Modifier
-                                    .width(28.dp)
-                                    .alpha(0.5f),
-                            )
+                                    .width(24.dp)
+                                    .alpha(0.45f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = (track.trackNumber?.takeIf { it > 0 } ?: (index + 1)).toString(),
+                                    style = TextStyle(
+                                        fontFamily = OutfitFontFamily,
+                                        fontWeight = FontWeight.Normal,
+                                        fontSize = 14.sp,
+                                        color = TextSecondary,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                )
+                            }
 
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .alpha(0.5f),
+                                    .alpha(0.45f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
                                     text = track.title,
@@ -556,7 +563,7 @@ fun AlbumDetailScreen(
                                     ),
                                 )
                                 Text(
-                                    text = track.displayArtist,
+                                    text = track.displayArtist.replace("/", ", "),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = TextStyle(
@@ -568,51 +575,57 @@ fun AlbumDetailScreen(
                                 )
                             }
 
-                            Text(
-                                text = track.formattedDuration,
-                                style = TextStyle(
-                                    fontFamily = OutfitFontFamily,
-                                    fontWeight = FontWeight.Normal,
-                                    fontSize = 13.sp,
-                                    color = TextSecondary,
-                                ),
-                                modifier = Modifier
-                                    .padding(end = 4.dp)
-                                    .alpha(0.5f),
-                            )
-
-                            IconButton(
-                                enabled = isServerReachable && !isBusy,
-                                onClick = {
-                                    viewModel.downloadTrackOnServer(track.id, showFeedback)
-                                },
-                                modifier = Modifier.size(36.dp),
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                when {
-                                    isBusy -> {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(20.dp),
-                                            color = BrandPink,
-                                            strokeWidth = 2.dp,
-                                        )
-                                    }
-                                    isFailed -> {
-                                        Icon(
-                                            painter = painterResource(NocturnusIcons.WarningCircleBold),
-                                            contentDescription = "Tentar baixar novamente",
-                                            tint = TextSecondary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                    else -> {
-                                        Icon(
-                                            painter = painterResource(NocturnusIcons.DownloadSimpleBold),
-                                            contentDescription = "Baixar no servidor",
-                                            tint = TextPrimary,
-                                            modifier = Modifier.size(20.dp),
-                                        )
+                                Text(
+                                    text = track.formattedDuration,
+                                    style = TextStyle(
+                                        fontFamily = OutfitFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.sp,
+                                        color = TextPrimary,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    modifier = Modifier.alpha(0.45f),
+                                )
+
+                                IconButton(
+                                    enabled = isServerReachable && !isBusy,
+                                    onClick = {
+                                        viewModel.downloadTrackOnServer(track.id, showFeedback)
+                                    },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    when {
+                                        isBusy -> {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(20.dp),
+                                                color = BrandPink,
+                                                strokeWidth = 2.dp,
+                                            )
+                                        }
+                                        isFailed -> {
+                                            Icon(
+                                                painter = painterResource(NocturnusIcons.WarningCircleBold),
+                                                contentDescription = "Tentar baixar novamente",
+                                                tint = TextSecondary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        else -> {
+                                            Icon(
+                                                painter = painterResource(NocturnusIcons.DownloadSimpleBold),
+                                                contentDescription = "Baixar no servidor",
+                                                tint = TextPrimary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.size(34.dp))
                             }
                         }
                     } else {

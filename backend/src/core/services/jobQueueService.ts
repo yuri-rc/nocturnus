@@ -680,26 +680,31 @@ export async function hydrateAlbumTracklist(
       if (match) {
         const nextDisc =
           match.disc_number && match.disc_number > 1 ? match.disc_number : disc;
+        const nextTrackNumber = match.track_number ?? ext.trackNumber ?? null;
         const needsUpdate =
           nextDisc !== (match.disc_number ?? 1) ||
+          (!match.track_number && Boolean(ext.trackNumber)) ||
           (!match.spotify_id && canUseSpotifyId) ||
           (!match.isrc && Boolean(ext.isrc));
         if (needsUpdate) {
           db.prepare(
             `UPDATE tracks
              SET disc_number = ?,
+                 track_number = COALESCE(track_number, ?),
                  spotify_id = COALESCE(spotify_id, ?),
                  isrc = COALESCE(isrc, ?),
                  duration = COALESCE(duration, ?)
              WHERE id = ?`,
           ).run(
             nextDisc,
+            ext.trackNumber ?? null,
             canUseSpotifyId ? ext.spotifyId : null,
             ext.isrc ?? null,
             ext.duration ?? null,
             match.id,
           );
           match.disc_number = nextDisc;
+          match.track_number = nextTrackNumber;
           updated++;
         }
       } else {
@@ -739,7 +744,7 @@ export async function hydrateAlbumTracklist(
   return { inserted, updated };
 }
 
-const BACKFILL_KEY = "backfill_disc_number_v1";
+const BACKFILL_KEY = "backfill_disc_number_v2";
 let backfillRunning = false;
 
 export async function runDiscNumberBackfill(opts?: {
@@ -764,14 +769,18 @@ export async function runDiscNumberBackfill(opts?: {
       }
     }
 
-    // Prioridade 1: álbuns com colisão de track_number
+    // Prioridade 1: álbuns com colisão de track_number ou faixas com track_number NULL
     const priority1 = db
       .prepare(
         `SELECT DISTINCT album_id
          FROM tracks
          WHERE track_number IS NOT NULL
          GROUP BY album_id, track_number
-         HAVING COUNT(*) > 1`,
+         HAVING COUNT(*) > 1
+         UNION
+         SELECT DISTINCT album_id
+         FROM tracks
+         WHERE track_number IS NULL`,
       )
       .all() as Array<{ album_id: string }>;
 
@@ -858,12 +867,19 @@ export async function runDiscNumberBackfill(opts?: {
             )
             .get(albumId),
         );
+        const hasNullTrackNumber = Boolean(
+          db
+            .prepare(
+              "SELECT 1 FROM tracks WHERE album_id = ? AND track_number IS NULL LIMIT 1",
+            )
+            .get(albumId),
+        );
         const trackCountRow = db
           .prepare("SELECT COUNT(*) AS cnt FROM tracks WHERE album_id = ?")
           .get(albumId) as { cnt: number };
 
         if (
-          (hasCollision || trackCountRow.cnt <= 2) &&
+          (hasCollision || hasNullTrackNumber || trackCountRow.cnt <= 2) &&
           album.title &&
           album.title !== "Unknown" &&
           album.title !== "Single"
