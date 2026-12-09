@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ### Changed
 - **Mobile (`mobile/`):** Restricted `NocturnusBottomBar` visibility strictly to the 3 top-level tabs (`HOME`, `SEARCH`, `LIBRARY`) via `NocturnusRoutes.shouldShowBottomBar` allowlist, centralized `navigationBarsPadding()` in `NocturnusMainScaffold` `bottomBar` slot so `MiniPlayer` stays anchored above system insets in secondary screens, and added `BottomBarVisibilityTest`.
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Refined `Artist`, `Home`, `Settings`, `DiscoverWeekly`, and Artist Radio (`Radio/index.tsx`, `ArtistRadioScreen.kt`) layouts, restoring standard `TextPrimary` contrast on the Radio Shuffle button and moving secondary Radio actions (`Refresh` and `Save as playlist`) into an overflow menu.
 
 ### Fixed
 - **Backend (`backend/`):** Fixed Artist Radio mix generation, discovery fallback, and organic ordering in `radioService.ts` (sending local similar artists with 0 tracks on disk to discovery, isolating Deezer → Last.fm fallback with `target_deezer_id` caching and burst delay, removing the `.slice(0, 14)` cutoff, expanding similar-artist compensation up to `6/artist` before capping seed tracks at `MAX_SEED_TRACKS = 16`, and replacing greedy interleaving with proportional spaced distribution in `interleaveByArtist`).
@@ -31,6 +32,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ### Alterado
 - **Mobile (`mobile/`):** Restrita a visibilidade da `NocturnusBottomBar` exclusivamente às 3 abas raiz (`HOME`, `SEARCH`, `LIBRARY`) via allowlist `NocturnusRoutes.shouldShowBottomBar`, centralizado `navigationBarsPadding()` no slot `bottomBar` de `NocturnusMainScaffold` para manter o `MiniPlayer` acima dos insets do sistema em telas secundárias, e adicionada a suíte `BottomBarVisibilityTest`.
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Refinado o layout das telas `Artist`, `Home`, `Settings`, `DiscoverWeekly` e Rádio do Artista (`Radio/index.tsx`, `ArtistRadioScreen.kt`), restaurando o contraste padrão (`TextPrimary`) no botão Shuffle da Rádio e movendo ações secundárias (`Atualizar rádio` e `Salvar como playlist`) para o menu `...`.
 
 ### Corrigido
 - **Backend (`backend/`):** Corrigida a geração do mix, fallback de descoberta e ordenação orgânica da Rádio do Artista em `radioService.ts` (enviando artistas similares locais sem faixas em disco para descoberta, isolando fallback Deezer → Last.fm com cache de `target_deezer_id` e espaçamento entre chamadas, removendo o corte `.slice(0, 14)`, ampliando a compensação de similares até `6/artista` antes de limitar a semente em `MAX_SEED_TRACKS = 16`, e substituindo a intercalação gulosa por distribuição espaçada proporcional em `interleaveByArtist`).

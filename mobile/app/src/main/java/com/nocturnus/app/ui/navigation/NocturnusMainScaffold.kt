@@ -297,8 +297,6 @@ fun NocturnusMainScaffold(
                                 }
                             }
                         },
-                        isDeviceModalOpen = isDeviceSheetOpen,
-                        onOpenDevices = { isDeviceSheetOpen = true },
                         onOpenSettings = { navController.navigate(NocturnusRoutes.SETTINGS) },
                         activeProfile = activeProfile,
                         onOpenProfileSelector = { isProfileSelectorOpen = true },
@@ -471,6 +469,9 @@ fun NocturnusMainScaffold(
                         artistId = artistId,
                         playbackManager = playbackManager,
                         onBack = { navController.popBackStack() },
+                        onOpenHeaderMenu = { target ->
+                            contextMenuTarget = target
+                        },
                         onOpenTrackMenu = { track, seedArtistName ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(
                                 track = track,
@@ -547,6 +548,9 @@ fun NocturnusMainScaffold(
                                 canBlockArtist = true,
                             )
                         },
+                        onOpenHeaderMenu = { target ->
+                            contextMenuTarget = target
+                        },
                         onFeedback = { msg -> showFeedback(msg) },
                         onPlaylistSaved = { libraryRefreshSignal++ },
                         refreshSignal = discoverWeeklyRefreshSignal,
@@ -580,6 +584,7 @@ fun NocturnusMainScaffold(
                 is ContextMenuTarget.PlaylistTarget -> OfflineTargetType.PLAYLIST to activeTarget.playlist.id
                 is ContextMenuTarget.FavoritesTarget -> OfflineTargetType.FAVORITES to "favorites"
                 is ContextMenuTarget.ArtistFavoritesTarget -> OfflineTargetType.ARTIST_FAVORITES to activeTarget.artist.id
+                is ContextMenuTarget.RadioTarget -> OfflineTargetType.RADIO to "radio"
             }
             val offlineState by if (AppDependencies.isOfflineInitialized) {
                 remember(currentUserId, offlineTargetKey) {
@@ -684,6 +689,7 @@ fun NocturnusMainScaffold(
                             }
                         }
                     }
+                    is ContextMenuTarget.RadioTarget -> Unit
                 }
             }
 
@@ -730,7 +736,7 @@ fun NocturnusMainScaffold(
                     is ContextMenuTarget.PlaylistTarget -> ({ playlistFilterTrigger++ })
                     is ContextMenuTarget.FavoritesTarget -> ({ favoritesFilterTrigger++ })
                     is ContextMenuTarget.ArtistFavoritesTarget -> ({ artistFavoritesFilterTrigger++ })
-                    is ContextMenuTarget.TrackTarget -> null
+                    is ContextMenuTarget.TrackTarget, is ContextMenuTarget.RadioTarget -> null
                 },
                 onRemoveFromPlaylist = { playlistId, trackId ->
                     scope.launch {
@@ -971,6 +977,7 @@ fun NocturnusMainScaffold(
                                     }
                                 }
                             }
+                            is ContextMenuTarget.RadioTarget -> Unit
                         }
                     }
                 },
