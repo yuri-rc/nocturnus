@@ -71,6 +71,12 @@ export const config = {
   spotifyClientSecret: env("SPOTIFY_CLIENT_SECRET"),
   lastfmApiKey: env("LASTFM_API_KEY"),
   acoustidApiKey: env("ACOUST_ID_API_KEY"),
+  audioVerifyEnabled: envBool("AUDIO_VERIFY_ENABLED", true),
+  audioVerifyMinScore: Math.min(
+    1,
+    Math.max(0.5, Number(process.env.AUDIO_VERIFY_MIN_SCORE || "0.85") || 0.85),
+  ),
+  audioVerifyTimeoutMs: Math.max(1000, envInt("AUDIO_VERIFY_TIMEOUT_MS", 8000)),
   coverUrlBase: env("COVER_URL_BASE", "/covers"),
   cleanupEnabled: envBool("CLEANUP_ENABLED", true),
   cleanupDays: envInt("CLEANUP_DAYS", 30),
