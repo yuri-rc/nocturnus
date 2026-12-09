@@ -237,27 +237,35 @@ export function RadioComponent() {
                 <Ph.Shuffle size={20} weight="bold" />
               </button>
 
-              <button
-                type="button"
-                className="radio-secondary-btn"
-                disabled={isGenerating || submitting}
-                onClick={handleGenerate}
-              >
-                <Ph.ArrowCounterClockwise size={18} weight="bold" />
-                <span>Atualizar rádio</span>
-              </button>
-
-              {isReady && (
-                <button
-                  type="button"
-                  className="radio-secondary-btn"
-                  disabled={savingPlaylist || tracks.length === 0}
-                  onClick={handleSaveAsPlaylist}
-                >
-                  <Ph.Playlist size={18} weight="bold" />
-                  <span>{savingPlaylist ? "Salvando..." : "Salvar como playlist"}</span>
-                </button>
-              )}
+              <DropdownMenu>
+                <DropdownMenu.Trigger>
+                  <button
+                    type="button"
+                    className="playlist-icon-button"
+                    title="Mais opções"
+                  >
+                    <Ph.DotsThree size={20} weight="bold" />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content align="left">
+                  <DropdownMenu.Item
+                    icon={<Ph.ArrowCounterClockwise size={16} weight="bold" />}
+                    disabled={isGenerating || submitting}
+                    onClick={handleGenerate}
+                  >
+                    Atualizar rádio
+                  </DropdownMenu.Item>
+                  {isReady && (
+                    <DropdownMenu.Item
+                      icon={<Ph.Playlist size={16} weight="bold" />}
+                      disabled={savingPlaylist || tracks.length === 0}
+                      onClick={handleSaveAsPlaylist}
+                    >
+                      {savingPlaylist ? "Salvando..." : "Salvar como playlist"}
+                    </DropdownMenu.Item>
+                  )}
+                </DropdownMenu.Content>
+              </DropdownMenu>
             </div>
           )}
         </div>

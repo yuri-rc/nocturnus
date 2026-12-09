@@ -27,108 +27,6 @@
     }
   }
 
-  .artist-radio-card {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    height: 84px;
-    box-sizing: border-box;
-    background: linear-gradient(90deg, #521a41 0%, #202020 100%);
-    border: 1px solid #2a2a2a;
-    border-radius: 12px;
-    padding: 12px 16px;
-    max-width: 480px;
-    cursor: pointer;
-    transition: filter 0.15s ease, border-color 0.15s ease;
-
-    &:hover {
-      filter: brightness(1.08);
-      border-color: #3a3a3a;
-    }
-  }
-
-  .artist-radio-avatar-wrap {
-    position: relative;
-    width: 56px;
-    height: 56px;
-    flex-shrink: 0;
-  }
-
-  .artist-radio-avatar {
-    width: 56px;
-    height: 56px;
-    border-radius: 8px;
-    object-fit: cover;
-    display: block;
-  }
-
-  .artist-radio-avatar-fallback {
-    width: 56px;
-    height: 56px;
-    border-radius: 8px;
-    background-color: #202020;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .artist-radio-badge {
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background-color: #151515;
-    border: 2px solid #202020;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .artist-radio-texts {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .artist-radio-label {
-    font-family: "Outfit", sans-serif;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.6px;
-    text-transform: uppercase;
-    color: #fd59ca;
-  }
-
-  .artist-radio-title {
-    font-family: "Outfit", sans-serif;
-    font-size: 16px;
-    font-weight: 600;
-    color: #ffffff;
-    margin: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .artist-radio-subtitle {
-    font-family: "Outfit", sans-serif;
-    font-size: 12px;
-    font-weight: 500;
-    color: #888888;
-    margin: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .artist-radio-caret {
-    flex-shrink: 0;
-  }
-
   .artist-liked-banner {
     display: flex;
     align-items: center;
@@ -268,5 +166,11 @@
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.5px;
+  }
+
+  .artist-radio-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
 }
