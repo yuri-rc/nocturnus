@@ -1,6 +1,8 @@
 package com.nocturnus.app.data.api
 
 import com.google.gson.JsonObject
+import com.nocturnus.app.data.model.ExternalAlbumDetail
+import com.nocturnus.app.data.model.ExternalArtistDetail
 import com.nocturnus.app.data.model.RetrospectiveAvailableResponse
 import com.nocturnus.app.data.model.RetrospectiveDetailResponse
 import com.nocturnus.app.data.model.RetrospectivePayload
@@ -120,6 +122,12 @@ interface NocturnusApiService {
 
     @GET("api/search")
     suspend fun search(@Query("q") query: String): Response<JsonObject>
+
+    @GET("api/search/external/artists/{externalId}")
+    suspend fun getExternalArtist(@Path("externalId") externalId: String): Response<ExternalArtistDetail>
+
+    @GET("api/search/external/albums/{externalId}")
+    suspend fun getExternalAlbum(@Path("externalId") externalId: String): Response<ExternalAlbumDetail>
 
     @GET("api/downloads/sessions")
     suspend fun getDownloadSessions(): Response<JsonObject>

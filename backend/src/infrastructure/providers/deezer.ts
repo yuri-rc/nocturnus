@@ -47,6 +47,26 @@ export async function deezerSearchArtists(
   return Array.isArray(data?.data) ? data.data : [];
 }
 
+export async function deezerSearchAlbums(
+  query: string,
+  limit = 10,
+): Promise<any[]> {
+  const data = await deezerFetchJson(
+    `${BASE}/search/album?q=${encodeURIComponent(query)}&limit=${limit}`,
+  );
+  return Array.isArray(data?.data) ? data.data : [];
+}
+
+export async function deezerSearchTracks(
+  query: string,
+  limit = 10,
+): Promise<any[]> {
+  const data = await deezerFetchJson(
+    `${BASE}/search/track?q=${encodeURIComponent(query)}&limit=${limit}`,
+  );
+  return Array.isArray(data?.data) ? data.data : [];
+}
+
 export async function deezerGetArtistAlbums(
   artistId: string,
   limit = 25,

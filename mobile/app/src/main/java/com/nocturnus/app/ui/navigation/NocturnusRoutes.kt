@@ -20,6 +20,8 @@ object NocturnusRoutes {
     const val ARTIST_RADIO = "artists/{artistId}/radio"
     const val RELEASE_DETAIL = "releases/{releaseId}"
     const val DOWNLOAD_SESSION_DETAIL = "downloads/{sessionId}"
+    const val EXTERNAL_ARTIST = "external/artists/{externalId}"
+    const val EXTERNAL_ALBUM = "external/albums/{externalId}"
 
     fun albumDetail(albumId: String) = "albums/$albumId"
     fun playlistDetail(playlistId: String) = "playlists/$playlistId"
@@ -28,4 +30,6 @@ object NocturnusRoutes {
     fun artistRadio(artistId: String) = "artists/$artistId/radio"
     fun releaseDetail(releaseId: String) = "releases/$releaseId"
     fun downloadSessionDetail(sessionId: String) = "downloads/${Uri.encode(sessionId)}"
+    fun externalArtist(externalId: String) = "external/artists/${Uri.encode(externalId)}"
+    fun externalAlbum(externalId: String) = "external/albums/${Uri.encode(externalId)}"
 }

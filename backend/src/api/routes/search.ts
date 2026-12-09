@@ -4,7 +4,10 @@ import {
   searchArtist,
   searchAlbum,
   searchTrack,
+  getExternalArtistCatalog,
+  getExternalAlbumCatalog,
 } from "../../infrastructure/providers/index.js";
+import { rankSearchGroup } from "../../core/services/searchRanking.js";
 
 type ExternalDownloadStatus = "downloaded" | "downloading" | "queued";
 
@@ -315,6 +318,7 @@ export async function searchRoutes(app: FastifyInstance) {
                  SELECT 1 FROM tracks t
                  WHERE t.album_id = al.id
                    AND t.file_path IS NOT NULL
+                   AND t.origin = 'library'
                    AND LOWER(t.title) LIKE LOWER(?)
                )
              )
@@ -356,16 +360,65 @@ export async function searchRoutes(app: FastifyInstance) {
       searchAlbum(q),
       searchTrack(q),
     ]);
+    const rawArtists = (ar.status === "fulfilled" ? ar.value : []).map((a) => ({
+      ...a,
+      externalId: a.externalId || a.spotifyId,
+    }));
     const rawAlbums = al.status === "fulfilled" ? al.value : [];
     const rawTracks = tr.status === "fulfilled" ? tr.value : [];
     const enriched = enrichExternalResults(db, rawAlbums, rawTracks);
 
-    const external = {
-      artists: ar.status === "fulfilled" ? ar.value : [],
+    const rankedLocal = rankSearchGroup(trimmedQ, local as {
+      artists: Array<{ name?: string | null }>;
+      albums: Array<{ title?: string | null; artist_name?: string | null }>;
+      tracks: Array<{ title?: string | null; artist_name?: string | null; album_title?: string | null }>;
+    });
+    const rankedExternal = rankSearchGroup(trimmedQ, {
+      artists: rawArtists,
       albums: enriched.albums,
       tracks: enriched.tracks,
-    };
+    });
 
-    return { query: q, local, external };
+    return { query: q, local: rankedLocal, external: rankedExternal };
+  });
+
+  app.get("/external/artists/:externalId", async (req, rep) => {
+    const { externalId } = req.params as { externalId: string };
+    const id = String(externalId || "").trim();
+    if (!id) return rep.code(400).send({ error: "externalId is required" });
+
+    try {
+      const catalog = await getExternalArtistCatalog(id);
+      const db = getDb();
+      const enriched = enrichExternalResults(db, catalog.albums, []);
+      return {
+        artist: catalog.artist,
+        albums: enriched.albums,
+      };
+    } catch (err: any) {
+      return rep
+        .code(502)
+        .send({ error: err?.message || "Failed to load external artist" });
+    }
+  });
+
+  app.get("/external/albums/:externalId", async (req, rep) => {
+    const { externalId } = req.params as { externalId: string };
+    const id = String(externalId || "").trim();
+    if (!id) return rep.code(400).send({ error: "externalId is required" });
+
+    try {
+      const catalog = await getExternalAlbumCatalog(id);
+      const db = getDb();
+      const enriched = enrichExternalResults(db, [catalog.album], catalog.tracks);
+      return {
+        album: enriched.albums[0] || catalog.album,
+        tracks: enriched.tracks,
+      };
+    } catch (err: any) {
+      return rep
+        .code(502)
+        .send({ error: err?.message || "Failed to load external album" });
+    }
   });
 }
