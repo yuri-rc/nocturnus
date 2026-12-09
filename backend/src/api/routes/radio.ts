@@ -6,10 +6,48 @@ import {
   getBlockedArtists,
   blockArtistForUser,
   unblockArtistForUser,
+  getAutoplayTracks,
 } from "../../core/services/radioService.js";
 
 export async function radioRoutes(app: FastifyInstance) {
   const uid = (req: any): string => req.userId;
+
+  // GET /api/radio/autoplay
+  app.get("/autoplay", async (req, rep) => {
+    const {
+      seedTrackId,
+      exclude,
+      limit = "10",
+    } = (req.query as {
+      seedTrackId?: string;
+      exclude?: string;
+      limit?: string;
+    }) || {};
+
+    if (!seedTrackId?.trim()) {
+      return rep.code(400).send({ error: "seedTrackId is required" });
+    }
+
+    const excludeIds = exclude
+      ? exclude
+          .split(",")
+          .map((id) => id.trim())
+          .filter(Boolean)
+          .slice(0, 50)
+      : [];
+    const parsedLimit = Math.max(
+      1,
+      Math.min(20, parseInt(String(limit || "10"), 10) || 10),
+    );
+
+    const tracks = getAutoplayTracks(
+      uid(req),
+      seedTrackId.trim(),
+      excludeIds,
+      parsedLimit,
+    );
+    return rep.send({ tracks });
+  });
 
   // GET /api/radio/artist/:artistId
   app.get("/artist/:artistId", async (req, rep) => {

@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Added
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added continuous Autoplay at the end of the queue (`GET /api/radio/autoplay`, `getAutoplayTracks` in `radioService.ts`, Desktop `Player/index.tsx` and Android `PlaybackManager.kt`) using 3-tier local library selection (cached `artist_similarities` with async background warmup on miss → same artist different album → random library fallback), strictly respecting `origin = 'library'`, `user_blocked_artists`, `exclude` history, `repeatMode === "off"`, `player`-only WS session role, and offline silent fallback without any UI toggle or automatic downloads.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added Artist Radio (`011_artist_radio_blacklist_and_gc`, `radioService`, `radioGcService`, `/api/radio/*`) with 30-day Last.fm/Deezer similarity caching, balanced ~50-track mix with anti-repetition penalty (`radio_history`), asynchronous `type = 'radio'` download prioritization behind manual downloads, strict `'library'` vs `'radio'` isolation with automatic promotion on like/playlist save, multi-user Garbage Collector via `StorageAdapter.deleteTrack`, per-user artist blacklist (`user_blocked_artists`), Artist Radio screens on Desktop (`/artists/:artistId/radio`) and Android (`ArtistRadioScreen` with `OfflineTargetType.RADIO`), and global Settings screen (`/settings`, `SettingsScreen`) for managing hidden artists.
 
 ### Fixed
@@ -16,6 +17,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 <summary>🇧🇷 Português</summary>
 
 ### Adicionado
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Adicionado Autoplay contínuo ao fim da fila (`GET /api/radio/autoplay`, `getAutoplayTracks` em `radioService.ts`, Desktop `Player/index.tsx` e Android `PlaybackManager.kt`) com seleção local em 3 níveis (cache `artist_similarities` com aquecimento assíncrono em miss → mesmo artista de outro álbum → fallback aleatório da biblioteca), respeitando estritamente `origin = 'library'`, `user_blocked_artists`, histórico `exclude`, `repeatMode === "off"`, papel `player` em sessão WS e fallback silencioso offline, sem toggle na UI nem downloads automáticos.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Adicionada a Rádio do Artista (`011_artist_radio_blacklist_and_gc`, `radioService`, `radioGcService`, `/api/radio/*`) com cache de similaridade de 30 dias (Last.fm/Deezer), seleção balanceada de ~50 faixas com penalidade anti-repetição (`radio_history`), priorização de downloads manuais sobre jobs `type = 'radio'`, isolamento estrito `'library'` vs `'radio'` com promoção automática ao curtir/salvar em playlist, Lixeiro automático (GC) multiusuário via `StorageAdapter.deleteTrack`, blacklist de artistas por usuário (`user_blocked_artists`), telas da Rádio no Desktop (`/artists/:artistId/radio`) e Android (`ArtistRadioScreen` com `OfflineTargetType.RADIO`), e tela global de Configurações (`/settings`, `SettingsScreen`) para gerenciar artistas ocultos.
 
 ### Corrigido

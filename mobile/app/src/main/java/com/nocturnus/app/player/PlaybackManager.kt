@@ -175,6 +175,8 @@ class PlaybackManager private constructor(
     private val inFlightTrackIds = ConcurrentHashMap.newKeySet<String>()
     private var exoWindowStartIndex: Int = 0
     private var originalQueueSnapshot: List<Track>? = null
+    @Volatile
+    private var autoplayInFlight: Boolean = false
 
     @Volatile private var activePlayTrackId: String? = null
     @Volatile private var activePlayDurationMs: Long = 0L
@@ -492,8 +494,44 @@ class PlaybackManager private constructor(
             }
             else -> {
                 flushActivePlay(final = true)
-                _isPlaying.value = false
-                broadcastStateToWs()
+                val seed = _currentTrack.value
+                val isOnline = !AppDependencies.isOfflineInitialized ||
+                    AppDependencies.reachabilityMonitor.isServerReachable.value
+                if (isController || autoplayInFlight || seed == null || !isOnline) {
+                    _isPlaying.value = false
+                    broadcastStateToWs()
+                } else {
+                    autoplayInFlight = true
+                    val excludeIds = q.takeLast(30).map { it.id }
+                    scope.launch {
+                        try {
+                            val nextTracks = repository.getAutoplayTracks(seed.id, excludeIds)
+                            if (
+                                !isController &&
+                                _currentTrack.value?.id == seed.id &&
+                                _currentIndex.value == idx &&
+                                nextTracks.isNotEmpty()
+                            ) {
+                                val startIdx = _queue.value.size
+                                _queue.value = _queue.value + nextTracks
+                                if (_shuffleEnabled.value && originalQueueSnapshot != null) {
+                                    originalQueueSnapshot = originalQueueSnapshot!! + nextTracks
+                                }
+                                playQueueIndex(startIdx, fromRemoteCommand = false)
+                            } else if (_currentTrack.value?.id == seed.id && _currentIndex.value == idx) {
+                                _isPlaying.value = false
+                                broadcastStateToWs()
+                            }
+                        } catch (_: Exception) {
+                            if (_currentTrack.value?.id == seed.id && _currentIndex.value == idx) {
+                                _isPlaying.value = false
+                                broadcastStateToWs()
+                            }
+                        } finally {
+                            autoplayInFlight = false
+                        }
+                    }
+                }
             }
         }
     }

@@ -1439,3 +1439,26 @@ export async function unblockArtist(artistNameNorm: string): Promise<void> {
     `/api/radio/blocked-artists/${encodeURIComponent(artistNameNorm)}`,
   );
 }
+
+export async function getAutoplayTracks(
+  seedTrackId: string,
+  excludeIds: string[],
+  limit = 10,
+): Promise<AppTrack[]> {
+  const params = new URLSearchParams({
+    seedTrackId,
+    limit: String(limit),
+  });
+  if (excludeIds.length > 0) {
+    params.set("exclude", excludeIds.slice(-50).join(","));
+  }
+  const { data } = await http.get(`/api/radio/autoplay?${params.toString()}`);
+  const rawTracks = Array.isArray(data?.tracks) ? data.tracks : [];
+  return rawTracks.map((t: any) =>
+    mapTrack(t, {
+      artistName: t.artist_name || "Desconhecido",
+      albumTitle: t.album_title || "",
+      artistCoverPath: t.artist_cover ? coverUrl(t.artist_cover) : undefined,
+    }),
+  );
+}
