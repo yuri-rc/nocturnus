@@ -1541,17 +1541,27 @@ class NocturnusRepository {
         }
     }
 
-    private fun searchOffline(query: String): Result<Pair<List<SearchItem>, List<SearchItem>>> {
+    private fun searchOffline(query: String): Result<SearchResponsePayload> {
         val q = query.trim().lowercase()
         if (!AppDependencies.isOfflineInitialized || q.isBlank()) {
-            return Result.success(Pair(emptyList(), emptyList()))
+            return Result.success(
+                SearchResponsePayload(
+                    local = SearchGroupPayload(emptyList()),
+                    external = SearchGroupPayload(emptyList()),
+                )
+            )
         }
         val db = AppDependencies.offlineDb
         val dm = AppDependencies.offlineDownloadManager
         val uid = ApiClient.userId
         val downloadedIds = db.getDownloadedTrackIds()
         if (downloadedIds.isEmpty()) {
-            return Result.success(Pair(emptyList(), emptyList()))
+            return Result.success(
+                SearchResponsePayload(
+                    local = SearchGroupPayload(emptyList()),
+                    external = SearchGroupPayload(emptyList()),
+                )
+            )
         }
 
         val allDownloadedTracks = db.getAllTracks()
@@ -1671,36 +1681,53 @@ class NocturnusRepository {
             addRelatedArtist(ranked.record.artistId, ranked.record.artistName, 4)
         }
 
-        val items = mutableListOf<SearchItem>()
-        artistsMap.values
+        val artistItems = artistsMap.values
             .sortedWith(compareBy<Pair<Int, SearchItem.ArtistItem>> { it.first }.thenBy { it.second.name.lowercase() })
-            .forEach { items.add(it.second) }
-        albumsMap.values
+            .map { it.second }
+        val albumItems = albumsMap.values
             .sortedWith(compareBy<Pair<Int, SearchItem.AlbumItem>> { it.first }.thenBy { it.second.title.lowercase() })
-            .forEach { items.add(it.second) }
-        matchedTracks.forEach { ranked ->
+            .map { it.second }
+        val trackItems = matchedTracks.map { ranked ->
             val t = ranked.record.toTrack()
-            items.add(
-                SearchItem.TrackItem(
-                    id = t.id,
-                    title = t.title,
-                    artist = t.displayArtist,
-                    album = t.displayAlbum,
-                    cover = t.coverPath,
-                    isrc = null,
-                    duration = t.duration,
-                    albumId = t.album?.id,
-                    local = true,
-                    localAlbumId = t.album?.id,
-                    localTrackId = t.id
-                )
+            SearchItem.TrackItem(
+                id = t.id,
+                title = t.title,
+                artist = t.displayArtist,
+                album = t.displayAlbum,
+                cover = t.coverPath,
+                isrc = null,
+                duration = t.duration,
+                albumId = t.album?.id,
+                local = true,
+                localAlbumId = t.album?.id,
+                localTrackId = t.id
             )
         }
 
-        return Result.success(Pair(items, emptyList()))
+        val ranked = com.nocturnus.app.ui.screens.search.SearchRanking.rankOfflineResults(
+            query = query,
+            artists = artistItems,
+            albums = albumItems,
+            tracks = trackItems,
+        )
+        val items = mutableListOf<SearchItem>().apply {
+            addAll(ranked.artists)
+            addAll(ranked.albums)
+            addAll(ranked.tracks)
+        }
+
+        return Result.success(
+            SearchResponsePayload(
+                local = SearchGroupPayload(
+                    items = items,
+                    sectionOrder = ranked.sectionOrder.map { it.wireKey },
+                ),
+                external = SearchGroupPayload(items = emptyList()),
+            )
+        )
     }
 
-    suspend fun search(query: String): Result<Pair<List<SearchItem>, List<SearchItem>>> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String): Result<SearchResponsePayload> = withContext(Dispatchers.IO) {
         if (!isReachable()) {
             return@withContext searchOffline(query)
         }
@@ -1711,9 +1738,9 @@ class NocturnusRepository {
                 val body = res.body()!!
                 val localGroup = if (body.has("local") && body.get("local").isJsonObject) body.getAsJsonObject("local") else null
                 val externalGroup = if (body.has("external") && body.get("external").isJsonObject) body.getAsJsonObject("external") else null
-                val localItems = parseSearchGroup(localGroup, isLocal = true)
-                val externalItems = parseSearchGroup(externalGroup, isLocal = false)
-                return@withContext Result.success(Pair(localItems, externalItems))
+                val localPayload = parseSearchGroup(localGroup, isLocal = true)
+                val externalPayload = parseSearchGroup(externalGroup, isLocal = false)
+                return@withContext Result.success(SearchResponsePayload(localPayload, externalPayload))
             }
             Result.failure(IllegalStateException("Erro HTTP ${res.code()} na busca"))
         } catch (e: Exception) {
@@ -1725,19 +1752,70 @@ class NocturnusRepository {
         }
     }
 
-    private fun parseSearchGroup(group: JsonObject?, isLocal: Boolean): List<SearchItem> {
-        if (group == null) return emptyList()
+    suspend fun getExternalArtist(externalId: String): Result<ExternalArtistDetail> = withContext(Dispatchers.IO) {
+        try {
+            val res = api.getExternalArtist(externalId)
+            markSuccess()
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(IllegalStateException("Erro HTTP ${res.code()} ao carregar artista externo"))
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun getExternalAlbum(externalId: String): Result<ExternalAlbumDetail> = withContext(Dispatchers.IO) {
+        try {
+            val res = api.getExternalAlbum(externalId)
+            markSuccess()
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                Result.success(body)
+            } else {
+                Result.failure(IllegalStateException("Erro HTTP ${res.code()} ao carregar álbum externo"))
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            Result.failure(e)
+        }
+    }
+
+    private fun parseSearchGroup(group: JsonObject?, isLocal: Boolean): SearchGroupPayload {
+        if (group == null) return SearchGroupPayload(emptyList())
         val items = mutableListOf<SearchItem>()
+
+        val sectionOrder = if (group.has("sectionOrder") && group.get("sectionOrder").isJsonArray) {
+            group.getAsJsonArray("sectionOrder").mapNotNull {
+                if (it.isJsonPrimitive) it.asString else null
+            }
+        } else {
+            listOf("artists", "albums", "tracks")
+        }
 
         val artists = if (group.has("artists") && group.get("artists").isJsonArray) group.getAsJsonArray("artists") else null
         artists?.forEach {
             if (it.isJsonObject) {
                 val a = it.asJsonObject
                 val id = a.optNullableString("id")
+                val spotifyId = a.optNullableString("spotifyId")
+                val externalId = a.optNullableString("externalId") ?: spotifyId
                 val name = a.optString("name")
                 val rawImg = a.optNullableString("cover_path") ?: a.optNullableString("image")
                 val img = if (!rawImg.isNullOrBlank()) ApiClient.coverUrl(rawImg) else null
-                items.add(SearchItem.ArtistItem(id = id, name = name, image = img, local = isLocal))
+                items.add(
+                    SearchItem.ArtistItem(
+                        id = id,
+                        externalId = externalId,
+                        spotifyId = spotifyId,
+                        name = name,
+                        image = img,
+                        local = isLocal,
+                    )
+                )
             }
         }
 
@@ -1751,6 +1829,10 @@ class NocturnusRepository {
                 val rawCover = al.optNullableString("cover_path") ?: al.optNullableString("image")
                 val cover = ApiClient.coverUrl(rawCover, albumId = id)
                 val spotifyId = al.optNullableString("spotifyId")
+                val externalId = al.optNullableString("externalId") ?: spotifyId
+                val albumType = al.optNullableString("albumType")
+                val totalTracks = al.optNullableInt("totalTracks") ?: al.optNullableInt("trackCount")
+                val releaseDate = al.optNullableString("releaseDate")
                 val downloadStatus = al.optNullableString("downloadStatus")
                 val localAlbumId = al.optNullableString("localAlbumId")
                 items.add(
@@ -1759,7 +1841,11 @@ class NocturnusRepository {
                         title = title,
                         artist = artist,
                         cover = cover,
+                        externalId = externalId,
                         spotifyId = spotifyId,
+                        albumType = albumType,
+                        totalTracks = totalTracks,
+                        releaseDate = releaseDate,
                         local = isLocal,
                         downloadStatus = downloadStatus,
                         localAlbumId = localAlbumId
@@ -1779,6 +1865,7 @@ class NocturnusRepository {
                 val rawCover = t.optNullableString("cover_path") ?: t.optNullableString("image") ?: t.optNullableString("albumImage")
                 val cover = ApiClient.coverUrl(rawCover, trackId = id)
                 val spotifyId = t.optNullableString("spotifyId") ?: id
+                val externalId = t.optNullableString("externalId") ?: spotifyId
                 val isrc = t.optNullableString("isrc")
                 val duration = t.optNullableDouble("duration")
                 val albumId = t.optNullableString("album_id")
@@ -1791,6 +1878,7 @@ class NocturnusRepository {
                     artist = artist,
                     album = album,
                     cover = cover,
+                    externalId = externalId,
                     spotifyId = spotifyId,
                     isrc = isrc,
                     duration = duration,
@@ -1803,7 +1891,7 @@ class NocturnusRepository {
             }
         }
 
-        return items
+        return SearchGroupPayload(items = items, sectionOrder = sectionOrder)
     }
 
     suspend fun getDownloadSessions(): List<DownloadSession> =

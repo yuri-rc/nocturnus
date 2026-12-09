@@ -7,9 +7,10 @@ import {
   getTrack,
   getSearch,
   getDownloadSessions,
-  downloadAlbum,
+  downloadExternalAlbum,
   downloadTrack,
   type SearchItem,
+  type SearchSectionKey,
   type ExternalDownloadStatus,
   type DownloadSession,
 } from "../../api/client";
@@ -27,9 +28,10 @@ export function Search() {
   const {
     query,
     externalEnabled,
-    setExternalEnabled,
     localResults,
     externalResults,
+    localSectionOrder,
+    externalSectionOrder,
     loading,
     error,
   } = useContext(SearchContext);
@@ -48,11 +50,12 @@ export function Search() {
 
   const effectiveExternal = refreshedExternal ?? externalResults;
   const items = externalEnabled ? effectiveExternal : localResults;
+  const activeSectionOrder: SearchSectionKey[] = externalEnabled
+    ? externalSectionOrder
+    : localSectionOrder;
   const albums = items.filter((i) => i.kind === "album");
   const tracks = items.filter((i) => i.kind === "track");
-  const artists = !externalEnabled
-    ? items.filter((i) => i.kind === "artist")
-    : [];
+  const artists = items.filter((i) => i.kind === "artist");
 
   const playTrack = async (id?: string) => {
     if (!id) return;
@@ -165,12 +168,16 @@ export function Search() {
 
   const handleExternalDownload = async (item: SearchItem, itemKey: string) => {
     if (item.local || submittingKeys[itemKey]) return;
-    if (item.kind === "album" && !item.spotifyId) return;
+    if (item.kind === "album" && !item.spotifyId && !item.externalId) return;
 
     setSubmittingKeys((prev) => ({ ...prev, [itemKey]: true }));
     try {
       if (item.kind === "album") {
-        await downloadAlbum(item.spotifyId!);
+        await downloadExternalAlbum({
+          spotifyId: item.spotifyId,
+          title: item.title,
+          artist: item.artist,
+        });
       } else if (item.kind === "track") {
         await downloadTrack({
           artist: item.artist,
@@ -201,16 +208,36 @@ export function Search() {
     const itemKey = getExternalItemKey(item, key);
     const isSubmitting = !!submittingKeys[itemKey];
     const status = resolveExternalStatus(item, itemKey);
-    const localAlbumId = item.kind !== "artist" ? item.localAlbumId : undefined;
-    const canOpenDownloadedAlbum =
-      status === "downloaded" && Boolean(localAlbumId);
+
+    const externalTargetId =
+      !item.local && (item.kind === "artist" || item.kind === "album")
+        ? item.externalId || item.spotifyId
+        : undefined;
+
+    const handleCardClick = () => {
+      if (!item.local) {
+        if (item.kind === "artist" && externalTargetId) {
+          navigate(`/external/artists/${encodeURIComponent(externalTargetId)}`);
+        } else if (item.kind === "album" && externalTargetId) {
+          navigate(`/external/albums/${encodeURIComponent(externalTargetId)}`);
+        }
+        return;
+      }
+      if (item.kind === "album" && item.id) {
+        navigate(`/albums/${item.id}`);
+      }
+    };
+
+    const isCardClickable =
+      (!item.local && Boolean(externalTargetId)) ||
+      (item.local && item.kind === "album" && Boolean(item.id));
 
     const isDownloadDisabled =
       isSubmitting ||
       status === "queued" ||
       status === "downloading" ||
-      (status === "downloaded" && !canOpenDownloadedAlbum) ||
-      (!status && item.kind === "album" && !item.spotifyId);
+      status === "downloaded" ||
+      (!status && item.kind === "album" && !item.spotifyId && !item.externalId);
 
     const downloadLabel = isSubmitting
       ? "Adicionando à fila..."
@@ -219,9 +246,7 @@ export function Search() {
         : status === "queued"
           ? "Na fila de download"
           : status === "downloaded"
-            ? canOpenDownloadedAlbum
-              ? "Já na biblioteca — Abrir álbum"
-              : "Já na biblioteca"
+            ? "Baixado no servidor"
             : item.kind === "album"
               ? "Baixar álbum"
               : "Baixar faixa";
@@ -235,11 +260,7 @@ export function Search() {
         key={key}
         asDiv
         ariaLabel={label}
-        onClick={
-          canOpenDownloadedAlbum
-            ? () => navigate(`/albums/${localAlbumId}`)
-            : undefined
-        }
+        onClick={isCardClickable ? handleCardClick : undefined}
       >
         <div className="search-cover-wrapper">
           <Card.Cover
@@ -256,10 +277,6 @@ export function Search() {
               title={downloadLabel}
               onClick={(e) => {
                 e.stopPropagation();
-                if (canOpenDownloadedAlbum) {
-                  navigate(`/albums/${localAlbumId}`);
-                  return;
-                }
                 handleExternalDownload(item, itemKey);
               }}
             >
@@ -321,24 +338,34 @@ export function Search() {
         </p>
       )}
 
-      {!loading && albums.length > 0 && (
-        <div className="search-section">
-          <h1>Álbuns</h1>
-          <div className="content-items">{albums.map(renderCard)}</div>
-        </div>
-      )}
-      {!loading && tracks.length > 0 && (
-        <div className="search-section">
-          <h1>Músicas</h1>
-          <div className="content-items">{tracks.map(renderCard)}</div>
-        </div>
-      )}
-      {!loading && artists.length > 0 && (
-        <div className="search-section">
-          <h1>Artistas</h1>
-          <div className="content-items">{artists.map(renderCard)}</div>
-        </div>
-      )}
+      {!loading &&
+        activeSectionOrder.map((sectionKey) => {
+          if (sectionKey === "artists" && artists.length > 0) {
+            return (
+              <div key="artists" className="search-section">
+                <h1>Artistas</h1>
+                <div className="content-items">{artists.map(renderCard)}</div>
+              </div>
+            );
+          }
+          if (sectionKey === "albums" && albums.length > 0) {
+            return (
+              <div key="albums" className="search-section">
+                <h1>Álbuns</h1>
+                <div className="content-items">{albums.map(renderCard)}</div>
+              </div>
+            );
+          }
+          if (sectionKey === "tracks" && tracks.length > 0) {
+            return (
+              <div key="tracks" className="search-section">
+                <h1>Músicas</h1>
+                <div className="content-items">{tracks.map(renderCard)}</div>
+              </div>
+            );
+          }
+          return null;
+        })}
     </section>
   );
 }

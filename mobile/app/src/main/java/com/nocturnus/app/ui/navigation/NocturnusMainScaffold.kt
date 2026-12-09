@@ -1,8 +1,11 @@
 package com.nocturnus.app.ui.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -63,6 +66,8 @@ import com.nocturnus.app.ui.screens.radio.ArtistRadioScreen
 import com.nocturnus.app.ui.screens.radio.DiscoverWeeklyScreen
 import com.nocturnus.app.ui.screens.release.ReleaseDetailScreen
 import com.nocturnus.app.ui.screens.search.SearchScreen
+import com.nocturnus.app.ui.screens.external.ExternalArtistScreen
+import com.nocturnus.app.ui.screens.external.ExternalAlbumScreen
 import com.nocturnus.app.ui.screens.settings.SettingsScreen
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.SurfaceElevated
@@ -77,6 +82,7 @@ fun NocturnusMainScaffold(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val showBottomBar = NocturnusRoutes.shouldShowBottomBar(currentRoute)
     val repository = AppDependencies.repository
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -212,33 +218,43 @@ fun NocturnusMainScaffold(
                 }
             },
             bottomBar = {
-                Column {
-                    val activeTrack = currentTrack
-                    if (activeTrack != null) {
-                        val effectiveDurMs = if (durationMs > 0L) {
-                            durationMs
-                        } else {
-                            ((activeTrack.duration ?: 0.0) * 1000.0).toLong()
+                val activeTrack = currentTrack
+
+                if (activeTrack != null || showBottomBar) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(BackgroundBase)
+                            .navigationBarsPadding(),
+                    ) {
+                        if (activeTrack != null) {
+                            val effectiveDurMs = if (durationMs > 0L) {
+                                durationMs
+                            } else {
+                                ((activeTrack.duration ?: 0.0) * 1000.0).toLong()
+                            }
+                            val progress = if (effectiveDurMs > 0L) {
+                                (playbackPositionMs.toFloat() / effectiveDurMs.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            MiniPlayer(
+                                track = activeTrack,
+                                isPlaying = isPlaying,
+                                progress = progress,
+                                isDeviceModalOpen = isDeviceSheetOpen,
+                                onTogglePlayPause = { playbackManager.togglePlayPause() },
+                                onOpenDevices = { isDeviceSheetOpen = true },
+                                onExpand = { isFullPlayerOpen = true },
+                            )
                         }
-                        val progress = if (effectiveDurMs > 0L) {
-                            (playbackPositionMs.toFloat() / effectiveDurMs.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            0f
+                        if (showBottomBar) {
+                            NocturnusBottomBar(
+                                navController = navController,
+                                currentRoute = currentRoute,
+                            )
                         }
-                        MiniPlayer(
-                            track = activeTrack,
-                            isPlaying = isPlaying,
-                            progress = progress,
-                            isDeviceModalOpen = isDeviceSheetOpen,
-                            onTogglePlayPause = { playbackManager.togglePlayPause() },
-                            onOpenDevices = { isDeviceSheetOpen = true },
-                            onExpand = { isFullPlayerOpen = true },
-                        )
                     }
-                    NocturnusBottomBar(
-                        navController = navController,
-                        currentRoute = currentRoute,
-                    )
                 }
             },
         ) { innerPadding ->
@@ -283,8 +299,6 @@ fun NocturnusMainScaffold(
                                 }
                             }
                         },
-                        isDeviceModalOpen = isDeviceSheetOpen,
-                        onOpenDevices = { isDeviceSheetOpen = true },
                         onOpenSettings = { navController.navigate(NocturnusRoutes.SETTINGS) },
                         activeProfile = activeProfile,
                         onOpenProfileSelector = { isProfileSelectorOpen = true },
@@ -300,6 +314,12 @@ fun NocturnusMainScaffold(
                         },
                         onArtistClick = { artistId ->
                             navController.navigate(NocturnusRoutes.artistDetail(artistId))
+                        },
+                        onExternalArtistClick = { externalId ->
+                            navController.navigate(NocturnusRoutes.externalArtist(externalId))
+                        },
+                        onExternalAlbumClick = { externalId ->
+                            navController.navigate(NocturnusRoutes.externalAlbum(externalId))
                         },
                         onTrackMoreClick = { track ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(track = track)
@@ -457,6 +477,9 @@ fun NocturnusMainScaffold(
                         artistId = artistId,
                         playbackManager = playbackManager,
                         onBack = { navController.popBackStack() },
+                        onOpenHeaderMenu = { target ->
+                            contextMenuTarget = target
+                        },
                         onOpenTrackMenu = { track, seedArtistName ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(
                                 track = track,
@@ -471,6 +494,34 @@ fun NocturnusMainScaffold(
                 composable(NocturnusRoutes.SETTINGS) {
                     SettingsScreen(
                         onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(
+                    route = NocturnusRoutes.EXTERNAL_ARTIST,
+                    arguments = listOf(navArgument("externalId") { type = NavType.StringType }),
+                ) { entry ->
+                    val externalId = android.net.Uri.decode(entry.arguments?.getString("externalId").orEmpty())
+                    ExternalArtistScreen(
+                        externalId = externalId,
+                        onBack = { navController.popBackStack() },
+                        onAlbumClick = { albumExternalId ->
+                            navController.navigate(NocturnusRoutes.externalAlbum(albumExternalId))
+                        },
+                    )
+                }
+
+                composable(
+                    route = NocturnusRoutes.EXTERNAL_ALBUM,
+                    arguments = listOf(navArgument("externalId") { type = NavType.StringType }),
+                ) { entry ->
+                    val externalId = android.net.Uri.decode(entry.arguments?.getString("externalId").orEmpty())
+                    ExternalAlbumScreen(
+                        externalId = externalId,
+                        onBack = { navController.popBackStack() },
+                        onArtistClick = { artistExternalId ->
+                            navController.navigate(NocturnusRoutes.externalArtist(artistExternalId))
+                        },
                     )
                 }
 
@@ -533,6 +584,9 @@ fun NocturnusMainScaffold(
                                 canBlockArtist = true,
                             )
                         },
+                        onOpenHeaderMenu = { target ->
+                            contextMenuTarget = target
+                        },
                         onFeedback = { msg -> showFeedback(msg) },
                         onPlaylistSaved = { libraryRefreshSignal++ },
                         refreshSignal = discoverWeeklyRefreshSignal,
@@ -566,6 +620,7 @@ fun NocturnusMainScaffold(
                 is ContextMenuTarget.PlaylistTarget -> OfflineTargetType.PLAYLIST to activeTarget.playlist.id
                 is ContextMenuTarget.FavoritesTarget -> OfflineTargetType.FAVORITES to "favorites"
                 is ContextMenuTarget.ArtistFavoritesTarget -> OfflineTargetType.ARTIST_FAVORITES to activeTarget.artist.id
+                is ContextMenuTarget.RadioTarget -> OfflineTargetType.RADIO to "radio"
             }
             val offlineState by if (AppDependencies.isOfflineInitialized) {
                 remember(currentUserId, offlineTargetKey) {
@@ -670,6 +725,7 @@ fun NocturnusMainScaffold(
                             }
                         }
                     }
+                    is ContextMenuTarget.RadioTarget -> Unit
                 }
             }
 
@@ -716,7 +772,7 @@ fun NocturnusMainScaffold(
                     is ContextMenuTarget.PlaylistTarget -> ({ playlistFilterTrigger++ })
                     is ContextMenuTarget.FavoritesTarget -> ({ favoritesFilterTrigger++ })
                     is ContextMenuTarget.ArtistFavoritesTarget -> ({ artistFavoritesFilterTrigger++ })
-                    is ContextMenuTarget.TrackTarget -> null
+                    is ContextMenuTarget.TrackTarget, is ContextMenuTarget.RadioTarget -> null
                 },
                 onRemoveFromPlaylist = { playlistId, trackId ->
                     scope.launch {
@@ -957,6 +1013,7 @@ fun NocturnusMainScaffold(
                                     }
                                 }
                             }
+                            is ContextMenuTarget.RadioTarget -> Unit
                         }
                     }
                 },

@@ -6,7 +6,13 @@ import React, {
   useEffect,
   useRef,
 } from "react";
-import { getSearch, SearchItem } from "../api/client";
+import { getSearch, SearchItem, SearchSectionKey } from "../api/client";
+
+const DEFAULT_SECTION_ORDER: SearchSectionKey[] = [
+  "artists",
+  "albums",
+  "tracks",
+];
 
 interface SearchContextType {
   query: string;
@@ -15,6 +21,8 @@ interface SearchContextType {
   setExternalEnabled: (enabled: boolean | ((prev: boolean) => boolean)) => void;
   localResults: SearchItem[];
   externalResults: SearchItem[];
+  localSectionOrder: SearchSectionKey[];
+  externalSectionOrder: SearchSectionKey[];
   loading: boolean;
   error: string;
   triggerSearch: (q?: string) => Promise<void>;
@@ -29,6 +37,12 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   const [externalEnabled, setExternalEnabled] = useState(false);
   const [localResults, setLocalResults] = useState<SearchItem[]>([]);
   const [externalResults, setExternalResults] = useState<SearchItem[]>([]);
+  const [localSectionOrder, setLocalSectionOrder] = useState<SearchSectionKey[]>(
+    DEFAULT_SECTION_ORDER,
+  );
+  const [externalSectionOrder, setExternalSectionOrder] = useState<
+    SearchSectionKey[]
+  >(DEFAULT_SECTION_ORDER);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -39,6 +53,8 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     if (!trimmed) {
       setLocalResults([]);
       setExternalResults([]);
+      setLocalSectionOrder(DEFAULT_SECTION_ORDER);
+      setExternalSectionOrder(DEFAULT_SECTION_ORDER);
       setLoading(false);
       setError("");
       return;
@@ -53,6 +69,10 @@ export function SearchProvider({ children }: { children: ReactNode }) {
       if (currentSeq === searchSeq.current) {
         setLocalResults(res.local || []);
         setExternalResults(res.external || []);
+        setLocalSectionOrder(res.localSectionOrder || DEFAULT_SECTION_ORDER);
+        setExternalSectionOrder(
+          res.externalSectionOrder || DEFAULT_SECTION_ORDER,
+        );
       }
     } catch (e: any) {
       if (currentSeq === searchSeq.current) {
@@ -72,6 +92,8 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     if (!trimmed) {
       setLocalResults([]);
       setExternalResults([]);
+      setLocalSectionOrder(DEFAULT_SECTION_ORDER);
+      setExternalSectionOrder(DEFAULT_SECTION_ORDER);
       setLoading(false);
       setError("");
       return;
@@ -97,6 +119,8 @@ export function SearchProvider({ children }: { children: ReactNode }) {
         setExternalEnabled,
         localResults,
         externalResults,
+        localSectionOrder,
+        externalSectionOrder,
         loading,
         error,
         triggerSearch: (q) => triggerSearch(q !== undefined ? q : query),
