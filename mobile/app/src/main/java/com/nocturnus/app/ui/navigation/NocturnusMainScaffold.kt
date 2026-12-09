@@ -534,6 +534,9 @@ fun NocturnusMainScaffold(
                                 canBlockArtist = true,
                             )
                         },
+                        onOpenHeaderMenu = { target ->
+                            contextMenuTarget = target
+                        },
                         onFeedback = { msg -> showFeedback(msg) },
                         onPlaylistSaved = { libraryRefreshSignal++ },
                         refreshSignal = discoverWeeklyRefreshSignal,
