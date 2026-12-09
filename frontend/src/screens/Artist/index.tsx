@@ -80,10 +80,10 @@ export function ArtistComponent() {
 
   const radioSubtitle = (() => {
     if (!radio || radio.status === "idle") {
-      return "Toque para gerar uma mix de descoberta";
+      return "Toque para gerar";
     }
     if (radio.status === "generating") {
-      return `Gerando rádio • ${radio.readyCount}/${radio.targetCount} faixas prontas...`;
+      return `Gerando • ${radio.readyCount}/${radio.targetCount}`;
     }
     if (radio.featuredArtists.length >= 2) {
       return `Com ${radio.featuredArtists[0]}, ${radio.featuredArtists[1]} e mais`;
@@ -100,46 +100,6 @@ export function ArtistComponent() {
         <img className="artist-photo" src={artist.coverPath || undefined} />
         <h1>{artist.name}</h1>
       </header>
-      <div
-        className="artist-radio-card"
-        role="button"
-        tabIndex={0}
-        onClick={() => navigate(`/artists/${artistId}/radio`)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            navigate(`/artists/${artistId}/radio`);
-          }
-        }}
-      >
-        <div className="artist-radio-avatar-wrap">
-          {artist.coverPath ? (
-            <img
-              className="artist-radio-avatar"
-              src={artist.coverPath}
-              alt={artist.name}
-            />
-          ) : (
-            <div className="artist-radio-avatar-fallback">
-              <Ph.Broadcast size={22} weight="bold" color="#fd59ca" />
-            </div>
-          )}
-          <span className="artist-radio-badge" aria-hidden="true">
-            <Ph.Broadcast size={12} weight="bold" color="#fd59ca" />
-          </span>
-        </div>
-        <div className="artist-radio-texts">
-          <span className="artist-radio-label">RÁDIO</span>
-          <p className="artist-radio-title">Rádio de {artist.name}</p>
-          <p className="artist-radio-subtitle">{radioSubtitle}</p>
-        </div>
-        <Ph.CaretRight
-          size={18}
-          weight="bold"
-          color="#888888"
-          className="artist-radio-caret"
-        />
-      </div>
       {likedTracks.length > 0 && (
         <div
           className="artist-liked-banner"
@@ -184,6 +144,29 @@ export function ArtistComponent() {
           />
         </div>
       )}
+      <h2>Rádio</h2>
+      <div className="content-items">
+        <div className="artist-release-wrapper">
+          <Card
+            onClick={() => navigate(`/artists/${artistId}/radio`)}
+            ariaLabel={`Rádio de ${artist.name}`}
+          >
+            <Card.Cover
+              shape="square"
+              src={artist.coverPath || undefined}
+              alt={`Rádio de ${artist.name}`}
+            />
+            <Card.Content align="left">
+              <Card.Title>Rádio de {artist.name}</Card.Title>
+              <Card.Subtitle>{radioSubtitle}</Card.Subtitle>
+            </Card.Content>
+          </Card>
+          <span className="artist-release-badge artist-radio-pill">
+            <Ph.Broadcast size={11} weight="bold" color="#fd59ca" />
+            RÁDIO
+          </span>
+        </div>
+      </div>
       {releases.length > 0 && (
         <>
           <h2>Lançamentos</h2>
