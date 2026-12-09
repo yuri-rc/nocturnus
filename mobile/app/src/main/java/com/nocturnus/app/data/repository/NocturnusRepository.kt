@@ -59,6 +59,17 @@ class NocturnusRepository {
         artistCoverMap.clear()
     }
 
+    private fun cacheArtistMetadata(id: String, name: String?, rawCover: String?) {
+        if (id.isBlank()) return
+        if (!name.isNullOrBlank()) artistMap[id] = name
+        if (!rawCover.isNullOrBlank()) artistCoverMap[id] = rawCover
+    }
+
+    private fun cachedArtistCoverUrl(artistId: String): String? {
+        val raw = artistCoverMap[artistId]?.takeIf { it.isNotBlank() } ?: return null
+        return if (raw.startsWith("http")) raw else ApiClient.coverUrl(raw)
+    }
+
     private fun isReachable(): Boolean =
         !AppDependencies.isOfflineInitialized || AppDependencies.reachabilityMonitor.isServerReachable.value
 
@@ -470,6 +481,7 @@ class NocturnusRepository {
                         val id = obj.optString("id")
                         val name = obj.optString("name")
                         val rawCover = obj.optNullableString("cover_path")
+                        cacheArtistMetadata(id, name, rawCover)
                         val cover = if (!rawCover.isNullOrBlank()) ApiClient.coverUrl(rawCover) else null
                         Artist(id = id, name = name, coverPath = cover)
                     } else null
@@ -492,6 +504,7 @@ class NocturnusRepository {
                 val obj = res.body()!!
                 val name = obj.optString("name")
                 val rawCover = obj.optNullableString("cover_path")
+                cacheArtistMetadata(id, name, rawCover)
                 val cover = if (!rawCover.isNullOrBlank()) ApiClient.coverUrl(rawCover) else null
                 val albums = getAlbums(artistId = id)
                 return@withContext Artist(id = id, name = name, coverPath = cover, albums = albums)
@@ -619,8 +632,8 @@ class NocturnusRepository {
     private fun getOfflineArtistFavorites(artistId: String): Pair<Artist?, List<Track>> {
         if (!AppDependencies.isOfflineInitialized) return Pair(null, emptyList())
         val db = AppDependencies.offlineDb
+        val dm = AppDependencies.offlineDownloadManager
         val uid = ApiClient.userId
-        val artist = getOfflineArtist(artistId)
         val isNameFallback = artistId.startsWith("name:")
         val targetName = if (isNameFallback) artistId.removePrefix("name:") else null
 
@@ -631,50 +644,77 @@ class NocturnusRepository {
         val candidateIds = linkedSetOf<String>()
         candidateIds.addAll(collectionIds)
         candidateIds.addAll(cachedFavIds)
-        if (candidateIds.isEmpty()) return Pair(artist, emptyList())
 
-        val records = db.getTracksByIds(candidateIds.toList())
-            .filter { tr ->
-                val matchesArtist = if (isNameFallback) {
-                    tr.artistName?.equals(targetName, ignoreCase = true) == true
-                } else {
-                    tr.artistId == artistId
+        val records = if (candidateIds.isEmpty()) {
+            emptyList()
+        } else {
+            db.getTracksByIds(candidateIds.toList())
+                .filter { tr ->
+                    val matchesArtist = if (isNameFallback) {
+                        tr.artistName?.equals(targetName, ignoreCase = true) == true
+                    } else {
+                        tr.artistId == artistId
+                    }
+                    if (!matchesArtist) return@filter false
+                    if (cachedFavSet.isNotEmpty()) {
+                        cachedFavSet.contains(tr.trackId)
+                    } else {
+                        true
+                    }
                 }
-                if (!matchesArtist) return@filter false
-                if (cachedFavSet.isNotEmpty()) {
-                    cachedFavSet.contains(tr.trackId)
-                } else {
-                    true
-                }
-            }
-            .sortedWith(
-                compareByDescending<OfflineTrackRecord> { it.albumYear ?: 0 }
-                    .thenBy { it.albumTitle?.lowercase().orEmpty() }
-                    .thenBy { it.trackNumber ?: Int.MAX_VALUE }
-                    .thenBy { it.title.lowercase() }
-            )
+                .sortedWith(
+                    compareByDescending<OfflineTrackRecord> { it.albumYear ?: 0 }
+                        .thenBy { it.albumTitle?.lowercase().orEmpty() }
+                        .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                        .thenBy { it.title.lowercase() }
+                )
+        }
 
-        return Pair(artist, records.map { it.toTrack() })
+        val dbArtist = if (!isNameFallback) db.getArtist(artistId) else null
+        val dbArtistCover = if (!isNameFallback) {
+            dm.localCoverUri(artistId = artistId)
+                ?: dbArtist?.resolvedCover()
+                ?: dbArtist?.remoteCoverUrl
+        } else null
+
+        val resolvedArtist = ArtistFavoritesFallbackResolver.resolveFallbackArtist(
+            artistId = artistId,
+            offlineArtist = getOfflineArtist(artistId),
+            dbArtistName = dbArtist?.name,
+            dbArtistCover = dbArtistCover,
+            cachedArtistName = if (!isNameFallback) artistMap[artistId] else null,
+            cachedArtistCover = if (!isNameFallback) cachedArtistCoverUrl(artistId) else null,
+            firstTrackArtistName = records.firstOrNull()?.artistName,
+            firstTrackArtistCover = null,
+            hasTracks = records.isNotEmpty(),
+        )
+
+        return Pair(resolvedArtist, records.map { it.toTrack() })
     }
 
     suspend fun getArtistFavorites(artistId: String): Pair<Artist?, List<Track>> = withContext(Dispatchers.IO) {
         if (!isReachable()) {
             return@withContext getOfflineArtistFavorites(artistId)
         }
+        var responseCode: Int? = null
         try {
             val res = api.getArtistFavorites(artistId)
+            responseCode = res.code()
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val body = res.body()!!
                 val artistObj = if (body.has("artist") && body.get("artist").isJsonObject) {
                     body.getAsJsonObject("artist")
                 } else null
-                val artist = artistObj?.let { obj ->
+                val parsedArtist = artistObj?.let { obj ->
+                    val resolvedId = obj.optString("id", artistId)
+                    val resolvedName = obj.optString("name", "Artista")
                     val rawCover = obj.optNullableString("cover_path")
+                    cacheArtistMetadata(resolvedId, resolvedName, rawCover)
                     val cover = if (!rawCover.isNullOrBlank()) ApiClient.coverUrl(rawCover) else null
                     Artist(
-                        id = obj.optString("id", artistId),
-                        name = obj.optString("name", "Artista"),
+                        id = resolvedId,
+                        name = resolvedName,
                         coverPath = cover,
                     )
                 }
@@ -685,13 +725,27 @@ class NocturnusRepository {
                         parseTrack(
                             obj,
                             defaultAlbumTitle = obj.optString("album_title", "Álbum"),
-                            defaultArtistName = artist?.name ?: "Desconhecido",
-                            defaultArtistCover = artist?.coverPath,
-                            defaultArtistId = artist?.id ?: artistId,
+                            defaultArtistName = parsedArtist?.name ?: "Desconhecido",
+                            defaultArtistCover = parsedArtist?.coverPath,
+                            defaultArtistId = parsedArtist?.id ?: artistId,
                             defaultAlbumYear = obj.optNullableInt("album_year")
                         )
                     } else null
                 } ?: emptyList()
+
+                val isNameFallback = artistId.startsWith("name:")
+                val resolvedArtist = parsedArtist ?: ArtistFavoritesFallbackResolver.resolveFallbackArtist(
+                    artistId = artistId,
+                    offlineArtist = null,
+                    dbArtistName = null,
+                    dbArtistCover = null,
+                    cachedArtistName = if (!isNameFallback) artistMap[artistId] else null,
+                    cachedArtistCover = if (!isNameFallback) cachedArtistCoverUrl(artistId) else null,
+                    firstTrackArtistName = tracks.firstOrNull()?.artist?.name
+                        ?: tracks.firstOrNull()?.displayArtist,
+                    firstTrackArtistCover = null,
+                    hasTracks = tracks.isNotEmpty(),
+                )
 
                 if (AppDependencies.isOfflineInitialized) {
                     tracks.forEach { track ->
@@ -701,14 +755,34 @@ class NocturnusRepository {
                         )
                     }
                 }
-                return@withContext Pair(artist, tracks)
+                return@withContext Pair(resolvedArtist, tracks)
             }
         } catch (e: Exception) {
             markFailureIfNetwork(e)
             e.printStackTrace()
-            return@withContext getOfflineArtistFavorites(artistId)
         }
-        getOfflineArtistFavorites(artistId)
+
+        val (offlineArtist, offlineTracks) = getOfflineArtistFavorites(artistId)
+        if (offlineArtist != null && (offlineTracks.isNotEmpty() || !isReachable())) {
+            return@withContext Pair(offlineArtist, offlineTracks)
+        }
+        if (isReachable() && (offlineArtist == null || (responseCode == 404 && offlineTracks.isEmpty()))) {
+            val onlineArtist = offlineArtist ?: getArtist(artistId)
+            val resolvedTracks = if (onlineArtist != null && offlineTracks.isEmpty() && responseCode == 404) {
+                getFavorites()
+                    .filter { it.artist?.id == artistId || it.album?.artist?.id == artistId }
+                    .sortedWith(
+                        compareByDescending<Track> { it.album?.year ?: 0 }
+                            .thenBy { it.displayAlbum.lowercase() }
+                            .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                            .thenBy { it.title.lowercase() }
+                    )
+            } else {
+                offlineTracks
+            }
+            return@withContext Pair(onlineArtist, resolvedTracks)
+        }
+        Pair(offlineArtist, offlineTracks)
     }
 
     private fun getOfflineTrack(id: String): Track? {

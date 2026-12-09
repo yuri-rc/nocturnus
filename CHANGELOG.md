@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ### Fixed
 - **Backend (`backend/`):** Enforced `try ... finally` cleanup of temporary download staging directories and updated `file_path` on `existingTrack` re-downloads in `jobQueueService.ts`, while keeping manual `sourceUrl` downloads bypassed from automatic search and acoustic veto.
+- **Mobile (`mobile/`):** Fixed `"Artista não encontrado"` when opening Liked Songs of an artist with no downloaded tracks offline or when `GET /api/artists/:id/favorites` fails (`ArtistFavoritesFallbackResolver`, in-memory `artistMap`/`artistCoverMap` population in `NocturnusRepository`, and fallback guard in `ArtistFavoritesViewModel`).
 
 <details>
 <summary>🇧🇷 Português</summary>
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ### Corrigido
 - **Backend (`backend/`):** Garantida a limpeza de diretórios temporários de download em `try ... finally` e atualização de `file_path` em re-downloads de `existingTrack` no `jobQueueService.ts`, preservando bypass completo para links manuais via `sourceUrl`.
+- **Mobile (`mobile/`):** Corrigido o erro `"Artista não encontrado"` ao abrir Músicas Curtidas de um artista sem faixas baixadas offline ou quando `GET /api/artists/:id/favorites` falha (`ArtistFavoritesFallbackResolver`, preenchimento de `artistMap`/`artistCoverMap` em `NocturnusRepository` e guarda de fallback em `ArtistFavoritesViewModel`).
 
 </details>
 
