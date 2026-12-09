@@ -3,6 +3,8 @@ import * as Ph from "phosphor-react";
 import { getFavorites } from "../../api/client";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { Track } from "../Album";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
@@ -39,44 +41,33 @@ export function Favorites() {
     favoriteIds,
   } = useContext(PlaylistContext);
 
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const { activeProfile } = useContext(ProfileContext);
 
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
 
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
 
-  useEffect(() => {
-    if (!activeProfile) {
-      setTracks([]);
-      setLoading(false);
-      return;
-    }
-    let active = true;
-    setLoading(true);
-    getFavorites()
-      .then((data) => {
-        if (active) setTracks(data);
-      })
-      .catch(() => {
-        if (active) setTracks([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [activeProfile?.id, profileVersion]);
+  const queryKey = `favorites:${activeProfile?.id ?? "anon"}`;
+  const { data: tracks = [], isInitialLoading: loading } = useCachedQuery<
+    Track[]
+  >({
+    key: queryKey,
+    domains: ["favorites", "library"],
+    fetcher: getFavorites,
+    staleTimeMs: 45_000,
+    enabled: Boolean(activeProfile),
+  });
 
   // Mantém a lista sincronizada se o usuário desfavoritar externamente (ex.: Player/Fila)
   useEffect(() => {
     if (loading) return;
-    setTracks((prev) => prev.filter((t) => favoriteIds.has(t.id)));
-  }, [favoriteIds, loading]);
+    patchQueryData<Track[]>(queryKey, (prev) => {
+      const next = prev.filter((t) => favoriteIds.has(t.id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [favoriteIds, loading, queryKey]);
 
   const filteredTracks = useMemo(() => {
     const term = filter.trim().toLowerCase();
@@ -97,7 +88,9 @@ export function Favorites() {
   );
 
   const handleUnfavorite = async (trackId: string) => {
-    setTracks((prev) => prev.filter((t) => t.id !== trackId));
+    patchQueryData<Track[]>(queryKey, (prev) =>
+      prev.filter((t) => t.id !== trackId),
+    );
     await toggleFavorite(trackId);
   };
 

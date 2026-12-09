@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { Album, Artist } from "../Home";
 import "./styles.css";
 import * as Ph from "phosphor-react";
@@ -11,6 +11,7 @@ import {
 } from "../../api/client";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 
 export type TrackDownloadStatus =
   | "none"
@@ -56,11 +57,26 @@ export function AlbumComponent() {
     isFavorite,
   } = useContext(PlaylistContext);
 
-  const [album, setAlbum] = useState<Album>();
-  const [tracks, setTracks] = useState<Track[]>([]);
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
+
+  const { data: albumData } = useCachedQuery<{ album: Album; tracks: Track[] }>({
+    key: `album:${albumId ?? ""}`,
+    domains: ["library"],
+    fetcher: async () => {
+      const [album, tracks] = await Promise.all([
+        getAlbum(albumId!),
+        getAlbumTracks(albumId!),
+      ]);
+      return { album, tracks };
+    },
+    staleTimeMs: 60_000,
+    enabled: Boolean(albumId),
+  });
+
+  const album = albumData?.album;
+  const tracks = albumData?.tracks ?? [];
 
   const playableTracks = useMemo(
     () => tracks.filter((t) => Boolean(t.filePath)),
@@ -81,16 +97,6 @@ export function AlbumComponent() {
   }, [tracks]);
 
   const hasMultipleDiscs = discGroups.length > 1;
-
-  const handleFetchAlbum = async () => {
-    const album = await getAlbum(albumId as string);
-    setAlbum(album);
-  };
-
-  const handleFetchItems = async () => {
-    const tracks = await getAlbumTracks(albumId as string);
-    setTracks(tracks);
-  };
 
   const handleDeleteAlbum = async () => {
     if (!albumId) return;
@@ -131,11 +137,6 @@ export function AlbumComponent() {
     setTracksForModal(items);
     setPlaylistModalOpen(true);
   };
-
-  useEffect(() => {
-    handleFetchAlbum();
-    handleFetchItems();
-  }, [albumId]);
 
   if (!album) return null;
 

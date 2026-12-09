@@ -44,6 +44,7 @@ import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.components.offline.OfflineStatusIcon
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
@@ -64,7 +65,6 @@ private val filterPills = listOf(
 
 @Composable
 fun LibraryScreen(
-    refreshSignal: Int,
     onCreatePlaylistClick: () -> Unit,
     onRetrospectivesClick: () -> Unit,
     onFavoritesClick: () -> Unit,
@@ -75,18 +75,16 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = viewModel(),
 ) {
+    ObserveScreenRevalidation(
+        domains = LibraryViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val inProgressCollectionKeys by if (AppDependencies.isOfflineInitialized) {
         AppDependencies.offlineDownloadManager.inProgressCollectionKeys.collectAsStateWithLifecycle()
     } else {
         remember { androidx.compose.runtime.mutableStateOf(emptySet()) }
-    }
-
-    LaunchedEffect(refreshSignal) {
-        if (refreshSignal > 0) {
-            viewModel.load()
-        }
     }
 
     val displayedEntries = state.filteredEntries

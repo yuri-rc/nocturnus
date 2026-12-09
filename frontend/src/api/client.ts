@@ -1,4 +1,5 @@
 import axios from "axios";
+import { clearQueryCache, invalidateDomains } from "../data/queryCache";
 import type { Album as AppAlbum, Artist as AppArtist } from "../screens/Home";
 import type { Track as AppTrack } from "../screens/Album";
 
@@ -56,6 +57,7 @@ export function setApiBase(raw: string): string {
   http.defaults.baseURL = normalized;
   artistMap = null;
   artistCoverMap = null;
+  clearQueryCache();
   window.dispatchEvent(
     new CustomEvent("nocturnus:server-url-changed", { detail: normalized }),
   );
@@ -68,6 +70,7 @@ export function resetApiBase(): string {
   http.defaults.baseURL = fallback;
   artistMap = null;
   artistCoverMap = null;
+  clearQueryCache();
   window.dispatchEvent(
     new CustomEvent("nocturnus:server-url-changed", { detail: fallback }),
   );
@@ -418,6 +421,7 @@ export async function getTracksBatch(ids: string[]): Promise<AppTrack[]> {
 
 export async function deleteAlbum(id: string): Promise<void> {
   await http.delete(`/api/albums/${id}`);
+  invalidateDomains("library", "home", "releases", "favorites");
 }
 
 export function streamUrl(id: string): string {
@@ -532,10 +536,12 @@ export async function getFavorites(): Promise<AppTrack[]> {
 
 export async function addToFavorites(trackId: string): Promise<void> {
   await http.post(`/api/favorites`, { trackId });
+  invalidateDomains("favorites", "library", "home");
 }
 
 export async function removeFromFavorites(trackId: string): Promise<void> {
   await http.delete(`/api/favorites/${trackId}`);
+  invalidateDomains("favorites", "library", "home");
 }
 
 export interface AppPlaylist {
@@ -589,6 +595,7 @@ export async function createPlaylist(
     description,
     cover_path: coverPath,
   });
+  invalidateDomains("playlists", "library", "home");
   return {
     id: p.id,
     name: p.name,
@@ -649,11 +656,13 @@ export async function updatePlaylistSharing(
   const { data } = await http.patch(`/api/playlists/${id}`, {
     is_shared: isShared,
   });
+  invalidateDomains("playlists", "library", "home");
   return { isShared: Boolean(data.is_shared) };
 }
 
 export async function deletePlaylist(id: string): Promise<void> {
   await http.delete(`/api/playlists/${id}`);
+  invalidateDomains("playlists", "library", "home");
 }
 
 export async function addTrackToPlaylist(
@@ -661,6 +670,7 @@ export async function addTrackToPlaylist(
   trackId: string,
 ): Promise<void> {
   await http.post(`/api/playlists/${playlistId}/tracks`, { trackId });
+  invalidateDomains("playlists", "library");
 }
 
 export async function removeTrackFromPlaylist(
@@ -668,6 +678,7 @@ export async function removeTrackFromPlaylist(
   trackId: string,
 ): Promise<void> {
   await http.delete(`/api/playlists/${playlistId}/tracks/${trackId}`);
+  invalidateDomains("playlists", "library");
 }
 
 export type HomeItemType = "album" | "playlist" | "artist";
@@ -694,6 +705,7 @@ export async function recordPlayback(
 ): Promise<void> {
   try {
     await http.post("/api/home/record", { itemType, itemId, trackId });
+    invalidateDomains("home");
   } catch (err) {
     console.error("Failed to record playback:", err);
   }
@@ -1312,6 +1324,7 @@ export async function markRetrospectiveSeen(
   await http.post(
     `/api/retrospective/${encodeURIComponent(type)}/${encodeURIComponent(key)}/seen`,
   );
+  invalidateDomains("retrospectives", "home");
 }
 
 export async function getDebugMockRetrospective(
@@ -1420,20 +1433,24 @@ export async function getRelease(id: string): Promise<ReleaseDetail> {
 
 export async function markReleaseSeen(id: string): Promise<void> {
   await http.post(`/api/releases/${encodeURIComponent(id)}/seen`);
+  invalidateDomains("releases", "home");
 }
 
 export async function markAllReleasesSeen(): Promise<void> {
   await http.post("/api/releases/seen-all");
+  invalidateDomains("releases", "home");
 }
 
 export async function dismissRelease(id: string): Promise<void> {
   await http.post(`/api/releases/${encodeURIComponent(id)}/dismiss`);
+  invalidateDomains("releases", "home");
 }
 
 export async function downloadRelease(id: string): Promise<any> {
   const { data } = await http.post(
     `/api/releases/${encodeURIComponent(id)}/download`,
   );
+  invalidateDomains("releases");
   return data;
 }
 
@@ -1444,6 +1461,7 @@ export async function downloadReleaseTrack(
   const { data } = await http.post(
     `/api/releases/${encodeURIComponent(releaseId)}/tracks/${encodeURIComponent(trackId)}/download`,
   );
+  invalidateDomains("releases");
   return data;
 }
 
@@ -1531,6 +1549,7 @@ export async function generateArtistRadio(
   const { data } = await http.post(
     `/api/radio/artist/${encodeURIComponent(artistId)}/generate`,
   );
+  invalidateDomains("radio");
   return mapArtistRadioResponse(data);
 }
 
@@ -1542,6 +1561,7 @@ export async function saveRadioAsPlaylist(
     `/api/radio/artist/${encodeURIComponent(artistId)}/save-playlist`,
     name ? { name } : {},
   );
+  invalidateDomains("playlists", "library", "home");
   const p = data.playlist;
   return {
     id: p.id,
@@ -1571,12 +1591,14 @@ export async function blockArtist(
     ...(opts?.mbid ? { mbid: opts.mbid } : {}),
     ...(opts?.deezerId != null ? { deezerId: opts.deezerId } : {}),
   });
+  invalidateDomains("blocked_artists", "radio", "discover_weekly");
 }
 
 export async function unblockArtist(artistNameNorm: string): Promise<void> {
   await http.delete(
     `/api/radio/blocked-artists/${encodeURIComponent(artistNameNorm)}`,
   );
+  invalidateDomains("blocked_artists", "radio", "discover_weekly");
 }
 
 export type WeeklyDiscoveryStatus = "generating" | "ready" | "failed";
@@ -1643,6 +1665,7 @@ export async function saveDiscoverWeeklyAsPlaylist(
     "/api/radio/discover-weekly/save-playlist",
     name ? { name } : {},
   );
+  invalidateDomains("playlists", "library", "home");
   const p = data.playlist;
   return {
     id: p.id,
@@ -1665,6 +1688,7 @@ export async function debugGenerateDiscoverWeekly(
     "/api/radio/discover-weekly/debug-generate",
     weekKey ? { weekKey } : {},
   );
+  invalidateDomains("discover_weekly");
   return mapWeeklyDiscoveryResponse(data);
 }
 

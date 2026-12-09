@@ -5,7 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.nocturnus.app.data.model.Track
 import com.nocturnus.app.data.model.WeeklyDiscovery
 import com.nocturnus.app.data.repository.NocturnusRepository
+import com.nocturnus.app.data.sync.DataDomain
+import com.nocturnus.app.data.sync.RefreshTracker
 import com.nocturnus.app.ui.AppDependencies
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +31,14 @@ class DiscoverWeeklyViewModel(
     private val _uiState = MutableStateFlow(DiscoverWeeklyUiState())
     val uiState: StateFlow<DiscoverWeeklyUiState> = _uiState.asStateFlow()
 
+    private val tracker = RefreshTracker(
+        domains = DOMAINS,
+        staleTimeMs = 60_000L,
+        bus = AppDependencies.dataInvalidationBus,
+    )
+    private var activeLoadJob: Job? = null
+    private var activeEpoch: Long = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+
     init {
         load(silent = false)
 
@@ -36,7 +47,7 @@ class DiscoverWeeklyViewModel(
             viewModelScope.launch {
                 AppDependencies.reachabilityMonitor.isServerReachable
                     .drop(1)
-                    .collect { load(silent = true) }
+                    .collect { load(silent = tracker.hasLoadedOnce) }
             }
         }
 
@@ -54,13 +65,34 @@ class DiscoverWeeklyViewModel(
         }
     }
 
+    fun revalidateIfNeeded() {
+        val isOnline = !AppDependencies.isOfflineInitialized ||
+            AppDependencies.reachabilityMonitor.isServerReachable.value
+        if (tracker.hasEpochChanged()) {
+            load(silent = false)
+            return
+        }
+        if (tracker.shouldRevalidate(isOnline)) {
+            load(silent = tracker.hasLoadedOnce)
+        }
+    }
+
     fun refresh() {
-        load(silent = true)
+        load(silent = tracker.hasLoadedOnce)
     }
 
     fun load(silent: Boolean = false) {
-        viewModelScope.launch {
-            if (!silent) {
+        val currentEpoch = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+        if (activeLoadJob?.isActive == true) {
+            if (activeEpoch == currentEpoch) return
+            activeLoadJob?.cancel()
+        }
+        activeEpoch = currentEpoch
+        val capturedSnapshot = tracker.captureBeforeFetch()
+
+        activeLoadJob = viewModelScope.launch {
+            val hasContent = _uiState.value.discovery != null || _uiState.value.tracks.isNotEmpty()
+            if (!silent && !hasContent) {
                 _uiState.value = _uiState.value.copy(isLoading = true)
             }
             val response = repository.getDiscoverWeekly()
@@ -69,6 +101,7 @@ class DiscoverWeeklyViewModel(
                 tracks = response.tracks,
                 isLoading = false,
             )
+            tracker.markFetchCompleted(capturedSnapshot)
         }
     }
 
@@ -105,6 +138,8 @@ class DiscoverWeeklyViewModel(
     }
 
     companion object {
+        val DOMAINS = setOf(DataDomain.DISCOVER_WEEKLY, DataDomain.BLOCKED_ARTISTS)
+
         private fun normalizeArtist(raw: String): String {
             val decomposed = Normalizer.normalize(raw.lowercase(), Normalizer.Form.NFD)
             return decomposed

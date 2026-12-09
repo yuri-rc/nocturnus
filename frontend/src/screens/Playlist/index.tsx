@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import {
@@ -10,6 +10,8 @@ import {
 } from "../../api/client";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { Track } from "../Album";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
@@ -28,28 +30,23 @@ export function PlaylistComponent() {
     toggleFavorite,
     isFavorite,
   } = useContext(PlaylistContext);
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const { activeProfile } = useContext(ProfileContext);
 
-  const [playlist, setPlaylist] = useState<AppPlaylistDetails | null>(null);
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
 
   // Modal para adicionar faixa a outra playlist
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
 
-  const fetchPlaylistDetails = async () => {
-    if (!playlistId || !activeProfile) return;
-    try {
-      const data = await getPlaylist(playlistId);
-      setPlaylist(data);
-    } catch {
-      setPlaylist(null);
-    }
-  };
-
-  useEffect(() => {
-    fetchPlaylistDetails();
-  }, [playlistId, activeProfile?.id, profileVersion]);
+  const queryKey = `playlist:${activeProfile?.id ?? "anon"}:${playlistId ?? ""}`;
+  const { data: playlist = null, refetch } =
+    useCachedQuery<AppPlaylistDetails | null>({
+    key: queryKey,
+    domains: ["playlists"],
+    fetcher: () => getPlaylist(playlistId!),
+    staleTimeMs: 60_000,
+    enabled: Boolean(playlistId && activeProfile),
+  });
 
   function formatTotalDuration(seconds: number): string {
     const hours = Math.floor(seconds / 3600);
@@ -79,7 +76,7 @@ export function PlaylistComponent() {
     if (!playlistId) return;
     try {
       await removeTrackFromPlaylist(playlistId, trackId);
-      setPlaylist((prev) => {
+      patchQueryData<AppPlaylistDetails | null>(queryKey, (prev) => {
         if (!prev) return prev;
         const updatedTracks = prev.tracks.filter((t) => t.id !== trackId);
         return {
@@ -113,7 +110,7 @@ export function PlaylistComponent() {
     if (!playlistId || !playlist) return;
     try {
       const res = await updatePlaylistSharing(playlistId, !playlist.isShared);
-      setPlaylist((prev) =>
+      patchQueryData<AppPlaylistDetails | null>(queryKey, (prev) =>
         prev ? { ...prev, isShared: res.isShared } : prev,
       );
     } catch (err) {
@@ -410,7 +407,7 @@ export function PlaylistComponent() {
         isOpen={playlistModalOpen}
         onClose={() => {
           setPlaylistModalOpen(false);
-          fetchPlaylistDetails();
+          void refetch({ force: true });
         }}
         tracksToAdd={tracksForModal}
       />

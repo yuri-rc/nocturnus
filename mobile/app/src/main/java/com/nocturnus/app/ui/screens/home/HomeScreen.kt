@@ -59,6 +59,7 @@ import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCard
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.components.ProfileAvatar
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.retrospective.RetrospectiveAudioPrewarmer
@@ -85,10 +86,13 @@ fun HomeScreen(
     onOpenSettings: () -> Unit = {},
     activeProfile: UserProfile? = null,
     onOpenProfileSelector: () -> Unit = {},
-    refreshSignal: Int = 0,
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel()
 ) {
+    ObserveScreenRevalidation(
+        domains = HomeViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -109,12 +113,6 @@ fun HomeScreen(
                 ?: payload?.soundtrack?.intro
             RetrospectiveAudioPrewarmer.warmUp(context, intro)
         } catch (_: Exception) {
-        }
-    }
-
-    LaunchedEffect(refreshSignal) {
-        if (refreshSignal > 0) {
-            viewModel.refresh()
         }
     }
 

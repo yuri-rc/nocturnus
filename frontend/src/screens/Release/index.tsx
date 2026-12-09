@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import {
@@ -10,6 +10,7 @@ import {
   ReleaseDetail,
   ReleaseTrackItem,
 } from "../../api/client";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import "../Album/styles.css";
 import "./styles.css";
 
@@ -49,40 +50,36 @@ export function ReleaseComponent() {
   const { releaseId } = useParams();
   const navigate = useNavigate();
 
-  const [release, setRelease] = useState<ReleaseDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [submittingAlbum, setSubmittingAlbum] = useState(false);
   const [submittingTrackIds, setSubmittingTrackIds] = useState<Record<string, boolean>>({});
   const [dismissing, setDismissing] = useState(false);
   const seenSentRef = useRef<string | null>(null);
 
-  const loadRelease = useCallback(async (silent = false) => {
-    if (!releaseId) return;
-    if (!silent) {
-      setLoading(true);
-      setError(null);
-    }
-    try {
-      const data = await getRelease(releaseId);
-      setRelease(data);
-      if (!data.isSeen && seenSentRef.current !== data.id) {
-        seenSentRef.current = data.id;
-        markReleaseSeen(data.id).catch(() => {});
-      }
-    } catch {
-      if (!silent) {
-        setError("Lançamento não encontrado.");
-      }
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [releaseId]);
+  const {
+    data: release = null,
+    isInitialLoading: loading,
+    error: queryError,
+    refetch,
+  } = useCachedQuery<ReleaseDetail>({
+    key: `release:${releaseId ?? ""}`,
+    domains: ["releases", "library"],
+    fetcher: () => getRelease(releaseId!),
+    staleTimeMs: 30_000,
+    enabled: Boolean(releaseId),
+  });
+
+  const error = queryError ? "Lançamento não encontrado." : null;
 
   useEffect(() => {
     seenSentRef.current = null;
-    loadRelease(false);
-  }, [loadRelease]);
+  }, [releaseId]);
+
+  useEffect(() => {
+    if (release && !release.isSeen && seenSentRef.current !== release.id) {
+      seenSentRef.current = release.id;
+      markReleaseSeen(release.id).catch(() => {});
+    }
+  }, [release]);
 
   const shouldPoll = useMemo(() => {
     if (!release) return false;
@@ -95,17 +92,17 @@ export function ReleaseComponent() {
   useEffect(() => {
     if (!shouldPoll) return;
     const timer = window.setInterval(() => {
-      loadRelease(true);
+      void refetch({ force: true });
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [shouldPoll, loadRelease]);
+  }, [shouldPoll, refetch]);
 
   const handleDownloadAlbum = async () => {
     if (!release || submittingAlbum) return;
     setSubmittingAlbum(true);
     try {
       await downloadRelease(release.id);
-      await loadRelease(true);
+      await refetch({ force: true });
     } catch (err) {
       console.error("Erro ao enfileirar download do lançamento:", err);
     } finally {
@@ -118,7 +115,7 @@ export function ReleaseComponent() {
     setSubmittingTrackIds((prev) => ({ ...prev, [track.id]: true }));
     try {
       await downloadReleaseTrack(release.id, track.id);
-      await loadRelease(true);
+      await refetch({ force: true });
     } catch (err) {
       console.error("Erro ao enfileirar download da faixa:", err);
     } finally {

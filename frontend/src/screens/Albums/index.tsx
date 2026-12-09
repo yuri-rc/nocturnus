@@ -1,22 +1,21 @@
-import { useEffect, useState } from "react";
+import { useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import { Album } from "../Home";
 import { getAlbums } from "../../api/client";
 import { AlbumCard } from "../../components/Card";
+import { ProfileContext } from "../../context/ProfileContext";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import "./styles.css";
 
 export function AlbumsComponent() {
   const navigate = useNavigate();
-  const [albums, setAlbums] = useState<Album[]>([]);
-
-  const handleFetchAlbum = async () => {
-    const list = await getAlbums();
-    setAlbums(list);
-  };
-
-  useEffect(() => {
-    handleFetchAlbum();
-  }, []);
+  const { activeProfile } = useContext(ProfileContext);
+  const { data: albums = [] } = useCachedQuery<Album[]>({
+    key: `albums:${activeProfile?.id ?? "anon"}`,
+    domains: ["library"],
+    fetcher: getAlbums,
+    staleTimeMs: 45_000,
+  });
 
   return (
     <section className="albums">

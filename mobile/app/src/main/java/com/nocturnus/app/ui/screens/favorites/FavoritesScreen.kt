@@ -50,6 +50,7 @@ import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.components.TrackFilterInput
 import com.nocturnus.app.ui.components.TrackRow
 import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
@@ -75,6 +76,10 @@ fun FavoritesScreen(
     modifier: Modifier = Modifier,
     viewModel: FavoritesViewModel = viewModel(),
 ) {
+    ObserveScreenRevalidation(
+        domains = FavoritesViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentTrack by playbackManager.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by playbackManager.isPlaying.collectAsStateWithLifecycle()
@@ -128,7 +133,7 @@ fun FavoritesScreen(
 
     LaunchedEffect(isServerReachable) {
         if (wasOffline && isServerReachable) {
-            viewModel.load()
+            viewModel.load(silent = true)
         }
         wasOffline = !isServerReachable
     }
@@ -141,7 +146,7 @@ fun FavoritesScreen(
             removed.forEach { viewModel.removeTrackLocally(it) }
             val added = likedTrackIds - prev
             if (added.isNotEmpty()) {
-                viewModel.load()
+                viewModel.load(silent = true)
             }
         }
         previousLikedIds = likedTrackIds

@@ -11,6 +11,7 @@ import {
   setStoredProfile,
   UserProfile,
 } from "../api/client";
+import { clearQueryCache } from "../data/queryCache";
 
 interface ProfileContextType {
   activeProfile: UserProfile | null;
@@ -35,6 +36,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setOnUserNotFoundHandler(() => {
+      clearQueryCache();
       setStoredProfile(null);
       setActiveProfile(null);
       setIsSelectorOpen(true);
@@ -43,6 +45,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const selectProfile = useCallback((profile: UserProfile) => {
+    clearQueryCache();
     setStoredProfile(profile);
     setActiveProfile(profile);
     setIsSelectorOpen(false);
@@ -50,6 +53,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearActiveProfile = useCallback(() => {
+    clearQueryCache();
     setStoredProfile(null);
     setActiveProfile(null);
     setIsSelectorOpen(true);

@@ -118,15 +118,11 @@ fun NocturnusMainScaffold(
 
     var pendingDeleteAlbum by remember { mutableStateOf<Album?>(null) }
     var pendingDeletePlaylist by remember { mutableStateOf<Playlist?>(null) }
-    var libraryRefreshSignal by remember { mutableIntStateOf(0) }
-    var homeRefreshSignal by remember { mutableIntStateOf(0) }
-    var artistRefreshSignal by remember { mutableIntStateOf(0) }
     var albumFilterTrigger by remember { mutableIntStateOf(0) }
     var playlistFilterTrigger by remember { mutableIntStateOf(0) }
     var favoritesFilterTrigger by remember { mutableIntStateOf(0) }
     var artistFavoritesFilterTrigger by remember { mutableIntStateOf(0) }
     var blockedArtistRemovedSignal by remember { mutableStateOf(0 to "") }
-    var discoverWeeklyRefreshSignal by remember { mutableIntStateOf(0) }
     var lastBlockedWeeklyArtist by remember { mutableStateOf<String?>(null) }
 
     val activeProfile by ApiClient.activeProfile.collectAsStateWithLifecycle()
@@ -151,8 +147,7 @@ fun NocturnusMainScaffold(
             playbackManager.wsClient.disableAndDisconnect()
             playbackManager.wsClient.enableAndConnect()
         }
-        homeRefreshSignal++
-        libraryRefreshSignal++
+        AppDependencies.dataInvalidationBus.invalidateAll()
         playbackManager.refreshLikedTracks()
         showFeedback("Servidor atualizado")
     }
@@ -193,9 +188,9 @@ fun NocturnusMainScaffold(
             activeProfileId = null,
             onSelectProfile = { profile ->
                 ApiClient.setActiveProfile(profile)
+                repository.clearInMemoryCaches()
+                AppDependencies.dataInvalidationBus.invalidateAll()
                 isProfileSelectorOpen = false
-                homeRefreshSignal++
-                libraryRefreshSignal++
                 playbackManager.refreshLikedTracks()
             },
             onDismiss = null,
@@ -302,7 +297,6 @@ fun NocturnusMainScaffold(
                         onOpenSettings = { navController.navigate(NocturnusRoutes.SETTINGS) },
                         activeProfile = activeProfile,
                         onOpenProfileSelector = { isProfileSelectorOpen = true },
-                        refreshSignal = homeRefreshSignal,
                     )
                 }
 
@@ -330,7 +324,6 @@ fun NocturnusMainScaffold(
 
                 composable(NocturnusRoutes.LIBRARY) {
                     LibraryScreen(
-                        refreshSignal = libraryRefreshSignal,
                         onCreatePlaylistClick = {
                             pendingTracksForNewPlaylist = null
                             isCreatePlaylistOpen = true
@@ -397,7 +390,6 @@ fun NocturnusMainScaffold(
                     val playlistId = entry.arguments?.getString("playlistId").orEmpty()
                     PlaylistDetailScreen(
                         playlistId = playlistId,
-                        refreshSignal = libraryRefreshSignal,
                         playbackManager = playbackManager,
                         filterTrigger = playlistFilterTrigger,
                         onFilterConsumed = { playlistFilterTrigger = 0 },
@@ -438,7 +430,6 @@ fun NocturnusMainScaffold(
                         onReleaseClick = { releaseId ->
                             navController.navigate(NocturnusRoutes.releaseDetail(releaseId))
                         },
-                        refreshSignal = artistRefreshSignal,
                     )
                 }
 
@@ -542,13 +533,8 @@ fun NocturnusMainScaffold(
                         onOpenAlbum = { albumId ->
                             navController.navigate(NocturnusRoutes.albumDetail(albumId))
                         },
-                        onMarkedSeen = {
-                            homeRefreshSignal++
-                            artistRefreshSignal++
-                        },
+                        onMarkedSeen = {},
                         onDismissed = {
-                            homeRefreshSignal++
-                            artistRefreshSignal++
                             navController.popBackStack()
                         },
                         onFeedback = { msg -> showFeedback(msg) },
@@ -588,8 +574,6 @@ fun NocturnusMainScaffold(
                             contextMenuTarget = target
                         },
                         onFeedback = { msg -> showFeedback(msg) },
-                        onPlaylistSaved = { libraryRefreshSignal++ },
-                        refreshSignal = discoverWeeklyRefreshSignal,
                         lastBlockedArtist = lastBlockedWeeklyArtist,
                         onBlockedArtistConsumed = { lastBlockedWeeklyArtist = null },
                     )
@@ -778,7 +762,6 @@ fun NocturnusMainScaffold(
                     scope.launch {
                         val removed = repository.removeTrackFromPlaylist(playlistId, trackId)
                         if (removed) {
-                            libraryRefreshSignal++
                             showFeedback("Removida da playlist")
                         }
                     }
@@ -790,7 +773,6 @@ fun NocturnusMainScaffold(
                         val nextShared = !playlist.isShared
                         val updated = repository.updatePlaylistSharing(playlist.id, nextShared)
                         if (updated) {
-                            libraryRefreshSignal++
                             showFeedback(
                                 if (nextShared) "Playlist compartilhada com todos" else "Playlist tornada privada",
                             )
@@ -803,7 +785,6 @@ fun NocturnusMainScaffold(
                         if (ok) {
                             blockedArtistRemovedSignal = (blockedArtistRemovedSignal.first + 1) to artistName
                             lastBlockedWeeklyArtist = artistName
-                            discoverWeeklyRefreshSignal++
                             showFeedback("$artistName não será mais recomendado")
                         } else {
                             showFeedback("Não foi possível ocultar este artista")
@@ -836,7 +817,6 @@ fun NocturnusMainScaffold(
                             }
                         }
                         if (addedCount > 0) {
-                            libraryRefreshSignal++
                             showFeedback("Adicionada à playlist \"${playlist.name}\"")
                         }
                     }
@@ -867,7 +847,6 @@ fun NocturnusMainScaffold(
                         isCreatePlaylistOpen = false
                         pendingTracksForNewPlaylist = null
                         if (created != null) {
-                            libraryRefreshSignal++
                             showFeedback("Playlist \"${created.name}\" criada")
                         }
                     }
@@ -907,7 +886,6 @@ fun NocturnusMainScaffold(
                     scope.launch {
                         val deleted = repository.deletePlaylist(playlistToDelete.id)
                         if (deleted) {
-                            libraryRefreshSignal++
                             showFeedback("Playlist excluída")
                             if (currentRoute == NocturnusRoutes.PLAYLIST_DETAIL) {
                                 navController.popBackStack()
@@ -1083,9 +1061,9 @@ fun NocturnusMainScaffold(
                 activeProfileId = activeProfile?.id,
                 onSelectProfile = { profile ->
                     ApiClient.setActiveProfile(profile)
+                    repository.clearInMemoryCaches()
+                    AppDependencies.dataInvalidationBus.invalidateAll()
                     isProfileSelectorOpen = false
-                    homeRefreshSignal++
-                    libraryRefreshSignal++
                     playbackManager.refreshLikedTracks()
                 },
                 onDismiss = { isProfileSelectorOpen = false },

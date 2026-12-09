@@ -47,6 +47,7 @@ import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.ReleaseTrack
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -75,6 +76,10 @@ fun ReleaseDetailScreen(
         factory = ReleaseDetailViewModel.factory(releaseId),
     ),
 ) {
+    ObserveScreenRevalidation(
+        domains = ReleaseDetailViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val release = state.release
 

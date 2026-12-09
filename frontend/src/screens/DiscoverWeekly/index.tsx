@@ -5,11 +5,13 @@ import {
   blockArtist,
   getDiscoverWeekly,
   saveDiscoverWeeklyAsPlaylist,
-  WeeklyDiscovery,
+  WeeklyDiscoveryResponse,
 } from "../../api/client";
 import { Track } from "../Album";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
 import "../Playlist/styles.css";
@@ -43,11 +45,8 @@ export function DiscoverWeeklyComponent() {
     toggleFavorite,
     isFavorite,
   } = useContext(PlaylistContext);
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const { activeProfile } = useContext(ProfileContext);
 
-  const [discovery, setDiscovery] = useState<WeeklyDiscovery | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [loading, setLoading] = useState(true);
   const [savingPlaylist, setSavingPlaylist] = useState(false);
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
@@ -64,35 +63,30 @@ export function DiscoverWeeklyComponent() {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
-  const loadDiscovery = useCallback(
-    async (silent = false) => {
-      if (!activeProfile) return;
-      if (!silent) setLoading(true);
-      try {
-        const res = await getDiscoverWeekly();
-        setDiscovery(res.discovery);
-        setTracks(res.tracks);
-      } catch (err) {
-        console.error("Erro ao carregar Descobertas da Semana:", err);
-      } finally {
-        if (!silent) setLoading(false);
-      }
-    },
-    [activeProfile?.id, profileVersion],
-  );
+  const queryKey = `discover-weekly:${activeProfile?.id ?? "anon"}`;
+  const {
+    data: weeklyData,
+    isInitialLoading: loading,
+    refetch,
+  } = useCachedQuery<WeeklyDiscoveryResponse>({
+    key: queryKey,
+    domains: ["discover_weekly", "blocked_artists"],
+    fetcher: getDiscoverWeekly,
+    staleTimeMs: 60_000,
+    enabled: Boolean(activeProfile),
+  });
 
-  useEffect(() => {
-    loadDiscovery(false);
-  }, [loadDiscovery]);
+  const discovery = weeklyData?.discovery ?? null;
+  const tracks = weeklyData?.tracks ?? [];
 
   // Polling a cada 3000ms enquanto status === "generating"
   useEffect(() => {
     if (discovery?.status !== "generating") return;
     const timer = window.setInterval(() => {
-      loadDiscovery(true);
+      void refetch({ force: true });
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [discovery?.status, loadDiscovery]);
+  }, [discovery?.status, refetch]);
 
   const handleSaveAsPlaylist = async () => {
     if (savingPlaylist || tracks.length === 0) return;
@@ -113,9 +107,12 @@ export function DiscoverWeeklyComponent() {
     const targetNorm = normalizeName(clean);
     try {
       await blockArtist(clean);
-      setTracks((prev) =>
-        prev.filter((t) => normalizeName(t.artist?.name || "") !== targetNorm),
-      );
+      patchQueryData<WeeklyDiscoveryResponse>(queryKey, (prev) => ({
+        ...prev,
+        tracks: prev.tracks.filter(
+          (t) => normalizeName(t.artist?.name || "") !== targetNorm,
+        ),
+      }));
       showToast(`${clean} não será mais recomendado`);
     } catch {
       showToast("Não foi possível ocultar este artista.");

@@ -1,9 +1,11 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import { getArtistFavorites } from "../../api/client";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { Track } from "../Album";
 import { Artist } from "../Home";
 import { DropdownMenu } from "../../components/DropdownMenu";
@@ -45,12 +47,8 @@ export function ArtistFavorites() {
     favoriteIds,
   } = useContext(PlaylistContext);
 
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const { activeProfile } = useContext(ProfileContext);
 
-  const [artist, setArtist] = useState<Artist | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
 
@@ -59,39 +57,27 @@ export function ArtistFavorites() {
 
   const prevFavoriteIdsRef = useRef<Set<string> | null>(null);
 
-  const loadArtistFavorites = useCallback(
-    async (silent = false) => {
-      if (!artistId || !activeProfile) {
-        setArtist(null);
-        setTracks([]);
-        setLoading(false);
-        return;
-      }
-      if (!silent) {
-        setLoading(true);
-        setError(null);
-      }
-      try {
-        const data = await getArtistFavorites(artistId);
-        setArtist(data.artist);
-        setTracks(data.tracks);
-      } catch {
-        if (!silent) {
-          setArtist(null);
-          setTracks([]);
-          setError("Artista não encontrado.");
-        }
-      } finally {
-        if (!silent) setLoading(false);
-      }
-    },
-    [artistId, activeProfile?.id, profileVersion],
-  );
+  const queryKey = `artist-favorites:${activeProfile?.id ?? "anon"}:${artistId ?? ""}`;
+  const {
+    data: artistFavData,
+    isInitialLoading: loading,
+    error: queryError,
+    refetch,
+  } = useCachedQuery<{ artist: Artist; tracks: Track[] }>({
+    key: queryKey,
+    domains: ["favorites", "library"],
+    fetcher: () => getArtistFavorites(artistId!),
+    staleTimeMs: 45_000,
+    enabled: Boolean(artistId && activeProfile),
+  });
+
+  const artist = artistFavData?.artist ?? null;
+  const tracks = artistFavData?.tracks ?? [];
+  const error = queryError ? "Artista não encontrado." : null;
 
   useEffect(() => {
     prevFavoriteIdsRef.current = null;
-    loadArtistFavorites(false);
-  }, [loadArtistFavorites]);
+  }, [queryKey]);
 
   // Mantém a lista sincronizada se o usuário curtir/descurtir externamente (ex.: Player/Fila)
   useEffect(() => {
@@ -100,16 +86,19 @@ export function ArtistFavorites() {
     prevFavoriteIdsRef.current = favoriteIds;
     if (!prev) return;
 
-    setTracks((current) => current.filter((t) => favoriteIds.has(t.id)));
+    patchQueryData<{ artist: Artist; tracks: Track[] }>(queryKey, (current) => ({
+      ...current,
+      tracks: current.tracks.filter((t) => favoriteIds.has(t.id)),
+    }));
 
     let hasNewFavorite = false;
     favoriteIds.forEach((id) => {
       if (!prev.has(id)) hasNewFavorite = true;
     });
     if (hasNewFavorite) {
-      loadArtistFavorites(true);
+      void refetch({ force: true });
     }
-  }, [favoriteIds, loading, loadArtistFavorites]);
+  }, [favoriteIds, loading, queryKey, refetch]);
 
   const filteredTracks = useMemo(() => {
     const term = filter.trim().toLowerCase();
@@ -127,7 +116,10 @@ export function ArtistFavorites() {
   );
 
   const handleUnfavorite = async (trackId: string) => {
-    setTracks((prev) => prev.filter((t) => t.id !== trackId));
+    patchQueryData<{ artist: Artist; tracks: Track[] }>(queryKey, (prev) => ({
+      ...prev,
+      tracks: prev.tracks.filter((t) => t.id !== trackId),
+    }));
     await toggleFavorite(trackId);
   };
 

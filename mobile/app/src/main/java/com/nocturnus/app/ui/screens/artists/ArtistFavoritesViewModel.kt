@@ -8,7 +8,10 @@ import com.nocturnus.app.data.model.Artist
 import com.nocturnus.app.data.model.Track
 import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.data.repository.NocturnusRepository
+import com.nocturnus.app.data.sync.DataDomain
+import com.nocturnus.app.data.sync.RefreshTracker
 import com.nocturnus.app.ui.AppDependencies
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,22 +48,51 @@ class ArtistFavoritesViewModel(
     private val _uiState = MutableStateFlow(ArtistFavoritesUiState())
     val uiState: StateFlow<ArtistFavoritesUiState> = _uiState.asStateFlow()
 
+    private val tracker = RefreshTracker(
+        domains = DOMAINS,
+        staleTimeMs = 45_000L,
+        bus = AppDependencies.dataInvalidationBus,
+    )
+    private var activeLoadJob: Job? = null
+    private var activeEpoch: Long = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+
     init {
-        load()
+        load(silent = false)
         if (AppDependencies.isOfflineInitialized) {
             viewModelScope.launch {
                 AppDependencies.reachabilityMonitor.isServerReachable
                     .drop(1)
                     .collect {
-                        load(silent = true)
+                        load(silent = tracker.hasLoadedOnce)
                     }
             }
         }
     }
 
+    fun revalidateIfNeeded() {
+        val isOnline = !AppDependencies.isOfflineInitialized ||
+            AppDependencies.reachabilityMonitor.isServerReachable.value
+        if (tracker.hasEpochChanged()) {
+            load(silent = false)
+            return
+        }
+        if (tracker.shouldRevalidate(isOnline)) {
+            load(silent = tracker.hasLoadedOnce)
+        }
+    }
+
     fun load(silent: Boolean = false) {
-        viewModelScope.launch {
-            if (!silent) {
+        val currentEpoch = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+        if (activeLoadJob?.isActive == true) {
+            if (activeEpoch == currentEpoch) return
+            activeLoadJob?.cancel()
+        }
+        activeEpoch = currentEpoch
+        val capturedSnapshot = tracker.captureBeforeFetch()
+
+        activeLoadJob = viewModelScope.launch {
+            val hasContent = _uiState.value.artist != null || _uiState.value.tracks.isNotEmpty()
+            if (!silent && !hasContent) {
                 _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             }
             try {
@@ -76,6 +108,7 @@ class ArtistFavoritesViewModel(
                         null
                     },
                 )
+                tracker.markFetchCompleted(capturedSnapshot)
                 if (
                     artist != null &&
                     AppDependencies.isOfflineInitialized &&
@@ -90,7 +123,7 @@ class ArtistFavoritesViewModel(
                     )
                 }
             } catch (e: Exception) {
-                if (!silent) {
+                if (!silent || !hasContent) {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
                         error = e.message ?: "Erro ao carregar músicas curtidas",
@@ -111,6 +144,8 @@ class ArtistFavoritesViewModel(
     }
 
     companion object {
+        val DOMAINS = setOf(DataDomain.FAVORITES, DataDomain.LIBRARY)
+
         fun factory(artistId: String): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
