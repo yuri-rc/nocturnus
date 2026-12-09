@@ -784,7 +784,7 @@ export async function runDiscNumberBackfill(opts?: {
       )
       .all() as Array<{ album_id: string }>;
 
-    // Prioridade 2: álbuns com apenas disc_number = 1 ou incompletos (<= 2 faixas)
+    // Prioridade 2: álbuns com apenas disc_number = 1, incompletos (<= 2 faixas) ou sem faixas hidratadas
     const priority2 = db
       .prepare(
         `SELECT al.id AS album_id
@@ -792,7 +792,9 @@ export async function runDiscNumberBackfill(opts?: {
          JOIN tracks t ON t.album_id = al.id
          WHERE al.title NOT IN ('Unknown', 'Single')
          GROUP BY al.id
-         HAVING MAX(COALESCE(t.disc_number, 1)) = 1 OR COUNT(*) <= 2`,
+         HAVING MAX(COALESCE(t.disc_number, 1)) = 1
+             OR COUNT(*) <= 2
+             OR SUM(CASE WHEN t.file_path IS NULL THEN 1 ELSE 0 END) = 0`,
       )
       .all() as Array<{ album_id: string }>;
 
@@ -875,11 +877,19 @@ export async function runDiscNumberBackfill(opts?: {
             .get(albumId),
         );
         const trackCountRow = db
-          .prepare("SELECT COUNT(*) AS cnt FROM tracks WHERE album_id = ?")
-          .get(albumId) as { cnt: number };
+          .prepare(
+            `SELECT COUNT(*) AS cnt,
+                    SUM(CASE WHEN file_path IS NULL THEN 1 ELSE 0 END) AS unhydrated_cnt
+             FROM tracks WHERE album_id = ?`,
+          )
+          .get(albumId) as { cnt: number; unhydrated_cnt: number };
+        const hasNoHydratedTracks = (trackCountRow.unhydrated_cnt ?? 0) === 0;
 
         if (
-          (hasCollision || hasNullTrackNumber || trackCountRow.cnt <= 2) &&
+          (hasCollision ||
+            hasNullTrackNumber ||
+            hasNoHydratedTracks ||
+            trackCountRow.cnt <= 2) &&
           album.title &&
           album.title !== "Unknown" &&
           album.title !== "Single"
