@@ -60,15 +60,22 @@ export async function runRadioGarbageCollector(
     }>;
 
     for (const track of orphanTracks) {
-      // Remove arquivo físico estritamente via StorageAdapter
+      // Remove arquivo físico estritamente via StorageAdapter (se nenhuma outra faixa apontar para ele)
       if (track.file_path) {
-        try {
-          await storageAdapter.deleteTrack(track.file_path);
-        } catch (err: any) {
-          console.warn(
-            `[radio-gc] Aviso ao remover arquivo ${track.file_path}:`,
-            err?.message || err,
-          );
+        const refRow = db
+          .prepare(
+            "SELECT COUNT(*) AS cnt FROM tracks WHERE file_path = ? AND id != ?",
+          )
+          .get(track.file_path, track.id) as { cnt: number };
+        if ((refRow?.cnt ?? 0) === 0) {
+          try {
+            await storageAdapter.deleteTrack(track.file_path);
+          } catch (err: any) {
+            console.warn(
+              `[radio-gc] Aviso ao remover arquivo ${track.file_path}:`,
+              err?.message || err,
+            );
+          }
         }
       }
 
