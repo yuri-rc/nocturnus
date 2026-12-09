@@ -2318,6 +2318,46 @@ class NocturnusRepository {
         ArtistRadioResponse()
     }
 
+    suspend fun getAutoplayTracks(
+        seedTrackId: String,
+        excludeIds: List<String>,
+        limit: Int = 10,
+    ): List<Track> = withContext(Dispatchers.IO) {
+        try {
+            val excludeParam = excludeIds
+                .takeLast(50)
+                .filter { it.isNotBlank() }
+                .joinToString(",")
+                .ifBlank { null }
+            val res = api.getAutoplayTracks(
+                seedTrackId = seedTrackId,
+                exclude = excludeParam,
+                limit = limit,
+            )
+            val body = res.body()
+            if (res.isSuccessful && body != null) {
+                markSuccess()
+                val tracks = mutableListOf<Track>()
+                if (body.has("tracks") && body.get("tracks").isJsonArray) {
+                    body.getAsJsonArray("tracks").forEach { el ->
+                        if (el.isJsonObject) {
+                            tracks.add(
+                                parseTrack(
+                                    json = el.asJsonObject,
+                                    defaultArtistName = "Desconhecido",
+                                ),
+                            )
+                        }
+                    }
+                }
+                return@withContext tracks
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+        }
+        emptyList()
+    }
+
     suspend fun generateArtistRadio(artistId: String): Result<ArtistRadioResponse> =
         withContext(Dispatchers.IO) {
             if (!isReachable()) {

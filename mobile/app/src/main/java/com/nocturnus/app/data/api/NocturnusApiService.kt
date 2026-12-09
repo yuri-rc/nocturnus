@@ -212,4 +212,11 @@ interface NocturnusApiService {
 
     @DELETE("api/radio/blocked-artists/{artistNameNorm}")
     suspend fun unblockArtist(@Path("artistNameNorm") artistNameNorm: String): Response<Unit>
+
+    @GET("api/radio/autoplay")
+    suspend fun getAutoplayTracks(
+        @Query("seedTrackId") seedTrackId: String,
+        @Query("exclude") exclude: String? = null,
+        @Query("limit") limit: Int = 10,
+    ): Response<JsonObject>
 }
