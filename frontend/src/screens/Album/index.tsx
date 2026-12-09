@@ -6,7 +6,6 @@ import { useParams, useNavigate } from "react-router-dom";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import {
   deleteAlbum,
-  downloadLibraryTrack,
   getAlbum,
   getAlbumTracks,
 } from "../../api/client";
@@ -62,9 +61,6 @@ export function AlbumComponent() {
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
-  const [submittingTrackIds, setSubmittingTrackIds] = useState<
-    Record<string, boolean>
-  >({});
 
   const playableTracks = useMemo(
     () => tracks.filter((t) => Boolean(t.filePath)),
@@ -86,18 +82,6 @@ export function AlbumComponent() {
 
   const hasMultipleDiscs = discGroups.length > 1;
 
-  const hasActiveDownloads = useMemo(
-    () =>
-      tracks.some(
-        (t) =>
-          !t.filePath &&
-          (Boolean(submittingTrackIds[t.id]) ||
-            t.downloadStatus === "queued" ||
-            t.downloadStatus === "downloading"),
-      ),
-    [tracks, submittingTrackIds],
-  );
-
   const handleFetchAlbum = async () => {
     const album = await getAlbum(albumId as string);
     setAlbum(album);
@@ -106,19 +90,6 @@ export function AlbumComponent() {
   const handleFetchItems = async () => {
     const tracks = await getAlbumTracks(albumId as string);
     setTracks(tracks);
-  };
-
-  const handleDownloadTrack = async (track: Track) => {
-    if (track.filePath || submittingTrackIds[track.id]) return;
-    setSubmittingTrackIds((prev) => ({ ...prev, [track.id]: true }));
-    try {
-      await downloadLibraryTrack(track.id);
-      await handleFetchItems();
-    } catch (err) {
-      console.error("Erro ao enfileirar download da faixa:", err);
-    } finally {
-      setSubmittingTrackIds((prev) => ({ ...prev, [track.id]: false }));
-    }
   };
 
   const handleDeleteAlbum = async () => {
@@ -165,14 +136,6 @@ export function AlbumComponent() {
     handleFetchAlbum();
     handleFetchItems();
   }, [albumId]);
-
-  useEffect(() => {
-    if (!hasActiveDownloads || !albumId) return;
-    const timer = setInterval(() => {
-      handleFetchItems().catch(() => {});
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [hasActiveDownloads, albumId]);
 
   if (!album) return null;
 
@@ -288,13 +251,6 @@ export function AlbumComponent() {
             )}
             {group.tracks.map((item, index) => {
               const isPlayable = Boolean(item.filePath);
-              const effectiveStatus = submittingTrackIds[item.id]
-                ? "queued"
-                : item.downloadStatus || (isPlayable ? "completed" : "none");
-              const isBusy =
-                effectiveStatus === "queued" ||
-                effectiveStatus === "downloading";
-              const isFailed = effectiveStatus === "failed";
               const isCurrentlyPlaying =
                 isPlayable &&
                 playing?.id === item.id &&
@@ -374,57 +330,19 @@ export function AlbumComponent() {
                     {!isPlayable ? (
                       <>
                         <button
-                          className="track-server-download-btn"
-                          disabled={isBusy}
-                          title={
-                            isBusy
-                              ? "Baixando no servidor..."
-                              : isFailed
-                                ? "Tentar baixar novamente"
-                                : "Baixar no servidor"
-                          }
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownloadTrack(item);
-                          }}
+                          className="track-more-btn track-muted"
+                          disabled
+                          title="Faixa não baixada"
                         >
-                          {isBusy ? (
-                            <Ph.Clock size={20} weight="bold" color="#888888" />
-                          ) : isFailed ? (
-                            <Ph.WarningCircle
-                              size={20}
-                              weight="bold"
-                              color="#888888"
-                            />
-                          ) : (
-                            <Ph.DownloadSimple size={20} weight="bold" />
-                          )}
+                          <Ph.DotsThree size={24} weight="bold" />
                         </button>
-
-                        <DropdownMenu>
-                          <DropdownMenu.Trigger>
-                            <button
-                              className="track-more-btn"
-                              title="Mais opções"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <Ph.DotsThree size={24} weight="bold" />
-                            </button>
-                          </DropdownMenu.Trigger>
-                          <DropdownMenu.Content align="right">
-                            <DropdownMenu.Item
-                              icon={<Ph.DownloadSimple size={18} weight="bold" />}
-                              disabled={isBusy}
-                              onClick={() => handleDownloadTrack(item)}
-                            >
-                              {isBusy
-                                ? "Baixando..."
-                                : isFailed
-                                  ? "Tentar baixar novamente"
-                                  : "Baixar no servidor"}
-                            </DropdownMenu.Item>
-                          </DropdownMenu.Content>
-                        </DropdownMenu>
+                        <button
+                          className="track-fav-btn track-muted"
+                          disabled
+                          title="Faixa não baixada"
+                        >
+                          <Ph.Heart size={24} weight="bold" />
+                        </button>
                       </>
                     ) : (
                       <>

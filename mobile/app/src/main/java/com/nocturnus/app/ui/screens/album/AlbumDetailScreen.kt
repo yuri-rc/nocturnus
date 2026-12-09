@@ -513,158 +513,52 @@ fun AlbumDetailScreen(
                     key = { _, t -> t.id },
                     contentType = { _, _ -> "track" },
                 ) { index, track ->
-                    if (!track.isPlayable) {
-                        val isBusy = state.submittingTrackIds.contains(track.id) ||
-                            track.downloadStatus == "queued" ||
-                            track.downloadStatus == "downloading"
-                        val isFailed = track.downloadStatus == "failed"
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(24.dp)
-                                    .alpha(0.45f),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = (track.trackNumber?.takeIf { it > 0 } ?: (index + 1)).toString(),
-                                    style = TextStyle(
-                                        fontFamily = OutfitFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 14.sp,
-                                        color = TextSecondary,
-                                        fontFeatureSettings = "tnum",
-                                    ),
+                    val isPlayable = track.isPlayable
+                    val isActive = isPlayable && currentTrack?.id == track.id
+                    val isTrackDownloaded = isPlayable && downloadedTrackIds.contains(track.id)
+                    val isRowEnabled = isPlayable && (isServerReachable || isTrackDownloaded)
+                    val onRowClick = remember(track.id, playableFilteredTracks, isRowEnabled) {
+                        {
+                            if (isRowEnabled) {
+                                val queueIndex = playableFilteredTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                playbackManager.playTrack(
+                                    track = track,
+                                    contextQueue = playableFilteredTracks,
+                                    startIndex = queueIndex,
+                                    source = source,
                                 )
-                            }
-
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .alpha(0.45f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = track.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(
-                                        fontFamily = OutfitFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 15.sp,
-                                        color = TextPrimary,
-                                    ),
-                                )
-                                Text(
-                                    text = track.displayArtist.replace("/", ", "),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    style = TextStyle(
-                                        fontFamily = OutfitFontFamily,
-                                        fontWeight = FontWeight.Normal,
-                                        fontSize = 13.sp,
-                                        color = TextSecondary,
-                                    ),
-                                )
-                            }
-
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = track.formattedDuration,
-                                    style = TextStyle(
-                                        fontFamily = OutfitFontFamily,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 14.sp,
-                                        color = TextPrimary,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    modifier = Modifier.alpha(0.45f),
-                                )
-
-                                IconButton(
-                                    enabled = isServerReachable && !isBusy,
-                                    onClick = {
-                                        viewModel.downloadTrackOnServer(track.id, showFeedback)
-                                    },
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    when {
-                                        isBusy -> {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(20.dp),
-                                                color = BrandPink,
-                                                strokeWidth = 2.dp,
-                                            )
-                                        }
-                                        isFailed -> {
-                                            Icon(
-                                                painter = painterResource(NocturnusIcons.WarningCircleBold),
-                                                contentDescription = "Tentar baixar novamente",
-                                                tint = TextSecondary,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                        else -> {
-                                            Icon(
-                                                painter = painterResource(NocturnusIcons.DownloadSimpleBold),
-                                                contentDescription = "Baixar no servidor",
-                                                tint = TextPrimary,
-                                                modifier = Modifier.size(20.dp),
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.size(34.dp))
                             }
                         }
-                    } else {
-                        val isActive = currentTrack?.id == track.id
-                        val isTrackDownloaded = downloadedTrackIds.contains(track.id)
-                        val isRowEnabled = isServerReachable || isTrackDownloaded
-                        val onRowClick = remember(track.id, playableFilteredTracks, isRowEnabled) {
-                            {
-                                if (isRowEnabled) {
-                                    val queueIndex = playableFilteredTracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                    playbackManager.playTrack(
-                                        track = track,
-                                        contextQueue = playableFilteredTracks,
-                                        startIndex = queueIndex,
-                                        source = source,
-                                    )
-                                }
-                            }
-                        }
-                        val onLike = remember(track.id) { { playbackManager.toggleLike(track) } }
-                        val onMore = remember(track.id, onOpenTrackMenu) {
-                            if (onOpenTrackMenu != null) ({ onOpenTrackMenu(track) }) else null
-                        }
-                        TrackRow(
-                            track = track,
-                            index = index,
-                            isActive = isActive,
-                            isPlaying = isActive && isPlaying,
-                            isLiked = likedTrackIds.contains(track.id),
-                            isDownloaded = isTrackDownloaded,
-                            isDownloading = inProgressTrackIds.contains(track.id),
-                            downloadProgress = if (activeDownloadTrackId == track.id) activeDownloadProgress else null,
-                            enabled = isRowEnabled,
-                            onClick = onRowClick,
-                            onLikeClick = onLike,
-                            onMoreClick = onMore,
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        )
                     }
+                    val onLike = remember(track.id, isPlayable) {
+                        {
+                            if (isPlayable) {
+                                playbackManager.toggleLike(track)
+                            }
+                        }
+                    }
+                    val onMore = remember(track.id, isPlayable, onOpenTrackMenu) {
+                        if (onOpenTrackMenu != null) ({
+                            if (isPlayable) {
+                                onOpenTrackMenu(track)
+                            }
+                        }) else null
+                    }
+                    TrackRow(
+                        track = track,
+                        index = index,
+                        isActive = isActive,
+                        isPlaying = isActive && isPlaying,
+                        isLiked = isPlayable && likedTrackIds.contains(track.id),
+                        isDownloaded = isTrackDownloaded,
+                        isDownloading = isPlayable && inProgressTrackIds.contains(track.id),
+                        downloadProgress = if (isPlayable && activeDownloadTrackId == track.id) activeDownloadProgress else null,
+                        enabled = isRowEnabled,
+                        onClick = onRowClick,
+                        onLikeClick = onLike,
+                        onMoreClick = onMore,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
                 }
             }
         }

@@ -13,6 +13,11 @@ import {
   lrclibGetLyrics,
   mbLookupIsrcMetadata,
 } from "../../infrastructure/providers/index.js";
+import {
+  deezerSearchAlbums,
+  deezerGetAlbumDetail,
+} from "../../infrastructure/providers/deezer.js";
+import { isSpotifyRateLimited } from "../../infrastructure/providers/spotify.js";
 import { config } from "../../config/index.js";
 import { parseDiscNumber } from "./discNumber.js";
 import { reconcileReleaseAfterTrackDownload } from "./releaseSyncService.js";
@@ -612,6 +617,49 @@ function normalizeSimpleTitle(raw: string): string {
     .trim();
 }
 
+async function fetchDeezerAlbumTracksForHydration(
+  albumTitle: string,
+  artistName: string,
+): Promise<Array<{
+  title: string;
+  artist: string;
+  duration?: number;
+  isrc?: string;
+  spotifyId?: string;
+  trackNumber?: number;
+  discNumber: number;
+}>> {
+  const candidates = await deezerSearchAlbums(
+    `${albumTitle} ${artistName}`.trim(),
+    10,
+  );
+  if (!candidates.length) return [];
+  const normTarget = normalizeSimpleTitle(albumTitle);
+  const normArtist = normalizeSimpleTitle(artistName);
+  const best =
+    candidates.find(
+      (c: any) =>
+        normalizeSimpleTitle(String(c.title || "")) === normTarget &&
+        normalizeSimpleTitle(String(c.artist?.name || "")) === normArtist,
+    ) ||
+    candidates.find(
+      (c: any) => normalizeSimpleTitle(String(c.title || "")) === normTarget,
+    ) ||
+    candidates[0];
+  if (!best?.id) return [];
+
+  const detail = await deezerGetAlbumDetail(String(best.id));
+  const rawTracks = Array.isArray(detail?.tracks?.data) ? detail.tracks.data : [];
+  return rawTracks.map((t: any, idx: number) => ({
+    title: String(t.title || ""),
+    artist: String(t.artist?.name || detail?.artist?.name || artistName),
+    duration: Number(t.duration) || undefined,
+    isrc: t.isrc || undefined,
+    trackNumber: Number(t.track_position) || idx + 1,
+    discNumber: parseDiscNumber(t.disk_number),
+  }));
+}
+
 export async function hydrateAlbumTracklist(
   db: ReturnType<typeof getDb>,
   opts: {
@@ -621,20 +669,61 @@ export async function hydrateAlbumTracklist(
     spotifyAlbumId?: string;
     albumCoverUrl?: string | null;
     entityOrigin?: "library" | "radio";
+    preferDeezer?: boolean;
   },
 ): Promise<{ inserted: number; updated: number }> {
-  let spAlbumId = opts.spotifyAlbumId;
-  if (!spAlbumId) {
-    const candidates = await spotifySearchAlbum(opts.albumTitle, opts.artistName);
-    const normTarget = normalizeSimpleTitle(opts.albumTitle);
-    const best =
-      candidates.find((c: any) => normalizeSimpleTitle(c.name) === normTarget) ||
-      candidates[0];
-    spAlbumId = best?.id;
-  }
-  if (!spAlbumId) return { inserted: 0, updated: 0 };
+  let extTracks: Array<{
+    title: string;
+    artist: string;
+    duration?: number;
+    isrc?: string;
+    spotifyId?: string;
+    trackNumber?: number;
+    discNumber?: number;
+  }> = [];
 
-  const extTracks = await getAlbumTracks(spAlbumId);
+  if (opts.preferDeezer) {
+    try {
+      extTracks = await fetchDeezerAlbumTracksForHydration(
+        opts.albumTitle,
+        opts.artistName,
+      );
+    } catch {}
+  }
+
+  if (!extTracks.length && !isSpotifyRateLimited()) {
+    try {
+      let spAlbumId = opts.spotifyAlbumId;
+      if (!spAlbumId) {
+        const candidates = await spotifySearchAlbum(
+          opts.albumTitle,
+          opts.artistName,
+        );
+        const normTarget = normalizeSimpleTitle(opts.albumTitle);
+        const best =
+          candidates.find((c: any) => normalizeSimpleTitle(c.name) === normTarget) ||
+          candidates[0];
+        spAlbumId = best?.id;
+      }
+      if (spAlbumId) {
+        extTracks = await getAlbumTracks(spAlbumId);
+      }
+    } catch (err: any) {
+      if (!String(err?.message || "").includes("429")) {
+        throw err;
+      }
+    }
+  }
+
+  if (!extTracks.length && !opts.preferDeezer) {
+    try {
+      extTracks = await fetchDeezerAlbumTracksForHydration(
+        opts.albumTitle,
+        opts.artistName,
+      );
+    } catch {}
+  }
+
   if (!extTracks.length) return { inserted: 0, updated: 0 };
 
   const origin = opts.entityOrigin || "library";
@@ -900,11 +989,12 @@ export async function runDiscNumberBackfill(opts?: {
             artistName: album.artist_name,
             albumCoverUrl: album.cover_path,
             entityOrigin: album.origin || "library",
+            preferDeezer: true,
           });
           updatedTracks += res.updated;
           insertedTracks += res.inserted;
           // Rate-limit gentil entre consultas externas
-          await new Promise((r) => setTimeout(r, 300));
+          await new Promise((r) => setTimeout(r, 800));
         }
 
         processedAlbums++;
