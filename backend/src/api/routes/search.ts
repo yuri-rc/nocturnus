@@ -16,6 +16,14 @@ const norm = (value?: string | null) =>
     .trim()
     .toLowerCase();
 
+const normLoose = (value?: string | null) =>
+  String(value || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
 function mergeActiveStatus(
   current: "downloading" | "queued" | undefined,
   incoming: "downloading" | "queued",
@@ -91,34 +99,48 @@ function enrichExternalResults(
     }
   }
 
-  // Index local albums matching external album titles
-  const localAlbumByKey = new Map<string, string>();
-  const albumTitles = Array.from(
-    new Set(externalAlbums.map((a) => norm(a.title)).filter(Boolean)),
-  );
-  if (albumTitles.length > 0) {
-    const placeholders = albumTitles.map(() => "?").join(",");
+  // Index local albums matching external album titles (exact + loose punctuation normalization)
+  const localAlbumByKey = new Map<
+    string,
+    { id: string; downloadedCount: number; unplayableCount: number }
+  >();
+  const localAlbumByLooseKey = new Map<
+    string,
+    { id: string; downloadedCount: number; unplayableCount: number }
+  >();
+  if (externalAlbums.length > 0) {
     const localAlbums = db
       .prepare(
-        `SELECT al.id, al.title, ar.name as artist_name
+        `SELECT al.id, al.title, ar.name as artist_name,
+                SUM(CASE WHEN t.file_path IS NOT NULL THEN 1 ELSE 0 END) as downloaded_count,
+                SUM(CASE WHEN t.file_path IS NULL THEN 1 ELSE 0 END) as unplayable_count
          FROM albums al
          JOIN artists ar ON ar.id = al.artist_id
-         WHERE LOWER(TRIM(al.title)) IN (${placeholders})
-           AND EXISTS (
-             SELECT 1 FROM tracks t
-             WHERE t.album_id = al.id AND t.file_path IS NOT NULL
-           )`,
+         JOIN tracks t ON t.album_id = al.id
+         GROUP BY al.id
+         HAVING downloaded_count > 0`,
       )
-      .all(...albumTitles) as Array<{
+      .all() as Array<{
       id: string;
       title: string;
       artist_name: string;
+      downloaded_count: number;
+      unplayable_count: number;
     }>;
 
     for (const row of localAlbums) {
+      const ref = {
+        id: row.id,
+        downloadedCount: Number(row.downloaded_count || 0),
+        unplayableCount: Number(row.unplayable_count || 0),
+      };
       localAlbumByKey.set(
         `${norm(row.artist_name)}::${norm(row.title)}`,
-        row.id,
+        ref,
+      );
+      localAlbumByLooseKey.set(
+        `${normLoose(row.artist_name)}::${normLoose(row.title)}`,
+        ref,
       );
     }
   }
@@ -197,13 +219,21 @@ function enrichExternalResults(
 
   const albums = externalAlbums.map((al) => {
     const key = `${norm(al.artist)}::${norm(al.title)}`;
+    const looseKey = `${normLoose(al.artist)}::${normLoose(al.title)}`;
     const activeStatus = activeAlbumStatus.get(key);
-    const localAlbumId = localAlbumByKey.get(key);
+    const localAlbum =
+      localAlbumByKey.get(key) ?? localAlbumByLooseKey.get(looseKey);
+    const expectedTracks = Number(al.totalTracks || al.trackCount || 0);
+    const isFullyDownloaded =
+      Boolean(localAlbum) &&
+      localAlbum!.unplayableCount === 0 &&
+      (expectedTracks <= 0 || localAlbum!.downloadedCount >= expectedTracks);
+    const localAlbumId = localAlbum?.id;
     let downloadStatus: ExternalDownloadStatus | undefined;
 
     if (activeStatus) {
       downloadStatus = activeStatus;
-    } else if (localAlbumId) {
+    } else if (isFullyDownloaded) {
       downloadStatus = "downloaded";
     }
 

@@ -297,16 +297,10 @@ fun ExternalAlbumScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 when {
-                                    state.submittingAlbum -> CircularProgressIndicator(
+                                    state.submittingAlbum || albumStatus == "downloading" -> CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
                                         color = BrandPink,
                                         strokeWidth = 2.dp,
-                                    )
-                                    albumStatus == "downloading" -> Icon(
-                                        painter = painterResource(NocturnusIcons.SpinnerBold),
-                                        contentDescription = "Baixando no servidor",
-                                        tint = BrandPink,
-                                        modifier = Modifier.size(20.dp),
                                     )
                                     albumStatus == "queued" -> Icon(
                                         painter = painterResource(NocturnusIcons.ClockBold),
@@ -456,16 +450,10 @@ private fun ExternalTrackRow(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                isSubmitting -> CircularProgressIndicator(
+                isSubmitting || status == "downloading" -> CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     color = BrandPink,
                     strokeWidth = 2.dp,
-                )
-                status == "downloading" -> Icon(
-                    painter = painterResource(NocturnusIcons.SpinnerBold),
-                    contentDescription = "Baixando no servidor",
-                    tint = BrandPink,
-                    modifier = Modifier.size(20.dp),
                 )
                 status == "queued" -> Icon(
                     painter = painterResource(NocturnusIcons.ClockBold),

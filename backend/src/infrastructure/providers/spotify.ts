@@ -2,6 +2,9 @@ import { config } from "../../config/index.js";
 
 let tokenCache: { access_token: string; expires_at: number } | null = null;
 let spotifyCooldownUntil = 0;
+let spotifyLastRequestAt = 0;
+let spotifyQueue: Promise<void> = Promise.resolve();
+const MIN_SPOTIFY_INTERVAL_MS = 350;
 
 export function isSpotifyRateLimited(): boolean {
   return Date.now() < spotifyCooldownUntil;
@@ -11,19 +14,40 @@ async function spotifyFetch(url: string, label: string): Promise<Response> {
   if (Date.now() < spotifyCooldownUntil) {
     throw new Error(`Spotify ${label} error: 429 (cooldown)`);
   }
-  const t = await getToken();
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${t}` },
+
+  let release!: () => void;
+  const prev = spotifyQueue;
+  spotifyQueue = new Promise<void>((r) => {
+    release = r;
   });
-  if (res.status === 429) {
-    const retryAfterSec = parseInt(res.headers.get("retry-after") || "60", 10);
-    const waitMs =
-      (Number.isFinite(retryAfterSec) && retryAfterSec > 0
-        ? Math.min(retryAfterSec, 300)
-        : 60) * 1000;
-    spotifyCooldownUntil = Math.max(spotifyCooldownUntil, Date.now() + waitMs);
+
+  await prev;
+  try {
+    if (Date.now() < spotifyCooldownUntil) {
+      throw new Error(`Spotify ${label} error: 429 (cooldown)`);
+    }
+    const elapsed = Date.now() - spotifyLastRequestAt;
+    if (elapsed < MIN_SPOTIFY_INTERVAL_MS) {
+      await new Promise((r) => setTimeout(r, MIN_SPOTIFY_INTERVAL_MS - elapsed));
+    }
+    spotifyLastRequestAt = Date.now();
+
+    const t = await getToken();
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${t}` },
+    });
+    if (res.status === 429) {
+      const retryAfterSec = parseInt(res.headers.get("retry-after") || "60", 10);
+      const waitMs =
+        (Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? Math.min(retryAfterSec, 86400)
+          : 60) * 1000;
+      spotifyCooldownUntil = Math.max(spotifyCooldownUntil, Date.now() + waitMs);
+    }
+    return res;
+  } finally {
+    release();
   }
-  return res;
 }
 
 async function getToken(): Promise<string> {
@@ -93,41 +117,37 @@ export async function spotifySearchTrack(
 }
 
 export async function spotifyGetArtistTopTracks(id: string): Promise<any[]> {
-  const t = await getToken();
-  const res = await fetch(
+  const res = await spotifyFetch(
     `https://api.spotify.com/v1/artists/${id}/top-tracks?market=BR`,
-    {
-      headers: { Authorization: `Bearer ${t}` },
-    },
+    "getArtistTopTracks",
   );
+  if (!res.ok) throw new Error(`Spotify getArtistTopTracks error: ${res.status}`);
   return ((await res.json()) as any).tracks || [];
 }
 
 export async function spotifyGetRelatedArtists(id: string): Promise<any[]> {
-  const t = await getToken();
-  const res = await fetch(
+  const res = await spotifyFetch(
     `https://api.spotify.com/v1/artists/${id}/related-artists`,
-    {
-      headers: { Authorization: `Bearer ${t}` },
-    },
+    "getRelatedArtists",
   );
+  if (!res.ok) throw new Error(`Spotify getRelatedArtists error: ${res.status}`);
   return ((await res.json()) as any).artists || [];
 }
 
 export async function spotifyGetAlbum(albumId: string): Promise<any> {
-  const t = await getToken();
-  const res = await fetch(`https://api.spotify.com/v1/albums/${albumId}`, {
-    headers: { Authorization: `Bearer ${t}` },
-  });
+  const res = await spotifyFetch(
+    `https://api.spotify.com/v1/albums/${albumId}`,
+    "getAlbum",
+  );
   if (!res.ok) throw new Error(`Spotify getAlbum error: ${res.status}`);
   return res.json();
 }
 
 export async function spotifyGetArtist(artistId: string): Promise<any> {
-  const t = await getToken();
-  const res = await fetch(`https://api.spotify.com/v1/artists/${artistId}`, {
-    headers: { Authorization: `Bearer ${t}` },
-  });
+  const res = await spotifyFetch(
+    `https://api.spotify.com/v1/artists/${artistId}`,
+    "getArtist",
+  );
   if (!res.ok) throw new Error(`Spotify getArtist error: ${res.status}`);
   return res.json();
 }
@@ -182,15 +202,12 @@ export async function spotifyGetAllArtistAlbums(
   artistId: string,
   maxItems = 200,
 ): Promise<any[]> {
-  const t = await getToken();
   const items: any[] = [];
   let nextUrl: string | null =
     `https://api.spotify.com/v1/artists/${encodeURIComponent(artistId)}/albums?include_groups=album,single&market=BR&limit=50`;
 
   while (nextUrl && items.length < maxItems) {
-    const res = await fetch(nextUrl, {
-      headers: { Authorization: `Bearer ${t}` },
-    });
+    const res = await spotifyFetch(nextUrl, "getAllArtistAlbums");
     if (!res.ok) {
       throw new Error(`Spotify getAllArtistAlbums error: ${res.status}`);
     }

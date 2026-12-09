@@ -9,6 +9,7 @@ import {
 import {
   searchAlbum,
   getAlbumTracks,
+  getExternalAlbumCatalog,
   spotifyGetAlbum,
   spotifyGetArtist,
 } from "../../infrastructure/providers/index.js";
@@ -83,10 +84,25 @@ export async function downloadRoutes(app: FastifyInstance) {
   app.post("/album", async (req, rep) => {
     const b = req.body as any;
     const db = getDb();
-    if (!b?.spotifyAlbumId && !b?.query?.album) {
+    const rawExternalId =
+      typeof b?.externalId === "string" ? b.externalId.trim() : "";
+    const rawSpotifyAlbumId =
+      typeof b?.spotifyAlbumId === "string" ? b.spotifyAlbumId.trim() : "";
+    const queryAlbum =
+      typeof b?.query === "string"
+        ? b.query.trim()
+        : typeof b?.query?.album === "string"
+          ? b.query.album.trim()
+          : "";
+    const queryArtist =
+      typeof b?.query === "object" && typeof b?.query?.artist === "string"
+        ? b.query.artist.trim()
+        : undefined;
+
+    if (!rawExternalId && !rawSpotifyAlbumId && !queryAlbum) {
       return rep
         .code(400)
-        .send({ error: "spotifyAlbumId or query.album is required" });
+        .send({ error: "externalId, spotifyAlbumId or query is required" });
     }
 
     let albumTitle: string;
@@ -100,47 +116,57 @@ export async function downloadRoutes(app: FastifyInstance) {
       trackNumber?: number;
       discNumber?: number;
     }>;
-    let resolvedSpotifyAlbumId: string | undefined = b.spotifyAlbumId;
-
-    try {
-      if (b.spotifyAlbumId) {
-        const album = await spotifyGetAlbum(b.spotifyAlbumId);
-        albumTitle = album.name;
-        artistName = album.artists?.[0]?.name || b.query?.artist || "";
-        tracks = await getAlbumTracks(b.spotifyAlbumId);
-      } else {
-        const found = await searchAlbum(b.query.album, b.query.artist);
-        const best = found.find((a) => a.spotifyId) || found[0];
-        if (!best?.spotifyId) {
-          return rep.code(404).send({ error: "Album not found in catalog" });
-        }
-        resolvedSpotifyAlbumId = best.spotifyId;
-        albumTitle = best.title;
-        artistName = best.artist;
-        tracks = await getAlbumTracks(best.spotifyId);
-      }
-    } catch (e: any) {
-      return rep.code(502).send({ error: `Catalog query error: ${e.message}` });
-    }
-
+    let resolvedSpotifyAlbumId: string | undefined = rawSpotifyAlbumId || undefined;
     let year: number | undefined;
     let artistImageUrl: string | undefined;
     let albumCoverUrl: string | undefined;
-    if (b.spotifyAlbumId) {
-      try {
-        const albumMeta = await spotifyGetAlbum(b.spotifyAlbumId);
-        if (albumMeta.release_date) {
-          year = parseInt(albumMeta.release_date.slice(0, 4), 10);
+
+    try {
+      const targetExtId = rawExternalId || rawSpotifyAlbumId;
+      if (targetExtId) {
+        const cat = await getExternalAlbumCatalog(targetExtId);
+        albumTitle = cat.album.title;
+        artistName = cat.album.artist || queryArtist || "";
+        resolvedSpotifyAlbumId = cat.album.spotifyId || resolvedSpotifyAlbumId;
+        year = cat.album.year;
+        artistImageUrl = cat.album.artistImage;
+        albumCoverUrl = cat.album.image;
+        tracks = cat.tracks.map((t) => ({
+          title: t.title,
+          artist: t.artist || artistName,
+          duration: t.duration,
+          isrc: t.isrc,
+          spotifyId: t.spotifyId,
+          trackNumber: t.trackNumber,
+          discNumber: t.discNumber,
+        }));
+      } else {
+        const found = await searchAlbum(queryAlbum, queryArtist);
+        const best = found.find((a) => a.spotifyId) || found[0];
+        if (!best || (!best.externalId && !best.spotifyId)) {
+          return rep.code(404).send({ error: "Album not found in catalog" });
         }
-        if (albumMeta.images?.length) albumCoverUrl = albumMeta.images[0].url;
-        const spotifyArtistId = albumMeta.artists?.[0]?.id;
-        if (spotifyArtistId) {
-          try {
-            const sa = await spotifyGetArtist(spotifyArtistId);
-            artistImageUrl = sa.images?.[0]?.url;
-          } catch (e: any) {}
-        }
-      } catch (e: any) {}
+        const cat = await getExternalAlbumCatalog(
+          best.externalId || best.spotifyId!,
+        );
+        albumTitle = cat.album.title || best.title;
+        artistName = cat.album.artist || best.artist;
+        resolvedSpotifyAlbumId = cat.album.spotifyId || best.spotifyId;
+        year = cat.album.year ?? best.year;
+        artistImageUrl = cat.album.artistImage;
+        albumCoverUrl = cat.album.image || best.image;
+        tracks = cat.tracks.map((t) => ({
+          title: t.title,
+          artist: t.artist || artistName,
+          duration: t.duration,
+          isrc: t.isrc,
+          spotifyId: t.spotifyId,
+          trackNumber: t.trackNumber,
+          discNumber: t.discNumber,
+        }));
+      }
+    } catch (e: any) {
+      return rep.code(502).send({ error: `Catalog query error: ${e.message}` });
     }
 
     if (!tracks.length) {
@@ -157,7 +183,9 @@ export async function downloadRoutes(app: FastifyInstance) {
         .get(albumTitle, artistRow.id) as any;
       if (albumRow) {
         const existing = db
-          .prepare("SELECT title, isrc FROM tracks WHERE album_id = ?")
+          .prepare(
+            "SELECT title, isrc FROM tracks WHERE album_id = ? AND file_path IS NOT NULL",
+          )
           .all(albumRow.id) as Array<{ title: string; isrc?: string | null }>;
         const titles = new Set(
           existing.map((r) =>

@@ -2035,9 +2035,14 @@ class NocturnusRepository {
         }
     }
 
-    suspend fun downloadAlbum(spotifyAlbumId: String?, query: String? = null): Boolean = withContext(Dispatchers.IO) {
+    suspend fun downloadAlbum(
+        spotifyAlbumId: String?,
+        query: String? = null,
+        externalId: String? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
         try {
             val body = buildMap {
+                if (!externalId.isNullOrBlank()) put("externalId", externalId)
                 if (!spotifyAlbumId.isNullOrBlank()) put("spotifyAlbumId", spotifyAlbumId)
                 if (!query.isNullOrBlank()) put("query", query)
             }

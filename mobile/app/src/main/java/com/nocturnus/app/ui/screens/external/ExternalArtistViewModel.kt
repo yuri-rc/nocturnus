@@ -90,6 +90,7 @@ class ExternalArtistViewModel(
             val ok = repository.downloadAlbum(
                 spotifyAlbumId = album.spotifyId,
                 query = fallbackQuery,
+                externalId = album.externalId,
             )
             _uiState.update {
                 it.copy(
