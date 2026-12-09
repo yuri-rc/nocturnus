@@ -274,7 +274,7 @@ private fun FilterPill(
             fontFamily = OutfitFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp,
-            color = if (selected) TextPrimary else TextSecondary,
+            color = TextPrimary,
         )
     }
 }

@@ -16,6 +16,14 @@ const norm = (value?: string | null) =>
     .trim()
     .toLowerCase();
 
+const normLoose = (value?: string | null) =>
+  String(value || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+
 function mergeActiveStatus(
   current: "downloading" | "queued" | undefined,
   incoming: "downloading" | "queued",
@@ -91,25 +99,21 @@ function enrichExternalResults(
     }
   }
 
-  // Index local albums matching external album titles
+  // Index local albums matching external album titles (exact + loose punctuation normalization)
   const localAlbumByKey = new Map<string, string>();
-  const albumTitles = Array.from(
-    new Set(externalAlbums.map((a) => norm(a.title)).filter(Boolean)),
-  );
-  if (albumTitles.length > 0) {
-    const placeholders = albumTitles.map(() => "?").join(",");
+  const localAlbumByLooseKey = new Map<string, string>();
+  if (externalAlbums.length > 0) {
     const localAlbums = db
       .prepare(
         `SELECT al.id, al.title, ar.name as artist_name
          FROM albums al
          JOIN artists ar ON ar.id = al.artist_id
-         WHERE LOWER(TRIM(al.title)) IN (${placeholders})
-           AND EXISTS (
+         WHERE EXISTS (
              SELECT 1 FROM tracks t
              WHERE t.album_id = al.id AND t.file_path IS NOT NULL
            )`,
       )
-      .all(...albumTitles) as Array<{
+      .all() as Array<{
       id: string;
       title: string;
       artist_name: string;
@@ -118,6 +122,10 @@ function enrichExternalResults(
     for (const row of localAlbums) {
       localAlbumByKey.set(
         `${norm(row.artist_name)}::${norm(row.title)}`,
+        row.id,
+      );
+      localAlbumByLooseKey.set(
+        `${normLoose(row.artist_name)}::${normLoose(row.title)}`,
         row.id,
       );
     }
@@ -197,8 +205,10 @@ function enrichExternalResults(
 
   const albums = externalAlbums.map((al) => {
     const key = `${norm(al.artist)}::${norm(al.title)}`;
+    const looseKey = `${normLoose(al.artist)}::${normLoose(al.title)}`;
     const activeStatus = activeAlbumStatus.get(key);
-    const localAlbumId = localAlbumByKey.get(key);
+    const localAlbumId =
+      localAlbumByKey.get(key) ?? localAlbumByLooseKey.get(looseKey);
     let downloadStatus: ExternalDownloadStatus | undefined;
 
     if (activeStatus) {
