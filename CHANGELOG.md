@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.3.0] - 2026-12-09
 ### Added
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added textual proximity ranking (`searchRanking.ts`, `SearchRanking.kt`) with dynamic `sectionOrder` (`artists` / `albums` / `tracks`) for both local and external search results, expanded external search limits and full artist discography pagination (`spotifyGetAllArtistAlbums`, `getExternalArtistCatalog`, `getExternalAlbumCatalog` with provider fallback, deduplication and 5-min memory cache), and isolated external catalog exploration screens on Desktop (`/external/artists/:externalId`, `/external/albums/:externalId`) and Android (`ExternalArtistScreen`, `ExternalAlbumScreen`) with real-time server download status and zero internal library crossover.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added multi-disc track ordering (`013_tracks_disc_number`, `parseDiscNumber`, background two-layer `disc_number` backfill, `ORDER BY disc_number ASC, track_number ASC, title ASC`), full-album tracklist hydration (`file_path = NULL` for undownloaded tracks), gray non-playable track rendering with on-demand individual server download (`POST /api/tracks/:id/download`) and strict playback/queue guards across backend, Desktop (`Album/index.tsx`, `PlaylistContext.tsx`), and Android (`OfflineDatabase.kt` v3, `AlbumDetailScreen.kt`, `PlaybackManager.kt`).
@@ -25,6 +27,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend (`backend/`):** Enforced `try ... finally` cleanup of temporary download staging directories and updated `file_path` on `existingTrack` re-downloads in `jobQueueService.ts`, while keeping manual `sourceUrl` downloads bypassed from automatic search and acoustic veto.
 - **Mobile (`mobile/`):** Fixed `"Artista não encontrado"` when opening Liked Songs of an artist with no downloaded tracks offline or when `GET /api/artists/:id/favorites` fails (`ArtistFavoritesFallbackResolver`, in-memory `artistMap`/`artistCoverMap` population in `NocturnusRepository`, and fallback guard in `ArtistFavoritesViewModel`).
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Fixed missing cross-screen refreshes after saving Artist Radio/Discover Weekly as playlists, deleting albums, unliking tracks in Artist Detail, switching profiles or server URLs on Desktop `Albums`/`Artists`/`Artist`, and returning to Home/Favorites/Settings/Retrospectives.
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added serialized provider request throttling and full `Retry-After` cooldown coordination with automatic Deezer fallback (including artist/album hint lookup, artist detail fetch, and `POST /api/downloads/album` support), prevented false `downloaded` checkmarks on partially downloaded albums, animated the external downloading spinner, and aligned unselected external filter chip contrast.
 
 <details>
 <summary>🇧🇷 Português</summary>
@@ -48,6 +51,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend (`backend/`):** Garantida a limpeza de diretórios temporários de download em `try ... finally` e atualização de `file_path` em re-downloads de `existingTrack` no `jobQueueService.ts`, preservando bypass completo para links manuais via `sourceUrl`.
 - **Mobile (`mobile/`):** Corrigido o erro `"Artista não encontrado"` ao abrir Músicas Curtidas de um artista sem faixas baixadas offline ou quando `GET /api/artists/:id/favorites` falha (`ArtistFavoritesFallbackResolver`, preenchimento de `artistMap`/`artistCoverMap` em `NocturnusRepository` e guarda de fallback em `ArtistFavoritesViewModel`).
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Corrigidas lacunas de atualização entre telas ao salvar Rádio/Descobertas como playlist, excluir álbuns, descurtir músicas no Detalhe do Artista, trocar perfil/servidor em `Albums`/`Artists`/`Artist` no Desktop e retornar para Início/Favoritas/Configurações/Retrospectivas.
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Adicionada fila serializada com respeito integral ao `Retry-After` e fallback automático para catálogo alternativo (com busca por hint, detalhe completo de artista e suporte em `POST /api/downloads/album`), corrigido o check falso em álbuns parcialmente baixados, restaurada a animação de download e ajustado o contraste dos filtros externos.
 
 </details>
 
