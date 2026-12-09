@@ -191,63 +191,100 @@ async function processJob(job: Job): Promise<void> {
         ? payload.sourceUrl.trim()
         : undefined;
 
-    let mbMeta: { recordingIds: string[]; titles: string[] } = {
-      recordingIds: [],
-      titles: [],
-    };
-    let alternateTitles: string[] = [];
-
-    if (!sourceUrl && typeof query.isrc === "string" && query.isrc.trim()) {
-      mbMeta = await mbLookupIsrcMetadata(query.isrc);
-      const primaryNormalized = (query.title || "").trim().toLowerCase();
-      alternateTitles = mbMeta.titles.filter(
-        (t) => t.trim().toLowerCase() !== primaryNormalized,
-      );
-    }
-
-    const enrichedQuery =
-      alternateTitles.length > 0 ? { ...query, alternateTitles } : query;
-
-    const result = await downloadAdapter.download(
-      {
-        jobId: job.id,
-        type: payload.type || "track",
-        query: enrichedQuery,
-        outputDir: outDir,
-        format: "mp3",
-        ...(sourceUrl ? { sourceUrl } : {}),
-      },
-      (p) => {
-        currentProgress = p.percent || 0;
-      },
-    );
-
-    if (result.status === "failed" || result.files.length === 0) {
-      throw new Error(result.errors.join("; ") || "Download failed");
-    }
-
-    const file = result.files[0];
     const isRadioJob = job.type === "radio" || payload.origin === "radio";
     const entityOrigin: "library" | "radio" = isRadioJob ? "radio" : "library";
 
-    if (!sourceUrl) {
-      const verification = await verifyDownloadedAudio(file.path, {
-        title: query.title || "",
-        artist: query.artist || "",
-        trackArtist: query.trackArtist,
-        alternateTitles,
-        recordingIds: mbMeta.recordingIds,
-        duration: query.duration,
-      });
+    const linkedExisting = !sourceUrl
+      ? (db
+          .prepare(
+            `SELECT t.file_path, t.duration
+             FROM tracks t
+             JOIN albums al ON al.id = t.album_id
+             JOIN artists ar ON ar.id = al.artist_id
+             WHERE t.file_path IS NOT NULL
+               AND (
+                 (? IS NOT NULL AND LOWER(TRIM(t.isrc)) = LOWER(TRIM(?)))
+                 OR (
+                   LOWER(TRIM(COALESCE(t.artist_name, ar.name))) IN (LOWER(TRIM(?)), LOWER(TRIM(?)))
+                   AND LOWER(TRIM(t.title)) = LOWER(TRIM(?))
+                 )
+               )
+             ORDER BY CASE WHEN t.origin = 'library' THEN 0 ELSE 1 END
+             LIMIT 1`,
+          )
+          .get(
+            query.isrc || null,
+            query.isrc || null,
+            query.artist || "",
+            query.trackArtist || query.artist || "",
+            query.title || "",
+          ) as { file_path: string; duration?: number | null } | undefined)
+      : undefined;
 
-      if (verification.verdict === "mismatch") {
-        console.warn(
-          `[worker] Veto acústico para job ${job.id}: esperado="${query.title}", detectado="${verification.detectedTitle || "unknown"}" (artista="${verification.detectedArtist || "unknown"}", score=${verification.score?.toFixed(2) ?? "?"})`,
-        );
-        throw new Error(
-          `Audio mismatch detected: expected "${query.title}", got "${verification.detectedTitle || "unknown"}" (score ${verification.score?.toFixed(2) ?? "?"})`,
+    let file: { path: string } | null = null;
+    const linkedFilePath = linkedExisting?.file_path || null;
+
+    if (!linkedFilePath) {
+      let mbMeta: { recordingIds: string[]; titles: string[] } = {
+        recordingIds: [],
+        titles: [],
+      };
+      let alternateTitles: string[] = [];
+
+      if (!sourceUrl && typeof query.isrc === "string" && query.isrc.trim()) {
+        mbMeta = await mbLookupIsrcMetadata(query.isrc);
+        const primaryNormalized = (query.title || "").trim().toLowerCase();
+        alternateTitles = mbMeta.titles.filter(
+          (t) => t.trim().toLowerCase() !== primaryNormalized,
         );
       }
+
+      const enrichedQuery =
+        alternateTitles.length > 0 ? { ...query, alternateTitles } : query;
+
+      const result = await downloadAdapter.download(
+        {
+          jobId: job.id,
+          type: payload.type || "track",
+          query: enrichedQuery,
+          outputDir: outDir,
+          format: "mp3",
+          ...(sourceUrl ? { sourceUrl } : {}),
+        },
+        (p) => {
+          currentProgress = p.percent || 0;
+        },
+      );
+
+      if (result.status === "failed" || result.files.length === 0) {
+        throw new Error(result.errors.join("; ") || "Download failed");
+      }
+
+      file = result.files[0];
+
+      if (!sourceUrl) {
+        const verification = await verifyDownloadedAudio(file.path, {
+          title: query.title || "",
+          artist: query.artist || "",
+          trackArtist: query.trackArtist,
+          alternateTitles,
+          recordingIds: mbMeta.recordingIds,
+          duration: query.duration,
+        });
+
+        if (verification.verdict === "mismatch") {
+          console.warn(
+            `[worker] Veto acústico para job ${job.id}: esperado="${query.title}", detectado="${verification.detectedTitle || "unknown"}" (artista="${verification.detectedArtist || "unknown"}", score=${verification.score?.toFixed(2) ?? "?"})`,
+          );
+          throw new Error(
+            `Audio mismatch detected: expected "${query.title}", got "${verification.detectedTitle || "unknown"}" (score ${verification.score?.toFixed(2) ?? "?"})`,
+          );
+        }
+      }
+    } else {
+      console.log(
+        `[worker] Reaproveitando áudio existente para "${query.title}": ${linkedFilePath}`,
+      );
     }
 
   let artist = db
@@ -274,13 +311,30 @@ async function processJob(job: Job): Promise<void> {
   if (!album) {
     const albumId = generateId();
     let albumYear = query.year ?? null;
-    if (!albumYear) {
-      try {
-        const sp = await spotifySearchAlbum(albumTitle, query.artist);
-        if (sp?.[0]?.release_date) {
-          albumYear = parseInt(sp[0].release_date.slice(0, 4), 10) || null;
-        }
-      } catch {}
+    if (!albumYear && albumTitle && albumTitle !== "Unknown") {
+      if (!isSpotifyRateLimited()) {
+        try {
+          const sp = await spotifySearchAlbum(albumTitle, query.artist);
+          if (sp?.[0]?.release_date) {
+            albumYear = parseInt(sp[0].release_date.slice(0, 4), 10) || null;
+          }
+        } catch {}
+      }
+      if (!albumYear) {
+        try {
+          const dz = await deezerSearchAlbums(
+            `${albumTitle} ${query.artist || ""}`.trim(),
+            5,
+          );
+          if (dz?.[0]?.id) {
+            const detail = await deezerGetAlbumDetail(String(dz[0].id));
+            if (detail?.release_date) {
+              albumYear =
+                parseInt(String(detail.release_date).slice(0, 4), 10) || null;
+            }
+          }
+        } catch {}
+      }
     }
 
     db.prepare(
@@ -299,8 +353,10 @@ async function processJob(job: Job): Promise<void> {
     db.prepare("UPDATE albums SET origin = 'library' WHERE id = ?").run(album.id);
   }
 
-  const destinationRelPath = path.join(relAlbumDir, path.basename(file.path));
-  await storageAdapter.saveTrack(destinationRelPath, file.path);
+  if (!linkedFilePath && file) {
+    const destinationRelPath = path.join(relAlbumDir, path.basename(file.path));
+    await storageAdapter.saveTrack(destinationRelPath, file.path);
+  }
 
   // 1. Extrai ou obtém a capa do álbum/faixa localmente antes de limpar o outDir
   if (!fs.existsSync(config.coversCacheDir)) {
@@ -311,15 +367,30 @@ async function processJob(job: Job): Promise<void> {
   const albumCoverPath = path.join(config.coversCacheDir, albumCoverFileName);
 
   if (!fs.existsSync(albumCoverPath) || fs.statSync(albumCoverPath).size === 0) {
-    // 1. Prioridade máxima: Capa oficial 1:1 do Spotify vinda do payload
+    // 1. Prioridade máxima: Capa oficial vinda do payload
     let imgUrl = query.albumCoverUrl || query.albumImage || query.coverUrl;
 
-    // 2. Se não veio no payload, busca a capa oficial do álbum no Spotify
+    // 2. Se não veio no payload, busca capa oficial no Spotify -> fallback Deezer
     if (!imgUrl && albumTitle && albumTitle !== "Unknown") {
-      try {
-        const sp = await spotifySearchAlbum(albumTitle, query.artist);
-        imgUrl = sp?.[0]?.images?.[0]?.url;
-      } catch {}
+      if (!isSpotifyRateLimited()) {
+        try {
+          const sp = await spotifySearchAlbum(albumTitle, query.artist);
+          imgUrl = sp?.[0]?.images?.[0]?.url;
+        } catch {}
+      }
+      if (!imgUrl) {
+        try {
+          const dz = await deezerSearchAlbums(
+            `${albumTitle} ${query.artist || ""}`.trim(),
+            5,
+          );
+          imgUrl =
+            dz?.[0]?.cover_xl ||
+            dz?.[0]?.cover_big ||
+            dz?.[0]?.cover_medium ||
+            undefined;
+        } catch {}
+      }
     }
 
     if (imgUrl) {
@@ -333,7 +404,11 @@ async function processJob(job: Job): Promise<void> {
     }
 
     // 3. Fallback final: se não achou capa oficial em lugar nenhum, tenta extrair a embutida do arquivo via ffmpeg
-    if (!fs.existsSync(albumCoverPath) || fs.statSync(albumCoverPath).size === 0) {
+    if (
+      !linkedFilePath &&
+      file &&
+      (!fs.existsSync(albumCoverPath) || fs.statSync(albumCoverPath).size === 0)
+    ) {
       try {
         execFileSync(
           "ffmpeg",
@@ -388,7 +463,7 @@ async function processJob(job: Job): Promise<void> {
   }
 
   let resolvedDiscNumber = parseDiscNumber(query.discNumber ?? query.disc_number);
-  if (resolvedDiscNumber <= 1) {
+  if (resolvedDiscNumber <= 1 && !linkedFilePath && file) {
     const tagDisc = await readAudioDiscNumberFromFile(file.path);
     if (tagDisc && tagDisc > 1) {
       resolvedDiscNumber = tagDisc;
@@ -445,10 +520,9 @@ async function processJob(job: Job): Promise<void> {
 
   let trackId = existingTrack?.id;
   const trackArtistName = query.trackArtist || query.artist || artist.name || null;
-  const finalMountPath = path.join(
-    mountAlbumFolder,
-    path.basename(file.path),
-  );
+  const finalMountPath =
+    linkedFilePath ||
+    path.join(mountAlbumFolder, path.basename(file!.path));
 
   const safeSpotifyId =
     query.spotifyId &&
@@ -620,20 +694,23 @@ function normalizeSimpleTitle(raw: string): string {
 async function fetchDeezerAlbumTracksForHydration(
   albumTitle: string,
   artistName: string,
-): Promise<Array<{
-  title: string;
-  artist: string;
-  duration?: number;
-  isrc?: string;
-  spotifyId?: string;
-  trackNumber?: number;
-  discNumber: number;
-}>> {
+): Promise<{
+  year: number | null;
+  tracks: Array<{
+    title: string;
+    artist: string;
+    duration?: number;
+    isrc?: string;
+    spotifyId?: string;
+    trackNumber?: number;
+    discNumber: number;
+  }>;
+}> {
   const candidates = await deezerSearchAlbums(
     `${albumTitle} ${artistName}`.trim(),
     10,
   );
-  if (!candidates.length) return [];
+  if (!candidates.length) return { year: null, tracks: [] };
   const normTarget = normalizeSimpleTitle(albumTitle);
   const normArtist = normalizeSimpleTitle(artistName);
   const best =
@@ -646,18 +723,24 @@ async function fetchDeezerAlbumTracksForHydration(
       (c: any) => normalizeSimpleTitle(String(c.title || "")) === normTarget,
     ) ||
     candidates[0];
-  if (!best?.id) return [];
+  if (!best?.id) return { year: null, tracks: [] };
 
   const detail = await deezerGetAlbumDetail(String(best.id));
+  const year = detail?.release_date
+    ? parseInt(String(detail.release_date).slice(0, 4), 10) || null
+    : null;
   const rawTracks = Array.isArray(detail?.tracks?.data) ? detail.tracks.data : [];
-  return rawTracks.map((t: any, idx: number) => ({
-    title: String(t.title || ""),
-    artist: String(t.artist?.name || detail?.artist?.name || artistName),
-    duration: Number(t.duration) || undefined,
-    isrc: t.isrc || undefined,
-    trackNumber: Number(t.track_position) || idx + 1,
-    discNumber: parseDiscNumber(t.disk_number),
-  }));
+  return {
+    year,
+    tracks: rawTracks.map((t: any, idx: number) => ({
+      title: String(t.title || ""),
+      artist: String(t.artist?.name || detail?.artist?.name || artistName),
+      duration: Number(t.duration) || undefined,
+      isrc: t.isrc || undefined,
+      trackNumber: Number(t.track_position) || idx + 1,
+      discNumber: parseDiscNumber(t.disk_number),
+    })),
+  };
 }
 
 export async function hydrateAlbumTracklist(
@@ -672,6 +755,7 @@ export async function hydrateAlbumTracklist(
     preferDeezer?: boolean;
   },
 ): Promise<{ inserted: number; updated: number }> {
+  let resolvedYear: number | null = null;
   let extTracks: Array<{
     title: string;
     artist: string;
@@ -684,10 +768,12 @@ export async function hydrateAlbumTracklist(
 
   if (opts.preferDeezer) {
     try {
-      extTracks = await fetchDeezerAlbumTracksForHydration(
+      const dz = await fetchDeezerAlbumTracksForHydration(
         opts.albumTitle,
         opts.artistName,
       );
+      extTracks = dz.tracks;
+      resolvedYear = dz.year;
     } catch {}
   }
 
@@ -704,6 +790,10 @@ export async function hydrateAlbumTracklist(
           candidates.find((c: any) => normalizeSimpleTitle(c.name) === normTarget) ||
           candidates[0];
         spAlbumId = best?.id;
+        if (best?.release_date) {
+          resolvedYear =
+            parseInt(String(best.release_date).slice(0, 4), 10) || null;
+        }
       }
       if (spAlbumId) {
         extTracks = await getAlbumTracks(spAlbumId);
@@ -717,11 +807,20 @@ export async function hydrateAlbumTracklist(
 
   if (!extTracks.length && !opts.preferDeezer) {
     try {
-      extTracks = await fetchDeezerAlbumTracksForHydration(
+      const dz = await fetchDeezerAlbumTracksForHydration(
         opts.albumTitle,
         opts.artistName,
       );
+      extTracks = dz.tracks;
+      if (!resolvedYear) resolvedYear = dz.year;
     } catch {}
+  }
+
+  if (resolvedYear) {
+    db.prepare("UPDATE albums SET year = COALESCE(year, ?) WHERE id = ?").run(
+      resolvedYear,
+      opts.albumId,
+    );
   }
 
   if (!extTracks.length) return { inserted: 0, updated: 0 };
@@ -833,7 +932,7 @@ export async function hydrateAlbumTracklist(
   return { inserted, updated };
 }
 
-const BACKFILL_KEY = "backfill_disc_number_v2";
+const BACKFILL_KEY = "backfill_disc_number_v3";
 let backfillRunning = false;
 
 export async function runDiscNumberBackfill(opts?: {
@@ -873,7 +972,7 @@ export async function runDiscNumberBackfill(opts?: {
       )
       .all() as Array<{ album_id: string }>;
 
-    // Prioridade 2: álbuns com apenas disc_number = 1, incompletos (<= 2 faixas) ou sem faixas hidratadas
+    // Prioridade 2: álbuns com apenas disc_number = 1, incompletos (<= 2 faixas), sem faixas hidratadas ou sem ano
     const priority2 = db
       .prepare(
         `SELECT al.id AS album_id
@@ -883,7 +982,8 @@ export async function runDiscNumberBackfill(opts?: {
          GROUP BY al.id
          HAVING MAX(COALESCE(t.disc_number, 1)) = 1
              OR COUNT(*) <= 2
-             OR SUM(CASE WHEN t.file_path IS NULL THEN 1 ELSE 0 END) = 0`,
+             OR SUM(CASE WHEN t.file_path IS NULL THEN 1 ELSE 0 END) = 0
+             OR al.year IS NULL`,
       )
       .all() as Array<{ album_id: string }>;
 
@@ -900,7 +1000,7 @@ export async function runDiscNumberBackfill(opts?: {
       try {
         const album = db
           .prepare(
-            `SELECT al.id, al.title, al.cover_path, al.origin, ar.name AS artist_name
+            `SELECT al.id, al.title, al.cover_path, al.year, al.origin, ar.name AS artist_name
              FROM albums al
              JOIN artists ar ON ar.id = al.artist_id
              WHERE al.id = ?`,
@@ -910,6 +1010,7 @@ export async function runDiscNumberBackfill(opts?: {
               id: string;
               title: string;
               cover_path: string | null;
+              year: number | null;
               origin: "library" | "radio";
               artist_name: string;
             }
@@ -978,6 +1079,7 @@ export async function runDiscNumberBackfill(opts?: {
           (hasCollision ||
             hasNullTrackNumber ||
             hasNoHydratedTracks ||
+            !album.year ||
             trackCountRow.cnt <= 2) &&
           album.title &&
           album.title !== "Unknown" &&

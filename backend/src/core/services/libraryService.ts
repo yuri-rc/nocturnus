@@ -34,8 +34,34 @@ export async function deleteAlbum(albumId: string): Promise<void> {
     .all(albumId) as any[];
   const trackIds = tracks.map((t) => t.id);
 
+  const hasSharedFiles = tracks.some(
+    (t) =>
+      t.file_path &&
+      Boolean(
+        db
+          .prepare(
+            "SELECT 1 FROM tracks WHERE file_path = ? AND album_id != ? LIMIT 1",
+          )
+          .get(t.file_path, albumId),
+      ),
+  );
+
   try {
-    await storage.deleteAlbumFolder(relDir);
+    if (hasSharedFiles) {
+      for (const t of tracks) {
+        if (!t.file_path) continue;
+        const stillReferenced = db
+          .prepare(
+            "SELECT 1 FROM tracks WHERE file_path = ? AND album_id != ? LIMIT 1",
+          )
+          .get(t.file_path, albumId);
+        if (!stillReferenced) {
+          await storage.deleteTrack(t.file_path);
+        }
+      }
+    } else {
+      await storage.deleteAlbumFolder(relDir);
+    }
   } catch (err: any) {
     console.warn(
       `[library] Failed to delete album storage folder:`,

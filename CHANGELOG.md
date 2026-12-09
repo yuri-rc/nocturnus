@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **Backend (`backend/`):** Added Deezer fallback for album year and cover lookup in `jobQueueService.ts`, populated missing `albums.year` during `hydrateAlbumTracklist` and `backfill_disc_number_v3`, matched external album tracks strictly by album title in `search.ts`, and reused existing audio `file_path` across albums with refcount-safe storage deletion in `libraryService.ts` and `radioGcService.ts`.
 
 ## [1.3.0] - 2026-12-09
 ### Added

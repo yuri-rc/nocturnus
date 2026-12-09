@@ -38,6 +38,7 @@ function enrichExternalResults(
   db: ReturnType<typeof getDb>,
   externalAlbums: any[],
   externalTracks: any[],
+  options?: { matchTracksByAlbumTitle?: string },
 ) {
   const activeJobs = db
     .prepare(
@@ -193,6 +194,7 @@ function enrichExternalResults(
     const localTracks = db
       .prepare(
         `SELECT t.id, t.album_id, t.title, t.isrc, t.spotify_id,
+                al.title as album_title,
                 COALESCE(t.artist_name, ar.name) as artist_name
          FROM tracks t
          JOIN albums al ON al.id = t.album_id
@@ -206,10 +208,18 @@ function enrichExternalResults(
       title: string;
       isrc?: string | null;
       spotify_id?: string | null;
+      album_title: string;
       artist_name: string;
     }>;
 
+    const targetAlbumNorm = options?.matchTracksByAlbumTitle
+      ? normLoose(options.matchTracksByAlbumTitle)
+      : null;
+
     for (const row of localTracks) {
+      if (targetAlbumNorm && normLoose(row.album_title) !== targetAlbumNorm) {
+        continue;
+      }
       const ref = { id: row.id, albumId: row.album_id };
       if (row.isrc) localTrackByIsrc.set(norm(row.isrc), ref);
       if (row.spotify_id) localTrackBySpotifyId.set(row.spotify_id, ref);
@@ -434,7 +444,12 @@ export async function searchRoutes(app: FastifyInstance) {
     try {
       const catalog = await getExternalAlbumCatalog(id);
       const db = getDb();
-      const enriched = enrichExternalResults(db, [catalog.album], catalog.tracks);
+      const enriched = enrichExternalResults(
+        db,
+        [catalog.album],
+        catalog.tracks,
+        { matchTracksByAlbumTitle: catalog.album.title },
+      );
       return {
         album: enriched.albums[0] || catalog.album,
         tracks: enriched.tracks,
