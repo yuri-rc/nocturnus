@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -29,10 +31,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,9 +55,7 @@ import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
-import com.nocturnus.app.ui.theme.BrandAccentSurface
 import com.nocturnus.app.ui.theme.BrandPink
-import com.nocturnus.app.ui.theme.BrandPurple
 import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.PlayButtonIconDark
 import com.nocturnus.app.ui.theme.SurfaceElevated
@@ -206,20 +206,15 @@ fun DiscoverWeeklyScreen(
         }
 
         item(key = "header") {
+            var menuExpanded by remember { mutableStateOf(false) }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(200.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(
-                            Brush.linearGradient(listOf(BrandPurple, BrandAccentSurface)),
-                        )
-                        .border(1.dp, BorderSubtle, RoundedCornerShape(16.dp)),
+                    modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (primarySrc != null || covers.isNotEmpty()) {
@@ -228,78 +223,59 @@ fun DiscoverWeeklyScreen(
                             covers = covers,
                             contentDescription = "Descobertas da Semana",
                             shape = NocturnusCoverShape.Square,
-                            size = 200.dp,
+                            size = 220.dp,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)),
                         )
                     } else {
-                        Icon(
-                            painter = painterResource(NocturnusIcons.BroadcastBold),
-                            contentDescription = null,
-                            tint = BrandPink,
-                            modifier = Modifier.size(56.dp),
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(BackgroundBase.copy(alpha = 0.88f))
-                            .border(1.dp, BrandAccentSurface, RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(NocturnusIcons.BroadcastBold),
-                            contentDescription = null,
-                            tint = BrandPink,
-                            modifier = Modifier.size(12.dp),
-                        )
-                        Text(
-                            text = "SEMANAL",
-                            style = NocturnusTypography.labelSmall,
-                            color = TextPrimary,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(220.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SurfaceElevated)
+                                .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(NocturnusIcons.BroadcastBold),
+                                contentDescription = null,
+                                tint = TextSecondary,
+                                modifier = Modifier.size(56.dp),
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "DESCOBERTAS DA SEMANA",
-                    style = NocturnusTypography.labelSmall,
-                    color = BrandPink,
+                    text = "PLAYLIST",
+                    style = NocturnusTypography.labelMedium,
+                    color = TextSecondary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Descobertas da Semana",
                     style = NocturnusTypography.headlineMedium,
                     color = TextPrimary,
-                    textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Baseada no que você ouviu recentemente • Atualiza toda segunda",
                     style = NocturnusTypography.bodyMedium,
                     color = TextSecondary,
-                    textAlign = TextAlign.Center,
                 )
 
                 if (discovery != null && (tracks.isNotEmpty() || isGenerating)) {
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Botão circular Play (BrandPink -> BrandPurple)
                         Box(
                             modifier = Modifier
                                 .size(52.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    Brush.verticalGradient(listOf(BrandPink, BrandPurple)),
-                                )
+                                .background(BrandPink)
                                 .clickable(enabled = playableTracks.isNotEmpty()) {
                                     val first = playableTracks.firstOrNull() ?: return@clickable
                                     playbackManager.playTrack(
@@ -322,7 +298,6 @@ fun DiscoverWeeklyScreen(
                             )
                         }
 
-                        // Shuffle
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
@@ -348,43 +323,6 @@ fun DiscoverWeeklyScreen(
                             )
                         }
 
-                        // Salvar como playlist (somente online)
-                        if (isServerReachable) {
-                            Row(
-                                modifier = Modifier
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(SurfaceElevated)
-                                    .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp))
-                                    .clickable(
-                                        enabled = !state.isSavingPlaylist && tracks.isNotEmpty(),
-                                    ) {
-                                        viewModel.saveAsPlaylist(
-                                            onFeedback = onFeedback,
-                                            onSaved = onPlaylistSaved,
-                                        )
-                                    }
-                                    .padding(horizontal = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    painter = painterResource(NocturnusIcons.PlaylistBold),
-                                    contentDescription = null,
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = if (state.isSavingPlaylist) "Salvando..." else "Salvar como playlist",
-                                    style = NocturnusTypography.bodyMedium,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-
-                        // Download offline reutilizando SPEC-12B (OfflineTargetType.RADIO)
                         OfflineDownloadButton(
                             targetType = OfflineTargetType.RADIO,
                             targetId = "discover-weekly",
@@ -396,6 +334,52 @@ fun DiscoverWeeklyScreen(
                                 remoteCoverUrl = covers.firstOrNull(),
                             ),
                         )
+
+                        if (isServerReachable) {
+                            Box {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(SurfaceElevated)
+                                        .border(1.dp, BorderSubtle, CircleShape)
+                                        .clickable(enabled = !state.isSavingPlaylist && tracks.isNotEmpty()) {
+                                            menuExpanded = true
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(NocturnusIcons.DotsThreeBold),
+                                        contentDescription = "Mais opções",
+                                        tint = TextPrimary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    modifier = Modifier.background(SurfaceElevated),
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (state.isSavingPlaylist) "Salvando..." else "Salvar como playlist",
+                                                style = NocturnusTypography.bodyMedium,
+                                                color = TextPrimary,
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            viewModel.saveAsPlaylist(
+                                                onFeedback = onFeedback,
+                                                onSaved = onPlaylistSaved,
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
