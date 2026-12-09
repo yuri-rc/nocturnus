@@ -45,8 +45,11 @@ data class SearchUiState(
     val localArtists: List<SearchItem.ArtistItem> = emptyList(),
     val localAlbums: List<SearchItem.AlbumItem> = emptyList(),
     val localTracks: List<LocalSearchTrack> = emptyList(),
+    val localSectionOrder: List<SearchSectionKey> = SearchSectionKey.DEFAULT_ORDER,
+    val externalArtists: List<SearchItem.ArtistItem> = emptyList(),
     val externalAlbums: List<SearchItem.AlbumItem> = emptyList(),
     val externalTracks: List<SearchItem.TrackItem> = emptyList(),
+    val externalSectionOrder: List<SearchSectionKey> = SearchSectionKey.DEFAULT_ORDER,
     val submittingKeys: Set<String> = emptySet(),
     val queuedKeys: Set<String> = emptySet(),
     val errorKeys: Set<String> = emptySet(),
@@ -76,8 +79,11 @@ class SearchViewModel(
                     localArtists = emptyList(),
                     localAlbums = emptyList(),
                     localTracks = emptyList(),
+                    localSectionOrder = SearchSectionKey.DEFAULT_ORDER,
+                    externalArtists = emptyList(),
                     externalAlbums = emptyList(),
                     externalTracks = emptyList(),
+                    externalSectionOrder = SearchSectionKey.DEFAULT_ORDER,
                     queuedKeys = emptySet(),
                     errorKeys = emptySet(),
                     sessionStatusMap = emptyMap(),
@@ -94,6 +100,7 @@ class SearchViewModel(
                 localArtists = emptyList(),
                 localAlbums = emptyList(),
                 localTracks = emptyList(),
+                externalArtists = emptyList(),
                 externalAlbums = emptyList(),
                 externalTracks = emptyList(),
                 queuedKeys = emptySet(),
@@ -256,13 +263,17 @@ class SearchViewModel(
 
     private suspend fun executeSearch(trimmedQuery: String) {
         repository.search(trimmedQuery)
-            .onSuccess { (local, external) ->
-                val localArtists = local.filterIsInstance<SearchItem.ArtistItem>()
-                val localAlbums = local.filterIsInstance<SearchItem.AlbumItem>()
-                val localTracks = local.filterIsInstance<SearchItem.TrackItem>()
+            .onSuccess { payload ->
+                val localArtists = payload.local.items.filterIsInstance<SearchItem.ArtistItem>()
+                val localAlbums = payload.local.items.filterIsInstance<SearchItem.AlbumItem>()
+                val localTracks = payload.local.items.filterIsInstance<SearchItem.TrackItem>()
                     .map { LocalSearchTrack(item = it, track = it.toTrack()) }
-                val externalAlbums = external.filterIsInstance<SearchItem.AlbumItem>()
-                val externalTracks = external.filterIsInstance<SearchItem.TrackItem>()
+                val localOrder = SearchSectionKey.normalizeOrder(payload.local.sectionOrder)
+
+                val externalArtists = payload.external.items.filterIsInstance<SearchItem.ArtistItem>()
+                val externalAlbums = payload.external.items.filterIsInstance<SearchItem.AlbumItem>()
+                val externalTracks = payload.external.items.filterIsInstance<SearchItem.TrackItem>()
+                val externalOrder = SearchSectionKey.normalizeOrder(payload.external.sectionOrder)
 
                 _uiState.update {
                     it.copy(
@@ -271,8 +282,11 @@ class SearchViewModel(
                         localArtists = localArtists,
                         localAlbums = localAlbums,
                         localTracks = localTracks,
+                        localSectionOrder = localOrder,
+                        externalArtists = externalArtists,
                         externalAlbums = externalAlbums,
                         externalTracks = externalTracks,
+                        externalSectionOrder = externalOrder,
                         queuedKeys = emptySet(),
                         errorKeys = emptySet(),
                     )
@@ -288,6 +302,7 @@ class SearchViewModel(
                         localArtists = emptyList(),
                         localAlbums = emptyList(),
                         localTracks = emptyList(),
+                        externalArtists = emptyList(),
                         externalAlbums = emptyList(),
                         externalTracks = emptyList(),
                     )
@@ -328,11 +343,13 @@ class SearchViewModel(
                     _uiState.update { it.copy(sessionStatusMap = statusMap) }
 
                     if (!stillActive) {
-                        repository.search(trimmed).onSuccess { (_, external) ->
-                            val extAlbums = external.filterIsInstance<SearchItem.AlbumItem>()
-                            val extTracks = external.filterIsInstance<SearchItem.TrackItem>()
+                        repository.search(trimmed).onSuccess { payload ->
+                            val extArtists = payload.external.items.filterIsInstance<SearchItem.ArtistItem>()
+                            val extAlbums = payload.external.items.filterIsInstance<SearchItem.AlbumItem>()
+                            val extTracks = payload.external.items.filterIsInstance<SearchItem.TrackItem>()
                             _uiState.update {
                                 it.copy(
+                                    externalArtists = extArtists,
                                     externalAlbums = extAlbums,
                                     externalTracks = extTracks,
                                     queuedKeys = emptySet(),

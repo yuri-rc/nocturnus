@@ -81,6 +81,8 @@ fun SearchScreen(
     playbackManager: PlaybackManager,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
+    onExternalArtistClick: (String) -> Unit = {},
+    onExternalAlbumClick: (String) -> Unit = {},
     onTrackMoreClick: ((com.nocturnus.app.data.model.Track) -> Unit)? = null,
     onOpenDownloads: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -110,7 +112,9 @@ fun SearchScreen(
     val hasLocalResults = state.localAlbums.isNotEmpty() ||
         state.localTracks.isNotEmpty() ||
         state.localArtists.isNotEmpty()
-    val hasExternalResults = state.externalAlbums.isNotEmpty() || state.externalTracks.isNotEmpty()
+    val hasExternalResults = state.externalArtists.isNotEmpty() ||
+        state.externalAlbums.isNotEmpty() ||
+        state.externalTracks.isNotEmpty()
     val hasAnyResults = if (state.externalEnabled) hasExternalResults else hasLocalResults
 
     Column(
@@ -311,86 +315,130 @@ fun SearchScreen(
                         .fillMaxWidth(),
                     contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
                 ) {
-                    if (state.externalAlbums.isNotEmpty()) {
-                        item(key = "header_ext_albums", contentType = "header") {
-                            SectionHeader(
-                                title = "Álbuns",
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                        items(
-                            items = state.externalAlbums,
-                            key = { album -> "ext_${viewModel.externalItemKey(album)}" },
-                            contentType = { "ext_row" },
-                        ) { album ->
-                            val downloadState = viewModel.resolveDownloadState(album, state)
-                            val localAlbumId = album.localAlbumId?.takeIf { it.isNotBlank() }
-                            val canOpenDownloaded = downloadState == DownloadItemState.DOWNLOADED && localAlbumId != null
-                            val onRowClick = remember(canOpenDownloaded, localAlbumId) {
-                                if (canOpenDownloaded) ({ onAlbumClick(localAlbumId!!) }) else null
-                            }
-                            val onActionClick = remember(canOpenDownloaded, localAlbumId, album) {
-                                {
-                                    if (canOpenDownloaded) {
-                                        onAlbumClick(localAlbumId!!)
-                                    } else {
-                                        viewModel.triggerExternalDownload(album)
+                    var renderedSections = 0
+                    for (section in state.externalSectionOrder) {
+                        when (section) {
+                            SearchSectionKey.ARTISTS -> {
+                                if (state.externalArtists.isNotEmpty()) {
+                                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
+                                    renderedSections++
+                                    item(key = "header_ext_artists", contentType = "header") {
+                                        SectionHeader(
+                                            title = "Artistas",
+                                            modifier = Modifier.padding(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                top = topPad,
+                                                bottom = 8.dp,
+                                            ),
+                                        )
+                                    }
+                                    item(key = "row_ext_artists", contentType = "cards_row") {
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = 16.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            items(
+                                                items = state.externalArtists,
+                                                key = { artist -> "ext_artist_${artist.externalId ?: artist.name}" },
+                                                contentType = { "artist_card" },
+                                            ) { artist ->
+                                                val extId = artist.externalId?.takeIf { it.isNotBlank() }
+                                                val onClick = remember(extId) {
+                                                    extId?.let { id -> { onExternalArtistClick(id) } }
+                                                }
+                                                NocturnusCard(
+                                                    title = artist.name,
+                                                    subtitle = "Artista",
+                                                    src = artist.image,
+                                                    shape = NocturnusCoverShape.Circle,
+                                                    coverSize = 128.dp,
+                                                    alignCenter = true,
+                                                    onClick = onClick,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            ExternalSearchRow(
-                                title = album.title,
-                                subtitle = "Álbum • ${album.artist}",
-                                coverUrl = album.cover,
-                                downloadState = downloadState,
-                                canOpenLocalAlbum = canOpenDownloaded,
-                                onRowClick = onRowClick,
-                                onActionClick = onActionClick,
-                            )
-                        }
-                    }
 
-                    if (state.externalTracks.isNotEmpty()) {
-                        item(key = "header_ext_tracks", contentType = "header") {
-                            SectionHeader(
-                                title = "Músicas",
-                                modifier = Modifier.padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = if (state.externalAlbums.isNotEmpty()) 20.dp else 8.dp,
-                                    bottom = 8.dp,
-                                ),
-                            )
-                        }
-                        items(
-                            items = state.externalTracks,
-                            key = { track -> "ext_${viewModel.externalItemKey(track)}" },
-                            contentType = { "ext_row" },
-                        ) { track ->
-                            val downloadState = viewModel.resolveDownloadState(track, state)
-                            val localAlbumId = track.localAlbumId?.takeIf { it.isNotBlank() }
-                            val canOpenDownloaded = downloadState == DownloadItemState.DOWNLOADED && localAlbumId != null
-                            val onRowClick = remember(canOpenDownloaded, localAlbumId) {
-                                if (canOpenDownloaded) ({ onAlbumClick(localAlbumId!!) }) else null
-                            }
-                            val onActionClick = remember(canOpenDownloaded, localAlbumId, track) {
-                                {
-                                    if (canOpenDownloaded) {
-                                        onAlbumClick(localAlbumId!!)
-                                    } else {
-                                        viewModel.triggerExternalDownload(track)
+                            SearchSectionKey.ALBUMS -> {
+                                if (state.externalAlbums.isNotEmpty()) {
+                                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
+                                    renderedSections++
+                                    item(key = "header_ext_albums", contentType = "header") {
+                                        SectionHeader(
+                                            title = "Álbuns",
+                                            modifier = Modifier.padding(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                top = topPad,
+                                                bottom = 8.dp,
+                                            ),
+                                        )
+                                    }
+                                    items(
+                                        items = state.externalAlbums,
+                                        key = { album -> "ext_${viewModel.externalItemKey(album)}" },
+                                        contentType = { "ext_row" },
+                                    ) { album ->
+                                        val downloadState = viewModel.resolveDownloadState(album, state)
+                                        val extId = (album.externalId ?: album.spotifyId)?.takeIf { it.isNotBlank() }
+                                        val onRowClick = remember(extId) {
+                                            extId?.let { id -> { onExternalAlbumClick(id) } }
+                                        }
+                                        val onActionClick = remember(album) {
+                                            { viewModel.triggerExternalDownload(album) }
+                                        }
+                                        ExternalSearchRow(
+                                            title = album.title,
+                                            subtitle = "Álbum • ${album.artist}",
+                                            coverUrl = album.cover,
+                                            downloadState = downloadState,
+                                            canOpenLocalAlbum = false,
+                                            onRowClick = onRowClick,
+                                            onActionClick = onActionClick,
+                                        )
                                     }
                                 }
                             }
-                            ExternalSearchRow(
-                                title = track.title,
-                                subtitle = "Música • ${track.artist}",
-                                coverUrl = track.cover,
-                                downloadState = downloadState,
-                                canOpenLocalAlbum = canOpenDownloaded,
-                                onRowClick = onRowClick,
-                                onActionClick = onActionClick,
-                            )
+
+                            SearchSectionKey.TRACKS -> {
+                                if (state.externalTracks.isNotEmpty()) {
+                                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
+                                    renderedSections++
+                                    item(key = "header_ext_tracks", contentType = "header") {
+                                        SectionHeader(
+                                            title = "Músicas",
+                                            modifier = Modifier.padding(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                top = topPad,
+                                                bottom = 8.dp,
+                                            ),
+                                        )
+                                    }
+                                    items(
+                                        items = state.externalTracks,
+                                        key = { track -> "ext_${viewModel.externalItemKey(track)}" },
+                                        contentType = { "ext_row" },
+                                    ) { track ->
+                                        val downloadState = viewModel.resolveDownloadState(track, state)
+                                        val onActionClick = remember(track) {
+                                            { viewModel.triggerExternalDownload(track) }
+                                        }
+                                        ExternalSearchRow(
+                                            title = track.title,
+                                            subtitle = "Música • ${track.artist}",
+                                            coverUrl = track.cover,
+                                            downloadState = downloadState,
+                                            canOpenLocalAlbum = false,
+                                            onRowClick = null,
+                                            onActionClick = onActionClick,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -401,6 +449,7 @@ fun SearchScreen(
                     localAlbums = state.localAlbums,
                     localTracks = state.localTracks,
                     localArtists = state.localArtists,
+                    sectionOrder = state.localSectionOrder,
                     playbackManager = playbackManager,
                     onAlbumClick = onAlbumClick,
                     onArtistClick = onArtistClick,
@@ -420,6 +469,7 @@ private fun LocalSearchResultsList(
     localAlbums: List<com.nocturnus.app.data.model.SearchItem.AlbumItem>,
     localTracks: List<LocalSearchTrack>,
     localArtists: List<com.nocturnus.app.data.model.SearchItem.ArtistItem>,
+    sectionOrder: List<SearchSectionKey>,
     playbackManager: PlaybackManager,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
@@ -456,125 +506,141 @@ private fun LocalSearchResultsList(
         modifier = modifier,
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
     ) {
-        if (localAlbums.isNotEmpty()) {
-            item(key = "header_albums", contentType = "header") {
-                SectionHeader(
-                    title = "Álbuns",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            item(key = "row_albums", contentType = "cards_row") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(
-                        items = localAlbums,
-                        key = { album -> "album_${album.id ?: "${album.artist}_${album.title}"}" },
-                        contentType = { "album_card" },
-                    ) { album ->
-                        val albumId = album.id?.takeIf { it.isNotBlank() }
-                        val onClick = remember(albumId) {
-                            albumId?.let { id -> { onAlbumClick(id) } }
-                        }
-                        NocturnusCard(
-                            title = album.title,
-                            subtitle = album.artist,
-                            src = album.cover,
-                            shape = NocturnusCoverShape.Square,
-                            coverSize = 140.dp,
-                            onClick = onClick,
+        var renderedSections = 0
+        for (section in sectionOrder) {
+            when (section) {
+                SearchSectionKey.ALBUMS -> if (localAlbums.isNotEmpty()) {
+                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
+                    renderedSections++
+                    item(key = "header_albums", contentType = "header") {
+                        SectionHeader(
+                            title = "Álbuns",
+                            modifier = Modifier.padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = topPad,
+                                bottom = 8.dp,
+                            ),
                         )
                     }
-                }
-            }
-        }
-
-        if (localTracks.isNotEmpty()) {
-            item(key = "header_tracks", contentType = "header") {
-                SectionHeader(
-                    title = "Músicas",
-                    modifier = Modifier.padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = if (localAlbums.isNotEmpty()) 20.dp else 8.dp,
-                        bottom = 8.dp,
-                    ),
-                )
-            }
-            itemsIndexed(
-                items = localTracks,
-                key = { index, row -> "local_track_${row.track.id.ifBlank { index.toString() }}_${row.track.title}" },
-                contentType = { _, _ -> "local_track" },
-            ) { index, row ->
-                val track = row.track
-                val isActive = activeTrackId == track.id && track.id.isNotBlank()
-                val isLiked = likedTrackIds.contains(track.id)
-                val onRowClick = remember(row.item) { { onTrackClick(row.item) } }
-                val onLikeClick = remember(track.id) {
-                    {
-                        if (track.id.isNotBlank()) {
-                            playbackManager.toggleLike(track)
+                    item(key = "row_albums", contentType = "cards_row") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                items = localAlbums,
+                                key = { album -> "album_${album.id ?: "${album.artist}_${album.title}"}" },
+                                contentType = { "album_card" },
+                            ) { album ->
+                                val albumId = album.id?.takeIf { it.isNotBlank() }
+                                val onClick = remember(albumId) {
+                                    albumId?.let { id -> { onAlbumClick(id) } }
+                                }
+                                NocturnusCard(
+                                    title = album.title,
+                                    subtitle = album.artist,
+                                    src = album.cover,
+                                    shape = NocturnusCoverShape.Square,
+                                    coverSize = 140.dp,
+                                    onClick = onClick,
+                                )
+                            }
                         }
                     }
                 }
-                TrackRow(
-                    track = track,
-                    index = index,
-                    isActive = isActive,
-                    isPlaying = if (isActive) isPlaying else false,
-                    isLiked = isLiked,
-                    onClick = onRowClick,
-                    onLikeClick = onLikeClick,
-                    showCover = true,
-                    isDownloaded = downloadedTrackIds.contains(track.id),
-                    isDownloading = inProgressTrackIds.contains(track.id),
-                    downloadProgress = if (activeDownloadTrackId == track.id) activeDownloadProgress else null,
-                    onMoreClick = if (onTrackMoreClick != null && track.id.isNotBlank()) {
-                        { onTrackMoreClick(track) }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-        }
 
-        if (localArtists.isNotEmpty()) {
-            item(key = "header_artists", contentType = "header") {
-                SectionHeader(
-                    title = "Artistas",
-                    modifier = Modifier.padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = if (localAlbums.isNotEmpty() || localTracks.isNotEmpty()) 20.dp else 8.dp,
-                        bottom = 8.dp,
-                    ),
-                )
-            }
-            item(key = "row_artists", contentType = "cards_row") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(
-                        items = localArtists,
-                        key = { artist -> "artist_${artist.id ?: artist.name}" },
-                        contentType = { "artist_card" },
-                    ) { artist ->
-                        val artistId = artist.id?.takeIf { it.isNotBlank() }
-                        val onClick = remember(artistId) {
-                            artistId?.let { id -> { onArtistClick(id) } }
-                        }
-                        NocturnusCard(
-                            title = artist.name,
-                            subtitle = "Artista",
-                            src = artist.image,
-                            shape = NocturnusCoverShape.Circle,
-                            coverSize = 128.dp,
-                            alignCenter = true,
-                            onClick = onClick,
+                SearchSectionKey.TRACKS -> if (localTracks.isNotEmpty()) {
+                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
+                    renderedSections++
+                    item(key = "header_tracks", contentType = "header") {
+                        SectionHeader(
+                            title = "Músicas",
+                            modifier = Modifier.padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = topPad,
+                                bottom = 8.dp,
+                            ),
                         )
+                    }
+                    itemsIndexed(
+                        items = localTracks,
+                        key = { index, row -> "local_track_${row.track.id.ifBlank { index.toString() }}_${row.track.title}" },
+                        contentType = { _, _ -> "local_track" },
+                    ) { index, row ->
+                        val track = row.track
+                        val isActive = activeTrackId == track.id && track.id.isNotBlank()
+                        val isLiked = likedTrackIds.contains(track.id)
+                        val onRowClick = remember(row.item) { { onTrackClick(row.item) } }
+                        val onLikeClick = remember(track.id) {
+                            {
+                                if (track.id.isNotBlank()) {
+                                    playbackManager.toggleLike(track)
+                                }
+                            }
+                        }
+                        TrackRow(
+                            track = track,
+                            index = index,
+                            isActive = isActive,
+                            isPlaying = if (isActive) isPlaying else false,
+                            isLiked = isLiked,
+                            onClick = onRowClick,
+                            onLikeClick = onLikeClick,
+                            showCover = true,
+                            isDownloaded = downloadedTrackIds.contains(track.id),
+                            isDownloading = inProgressTrackIds.contains(track.id),
+                            downloadProgress = if (activeDownloadTrackId == track.id) activeDownloadProgress else null,
+                            onMoreClick = if (onTrackMoreClick != null && track.id.isNotBlank()) {
+                                { onTrackMoreClick(track) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+
+                SearchSectionKey.ARTISTS -> if (localArtists.isNotEmpty()) {
+                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
+                    renderedSections++
+                    item(key = "header_artists", contentType = "header") {
+                        SectionHeader(
+                            title = "Artistas",
+                            modifier = Modifier.padding(
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = topPad,
+                                bottom = 8.dp,
+                            ),
+                        )
+                    }
+                    item(key = "row_artists", contentType = "cards_row") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                items = localArtists,
+                                key = { artist -> "artist_${artist.id ?: artist.name}" },
+                                contentType = { "artist_card" },
+                            ) { artist ->
+                                val artistId = artist.id?.takeIf { it.isNotBlank() }
+                                val onClick = remember(artistId) {
+                                    artistId?.let { id -> { onArtistClick(id) } }
+                                }
+                                NocturnusCard(
+                                    title = artist.name,
+                                    subtitle = "Artista",
+                                    src = artist.image,
+                                    shape = NocturnusCoverShape.Circle,
+                                    coverSize = 128.dp,
+                                    alignCenter = true,
+                                    onClick = onClick,
+                                )
+                            }
+                        }
                     }
                 }
             }

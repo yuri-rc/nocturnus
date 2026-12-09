@@ -1,0 +1,147 @@
+@import "../../style/theme.css";
+
+.external-artist-screen {
+  overflow-y: auto;
+  overflow-x: hidden;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-bottom: 32px;
+  padding-right: 32px;
+  font-family: "Outfit", sans-serif;
+
+  .external-feedback-text {
+    font-size: 14px;
+    color: #888888;
+    margin-top: 24px;
+  }
+
+  .external-artist-header {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    padding: 16px 0 8px;
+  }
+
+  .external-artist-photo {
+    width: 160px;
+    height: 160px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .external-artist-photo-fallback {
+    background-color: #202020;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .external-artist-info {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+
+    h1 {
+      font-size: 32px;
+      font-weight: 700;
+      color: #ffffff;
+      margin: 0;
+    }
+  }
+
+  .external-catalog-badge {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #fd59ca;
+    margin: 0;
+  }
+
+  .external-filter-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .external-filter-pill {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background-color: #202020;
+    border: 1px solid #2a2a2a;
+    color: #888888;
+    font-family: "Outfit", sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &.active {
+      background-color: #521a41;
+      border-color: #fd59ca;
+      color: #ffffff;
+    }
+  }
+
+  .external-albums-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .external-cover-wrapper {
+    position: relative;
+    width: 245px;
+    height: 245px;
+    margin-bottom: 8px;
+
+    .nocturnus-card-cover {
+      margin-bottom: 0;
+    }
+  }
+
+  .external-download-btn {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid #2a2a2a;
+    background: #202020;
+    color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: default;
+    }
+
+    &.queued {
+      color: #888888;
+    }
+
+    &.downloading {
+      color: #fd59ca;
+    }
+
+    .spin {
+      animation: externalSpin 0.8s linear infinite;
+    }
+  }
+}
+
+@keyframes externalSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}

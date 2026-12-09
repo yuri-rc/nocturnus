@@ -41,26 +41,31 @@ async function spotifySearch(
   return res.json();
 }
 
-export async function spotifySearchArtist(name: string): Promise<any[]> {
-  const data = await spotifySearch("artist", name, 5);
+export async function spotifySearchArtist(
+  name: string,
+  limit = 10,
+): Promise<any[]> {
+  const data = await spotifySearch("artist", name, limit);
   return data.artists?.items || [];
 }
 
 export async function spotifySearchAlbum(
   name: string,
   artist?: string,
+  limit = 10,
 ): Promise<any[]> {
   const q = artist ? `album:${name} artist:${artist}` : name;
-  const data = await spotifySearch("album", q, 10);
+  const data = await spotifySearch("album", q, limit);
   return data.albums?.items || [];
 }
 
 export async function spotifySearchTrack(
   title: string,
   artist?: string,
+  limit = 10,
 ): Promise<any[]> {
   const q = artist ? `track:${title} artist:${artist}` : title;
-  const data = await spotifySearch("track", q, 10);
+  const data = await spotifySearch("track", q, limit);
   return data.tracks?.items || [];
 }
 
@@ -106,25 +111,39 @@ export async function spotifyGetArtist(artistId: string): Promise<any> {
 
 export async function spotifyGetAlbumTracks(albumId: string): Promise<any[]> {
   const t = await getToken();
-  const res = await fetch(
-    `https://api.spotify.com/v1/albums/${albumId}/tracks?limit=50`,
-    {
+  const items: any[] = [];
+  let nextUrl: string | null =
+    `https://api.spotify.com/v1/albums/${encodeURIComponent(albumId)}/tracks?limit=50`;
+
+  while (nextUrl && items.length < 500) {
+    const res = await fetch(nextUrl, {
       headers: { Authorization: `Bearer ${t}` },
-    },
-  );
-  if (!res.ok) throw new Error(`Spotify getAlbumTracks error: ${res.status}`);
-  const items = ((await res.json()) as any).items || [];
+    });
+    if (!res.ok) throw new Error(`Spotify getAlbumTracks error: ${res.status}`);
+    const page = (await res.json()) as any;
+    const pageItems = Array.isArray(page?.items) ? page.items : [];
+    items.push(...pageItems);
+    nextUrl = typeof page?.next === "string" && page.next ? page.next : null;
+  }
+
   if (items.length === 0) return [];
-  const ids = items
-    .map((i: any) => i.id)
-    .filter(Boolean)
-    .join(",");
-  if (!ids) return items;
-  const res2 = await fetch(`https://api.spotify.com/v1/tracks?ids=${ids}`, {
-    headers: { Authorization: `Bearer ${t}` },
-  });
-  if (!res2.ok) return items;
-  return ((await res2.json()) as any).tracks || items;
+
+  const enrichedById = new Map<string, any>();
+  const allIds = items.map((i: any) => i.id).filter(Boolean) as string[];
+  for (let i = 0; i < allIds.length; i += 50) {
+    const batch = allIds.slice(i, i + 50);
+    const res2 = await fetch(
+      `https://api.spotify.com/v1/tracks?ids=${batch.join(",")}`,
+      { headers: { Authorization: `Bearer ${t}` } },
+    );
+    if (!res2.ok) continue;
+    const tracksData = ((await res2.json()) as any).tracks || [];
+    for (const tr of tracksData) {
+      if (tr?.id) enrichedById.set(tr.id, tr);
+    }
+  }
+
+  return items.map((item: any) => enrichedById.get(item.id) || item);
 }
 
 export async function spotifyGetArtistAlbums(
@@ -138,4 +157,32 @@ export async function spotifyGetArtistAlbums(
   );
   if (!res.ok) throw new Error(`Spotify getArtistAlbums error: ${res.status}`);
   return ((await res.json()) as any).items || [];
+}
+
+export async function spotifyGetAllArtistAlbums(
+  artistId: string,
+  maxItems = 200,
+): Promise<any[]> {
+  const t = await getToken();
+  const items: any[] = [];
+  let nextUrl: string | null =
+    `https://api.spotify.com/v1/artists/${encodeURIComponent(artistId)}/albums?include_groups=album,single&market=BR&limit=50`;
+
+  while (nextUrl && items.length < maxItems) {
+    const res = await fetch(nextUrl, {
+      headers: { Authorization: `Bearer ${t}` },
+    });
+    if (!res.ok) {
+      throw new Error(`Spotify getAllArtistAlbums error: ${res.status}`);
+    }
+    const page = (await res.json()) as any;
+    const pageItems = Array.isArray(page?.items) ? page.items : [];
+    for (const item of pageItems) {
+      items.push(item);
+      if (items.length >= maxItems) break;
+    }
+    nextUrl = typeof page?.next === "string" && page.next ? page.next : null;
+  }
+
+  return items;
 }

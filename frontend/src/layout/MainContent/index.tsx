@@ -16,6 +16,8 @@ import { ReleaseComponent } from "../../screens/Release";
 import { RadioComponent } from "../../screens/Radio";
 import { SettingsComponent } from "../../screens/Settings";
 import { DiscoverWeeklyComponent } from "../../screens/DiscoverWeekly";
+import { ExternalArtistComponent } from "../../screens/ExternalArtist";
+import { ExternalAlbumComponent } from "../../screens/ExternalAlbum";
 import Menu from "../Menu";
 import "./styles.css";
 
@@ -40,6 +42,14 @@ export function MainContent() {
         <Route path="/playlists" element={<Playlists />} />
         <Route path="/playlists/:playlistId" element={<PlaylistComponent />} />
         <Route path="/search" element={<Search />} />
+        <Route
+          path="/external/artists/:externalId"
+          element={<ExternalArtistComponent />}
+        />
+        <Route
+          path="/external/albums/:externalId"
+          element={<ExternalAlbumComponent />}
+        />
         <Route path="/downloads" element={<Downloads />} />
         <Route path="/favorites" element={<Favorites />} />
         <Route path="/retrospectives" element={<Retrospectives />} />

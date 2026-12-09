@@ -66,6 +66,8 @@ import com.nocturnus.app.ui.screens.radio.ArtistRadioScreen
 import com.nocturnus.app.ui.screens.radio.DiscoverWeeklyScreen
 import com.nocturnus.app.ui.screens.release.ReleaseDetailScreen
 import com.nocturnus.app.ui.screens.search.SearchScreen
+import com.nocturnus.app.ui.screens.external.ExternalArtistScreen
+import com.nocturnus.app.ui.screens.external.ExternalAlbumScreen
 import com.nocturnus.app.ui.screens.settings.SettingsScreen
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.SurfaceElevated
@@ -313,6 +315,12 @@ fun NocturnusMainScaffold(
                         onArtistClick = { artistId ->
                             navController.navigate(NocturnusRoutes.artistDetail(artistId))
                         },
+                        onExternalArtistClick = { externalId ->
+                            navController.navigate(NocturnusRoutes.externalArtist(externalId))
+                        },
+                        onExternalAlbumClick = { externalId ->
+                            navController.navigate(NocturnusRoutes.externalAlbum(externalId))
+                        },
                         onTrackMoreClick = { track ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(track = track)
                         },
@@ -486,6 +494,34 @@ fun NocturnusMainScaffold(
                 composable(NocturnusRoutes.SETTINGS) {
                     SettingsScreen(
                         onBack = { navController.popBackStack() },
+                    )
+                }
+
+                composable(
+                    route = NocturnusRoutes.EXTERNAL_ARTIST,
+                    arguments = listOf(navArgument("externalId") { type = NavType.StringType }),
+                ) { entry ->
+                    val externalId = android.net.Uri.decode(entry.arguments?.getString("externalId").orEmpty())
+                    ExternalArtistScreen(
+                        externalId = externalId,
+                        onBack = { navController.popBackStack() },
+                        onAlbumClick = { albumExternalId ->
+                            navController.navigate(NocturnusRoutes.externalAlbum(albumExternalId))
+                        },
+                    )
+                }
+
+                composable(
+                    route = NocturnusRoutes.EXTERNAL_ALBUM,
+                    arguments = listOf(navArgument("externalId") { type = NavType.StringType }),
+                ) { entry ->
+                    val externalId = android.net.Uri.decode(entry.arguments?.getString("externalId").orEmpty())
+                    ExternalAlbumScreen(
+                        externalId = externalId,
+                        onBack = { navController.popBackStack() },
+                        onArtistClick = { artistExternalId ->
+                            navController.navigate(NocturnusRoutes.externalArtist(artistExternalId))
+                        },
                     )
                 }
 
