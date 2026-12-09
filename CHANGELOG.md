@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added Artist Radio (`011_artist_radio_blacklist_and_gc`, `radioService`, `radioGcService`, `/api/radio/*`) with 30-day Last.fm/Deezer similarity caching, balanced ~50-track mix with anti-repetition penalty (`radio_history`), asynchronous `type = 'radio'` download prioritization behind manual downloads, strict `'library'` vs `'radio'` isolation with automatic promotion on like/playlist save, multi-user Garbage Collector via `StorageAdapter.deleteTrack`, per-user artist blacklist (`user_blocked_artists`), Artist Radio screens on Desktop (`/artists/:artistId/radio`) and Android (`ArtistRadioScreen` with `OfflineTargetType.RADIO`), and global Settings screen (`/settings`, `SettingsScreen`) for managing hidden artists.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added automatic weekly "Discover Weekly" playlist (`012_weekly_discovery`, `weeklyDiscoveryService`, Monday 00:00 `America/Sao_Paulo` scheduler with idempotent boot catch-up, 30-track selection with 8-week anti-repetition via `radio_history`, hard cap of 20 new `type = 'radio'` downloads per user/week, GC integration, `GET /api/radio/discover-weekly`, `save-playlist` with library promotion, dev-only `debug-generate`, dedicated Home card, `/discover-weekly` Desktop screen, and Android `DiscoverWeeklyScreen` with offline device download via `OfflineTargetType.RADIO`).
 
+### Changed
+- **Mobile (`mobile/`):** Restricted `NocturnusBottomBar` visibility strictly to the 3 top-level tabs (`HOME`, `SEARCH`, `LIBRARY`) via `NocturnusRoutes.shouldShowBottomBar` allowlist, centralized `navigationBarsPadding()` in `NocturnusMainScaffold` `bottomBar` slot so `MiniPlayer` stays anchored above system insets in secondary screens, and added `BottomBarVisibilityTest`.
+
 ### Fixed
 - **Backend (`backend/`):** Fixed Artist Radio mix generation, discovery fallback, and organic ordering in `radioService.ts` (sending local similar artists with 0 tracks on disk to discovery, isolating Deezer → Last.fm fallback with `target_deezer_id` caching and burst delay, removing the `.slice(0, 14)` cutoff, expanding similar-artist compensation up to `6/artist` before capping seed tracks at `MAX_SEED_TRACKS = 16`, and replacing greedy interleaving with proportional spaced distribution in `interleaveByArtist`).
 - **Backend (`backend/`):** Enforced `try ... finally` cleanup of temporary download staging directories and updated `file_path` on `existingTrack` re-downloads in `jobQueueService.ts`, while keeping manual `sourceUrl` downloads bypassed from automatic search and acoustic veto.
@@ -26,6 +29,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Adicionada a Rádio do Artista (`011_artist_radio_blacklist_and_gc`, `radioService`, `radioGcService`, `/api/radio/*`) com cache de similaridade de 30 dias (Last.fm/Deezer), seleção balanceada de ~50 faixas com penalidade anti-repetição (`radio_history`), priorização de downloads manuais sobre jobs `type = 'radio'`, isolamento estrito `'library'` vs `'radio'` com promoção automática ao curtir/salvar em playlist, Lixeiro automático (GC) multiusuário via `StorageAdapter.deleteTrack`, blacklist de artistas por usuário (`user_blocked_artists`), telas da Rádio no Desktop (`/artists/:artistId/radio`) e Android (`ArtistRadioScreen` com `OfflineTargetType.RADIO`), e tela global de Configurações (`/settings`, `SettingsScreen`) para gerenciar artistas ocultos.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Adicionada playlist automática semanal "Descobertas da Semana" (`012_weekly_discovery`, `weeklyDiscoveryService`, scheduler segunda 00:00 `America/Sao_Paulo` com catch-up idempotente no boot, seleção de ~30 faixas com anti-repetição de 8 semanas via `radio_history`, teto rígido de 20 novos downloads `type = 'radio'` por usuário/semana, proteção no GC, `GET /api/radio/discover-weekly`, `save-playlist` com promoção para biblioteca, `debug-generate` bloqueado em produção, card dedicado na Home, tela Desktop `/discover-weekly` e tela Android `DiscoverWeeklyScreen` com download offline via `OfflineTargetType.RADIO`).
 
+### Alterado
+- **Mobile (`mobile/`):** Restrita a visibilidade da `NocturnusBottomBar` exclusivamente às 3 abas raiz (`HOME`, `SEARCH`, `LIBRARY`) via allowlist `NocturnusRoutes.shouldShowBottomBar`, centralizado `navigationBarsPadding()` no slot `bottomBar` de `NocturnusMainScaffold` para manter o `MiniPlayer` acima dos insets do sistema em telas secundárias, e adicionada a suíte `BottomBarVisibilityTest`.
+
 ### Corrigido
 - **Backend (`backend/`):** Corrigida a geração do mix, fallback de descoberta e ordenação orgânica da Rádio do Artista em `radioService.ts` (enviando artistas similares locais sem faixas em disco para descoberta, isolando fallback Deezer → Last.fm com cache de `target_deezer_id` e espaçamento entre chamadas, removendo o corte `.slice(0, 14)`, ampliando a compensação de similares até `6/artista` antes de limitar a semente em `MAX_SEED_TRACKS = 16`, e substituindo a intercalação gulosa por distribuição espaçada proporcional em `interleaveByArtist`).
 - **Backend (`backend/`):** Garantida a limpeza de diretórios temporários de download em `try ... finally` e atualização de `file_path` em re-downloads de `existingTrack` no `jobQueueService.ts`, preservando bypass completo para links manuais via `sourceUrl`.
@@ -38,6 +44,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added functional Shuffle and Repeat (`off` / `all` / `one`) player controls on Desktop (`utils/queuePlayback.ts`, `PlaylistContext.tsx`, `Player/index.tsx`) and backward-compatible `repeatMode` / `shuffleEnabled` synchronization (`SET_REPEAT`, `SET_SHUFFLE`, `STATE_SYNC`, `STATE_UPDATE`) across WebSocket sessions.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added passive Releases Radar (`010_releases`, agnostic `ReleaseProvider` with public Deezer default and optional Spotify provider, periodic sync scheduler with 30-day discovery window and 60-day automatic cleanup, per-profile `seen`/`dismissed` state, Home & Artist release feeds, and Release Detail screen with disabled tracks and on-demand server download per album or track).
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added dynamic per-artist Liked Songs view ordered by album (`GET /api/artists/:id/favorites`, `album_year` on `GET /api/favorites`, conditional Artist screen banner, dedicated `/artists/:artistId/favorites` screen with album grouping, Play/Shuffle/queue/filter, and Android offline device download via `OfflineTargetType.ARTIST_FAVORITES` with partial parent-album metadata hydration and refcount GC).
+
+### Changed
+- **Mobile (`mobile/`):** Restricted `NocturnusBottomBar` visibility strictly to the 3 top-level tabs (`HOME`, `SEARCH`, `LIBRARY`) via `NocturnusRoutes.shouldShowBottomBar` allowlist, centralized `navigationBarsPadding()` in `NocturnusMainScaffold` `bottomBar` slot so `MiniPlayer` stays anchored above system insets in secondary screens, and added `BottomBarVisibilityTest`.
 
 ### Fixed
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Prevented unintended circular wrap in Android `next()`/`previous()` when Repeat is disabled, aligned `canPrev` across `player` and `controller` modes, preserved single-track shuffle snapshot on Android, and fixed stale closure when removing the active track in Desktop `PlaylistContext.tsx`.
@@ -52,6 +61,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Radar de Lançamentos passivo (`010_releases`, `ReleaseProvider` agnóstico com Deezer público padrão e provedor Spotify opcional, agendador periódico com janela de 30 dias e limpeza automática em 60 dias, estado `seen`/`dismissed` por perfil, feeds na Home e Artista e tela de Detalhe do Lançamento com faixas indisponíveis e download sob demanda no servidor por álbum ou faixa).
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Visão dinâmica de Músicas Curtidas por artista ordenadas por álbum (`GET /api/artists/:id/favorites`, `album_year` em `GET /api/favorites`, banner condicional na tela de Artista, tela dedicada `/artists/:artistId/favorites` agrupada por álbum com Play/Shuffle/fila/filtro, e download offline no Android via `OfflineTargetType.ARTIST_FAVORITES` com hidratação parcial de álbuns-pai e GC por refcount).
 
+### Alterado
+- **Mobile (`mobile/`):** Restrita a visibilidade da `NocturnusBottomBar` exclusivamente às 3 abas raiz (`HOME`, `SEARCH`, `LIBRARY`) via allowlist `NocturnusRoutes.shouldShowBottomBar`, centralizado `navigationBarsPadding()` no slot `bottomBar` de `NocturnusMainScaffold` para manter o `MiniPlayer` acima dos insets do sistema em telas secundárias, e adicionada a suíte `BottomBarVisibilityTest`.
+
 ### Corrigido
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Impedido o wrap circular indevido em `next()`/`previous()` no Android quando o Repetir está desligado, alinhado `canPrev` entre modos `player` e `controller`, preservado snapshot de shuffle com 1 faixa no Android e corrigido fechamento obsoleto ao remover a faixa ativa no `PlaylistContext.tsx` do Desktop.
 - **Mobile (`mobile/`):** Sincronizada a janela interna de playlist do ExoPlayer com `PlaybackManager._queue` como fonte única da verdade em todas as mutações da fila sem interromper a reprodução ativa, blindado `onMediaItemTransition` contra faixas fantasmas e IDs duplicados, restaurada a fila completa ao sair do modo `controller` WS e alinhados os controles `ACTION_NEXT`/`ACTION_PREV` da notificação do `PlaybackService`.
@@ -63,6 +75,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 ### Added
 - **Backend & Mobile (`backend/`, `mobile/`):** Added full offline mode (`OfflineDatabase`, `OfflineDownloadManager`, `OfflineOutboxManager`, `ServerReachabilityMonitor`, `Baixado` tab, offline playback/queue/search) with batch play & home history sync endpoints (`POST /api/plays/batch`, `POST /api/home/record/batch`).
 
+### Changed
+- **Mobile (`mobile/`):** Restricted `NocturnusBottomBar` visibility strictly to the 3 top-level tabs (`HOME`, `SEARCH`, `LIBRARY`) via `NocturnusRoutes.shouldShowBottomBar` allowlist, centralized `navigationBarsPadding()` in `NocturnusMainScaffold` `bottomBar` slot so `MiniPlayer` stays anchored above system insets in secondary screens, and added `BottomBarVisibilityTest`.
+
 ### Fixed
 - **Backend (`backend/`):** Added `artist_id` to `GET /api/albums/:id/tracks`, fixed `GET /covers/artist/:id` to support external URLs (with local cache), `coversCacheDir`, and `musicLibraryPath` fallback, and made `GET /api/search` local results relational (artists, albums, tracks).
 - **Mobile (`mobile/`):** Fixed offline artists filtering, artist cover download/backfill/GC protection (`offline_artists` v2 schema), orphan album cleanup on single-track removal, online/offline reload in `LibraryViewModel`/`ArtistDetailViewModel`, favorites visibility/metadata retention in `Baixado`/offline mode, and relational offline search in `searchOffline`.
@@ -73,6 +88,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 ### Adicionado
 - **Backend & Mobile (`backend/`, `mobile/`):** Modo offline completo no Android (`OfflineDatabase`, `OfflineDownloadManager`, `OfflineOutboxManager`, `ServerReachabilityMonitor`, aba `Baixado`, reprodução/fila/busca offline) com endpoints de sincronização em lote no backend (`POST /api/plays/batch`, `POST /api/home/record/batch`).
 
+### Alterado
+- **Mobile (`mobile/`):** Restrita a visibilidade da `NocturnusBottomBar` exclusivamente às 3 abas raiz (`HOME`, `SEARCH`, `LIBRARY`) via allowlist `NocturnusRoutes.shouldShowBottomBar`, centralizado `navigationBarsPadding()` no slot `bottomBar` de `NocturnusMainScaffold` para manter o `MiniPlayer` acima dos insets do sistema em telas secundárias, e adicionada a suíte `BottomBarVisibilityTest`.
+
 ### Corrigido
 - **Backend (`backend/`):** Adicionado `artist_id` em `GET /api/albums/:id/tracks`, corrigido `GET /covers/artist/:id` com suporte a URL externa (com cache local), `coversCacheDir` e fallback de `musicLibraryPath`, e resultados locais relacionais em `GET /api/search`.
 - **Mobile (`mobile/`):** Corrigidos filtro de artistas offline, download/backfill/proteção de GC para capas de artistas (`offline_artists` schema v2), remoção de álbuns órfãos ao excluir faixa única, recarga online/offline em `LibraryViewModel`/`ArtistDetailViewModel`, visibilidade/metadados de favoritos no modo offline/`Baixado` e busca relacional offline em `searchOffline`.
@@ -80,11 +98,17 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 </details>
 
 ## [1.0.2] - 2026-12-03
+### Changed
+- **Mobile (`mobile/`):** Restricted `NocturnusBottomBar` visibility strictly to the 3 top-level tabs (`HOME`, `SEARCH`, `LIBRARY`) via `NocturnusRoutes.shouldShowBottomBar` allowlist, centralized `navigationBarsPadding()` in `NocturnusMainScaffold` `bottomBar` slot so `MiniPlayer` stays anchored above system insets in secondary screens, and added `BottomBarVisibilityTest`.
+
 ### Fixed
 - **CI/CD (`.github/workflows/release.yml`):** Disabled Docker provenance/SBOM attestations on `build-push-action` so GHCR package pruning does not remove child ARM64 image manifests.
 
 <details>
 <summary>🇧🇷 Português</summary>
+
+### Alterado
+- **Mobile (`mobile/`):** Restrita a visibilidade da `NocturnusBottomBar` exclusivamente às 3 abas raiz (`HOME`, `SEARCH`, `LIBRARY`) via allowlist `NocturnusRoutes.shouldShowBottomBar`, centralizado `navigationBarsPadding()` no slot `bottomBar` de `NocturnusMainScaffold` para manter o `MiniPlayer` acima dos insets do sistema em telas secundárias, e adicionada a suíte `BottomBarVisibilityTest`.
 
 ### Corrigido
 - **CI/CD (`.github/workflows/release.yml`):** Desabilitadas as attestations de provenance/SBOM no `build-push-action` para evitar que a limpeza automática no GHCR remova manifestos filhos da imagem ARM64.

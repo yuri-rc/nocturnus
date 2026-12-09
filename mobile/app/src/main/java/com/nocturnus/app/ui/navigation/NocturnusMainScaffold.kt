@@ -1,8 +1,11 @@
 package com.nocturnus.app.ui.navigation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -77,6 +80,7 @@ fun NocturnusMainScaffold(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    val showBottomBar = NocturnusRoutes.shouldShowBottomBar(currentRoute)
     val repository = AppDependencies.repository
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -212,33 +216,43 @@ fun NocturnusMainScaffold(
                 }
             },
             bottomBar = {
-                Column {
-                    val activeTrack = currentTrack
-                    if (activeTrack != null) {
-                        val effectiveDurMs = if (durationMs > 0L) {
-                            durationMs
-                        } else {
-                            ((activeTrack.duration ?: 0.0) * 1000.0).toLong()
+                val activeTrack = currentTrack
+
+                if (activeTrack != null || showBottomBar) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(BackgroundBase)
+                            .navigationBarsPadding(),
+                    ) {
+                        if (activeTrack != null) {
+                            val effectiveDurMs = if (durationMs > 0L) {
+                                durationMs
+                            } else {
+                                ((activeTrack.duration ?: 0.0) * 1000.0).toLong()
+                            }
+                            val progress = if (effectiveDurMs > 0L) {
+                                (playbackPositionMs.toFloat() / effectiveDurMs.toFloat()).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            MiniPlayer(
+                                track = activeTrack,
+                                isPlaying = isPlaying,
+                                progress = progress,
+                                isDeviceModalOpen = isDeviceSheetOpen,
+                                onTogglePlayPause = { playbackManager.togglePlayPause() },
+                                onOpenDevices = { isDeviceSheetOpen = true },
+                                onExpand = { isFullPlayerOpen = true },
+                            )
                         }
-                        val progress = if (effectiveDurMs > 0L) {
-                            (playbackPositionMs.toFloat() / effectiveDurMs.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            0f
+                        if (showBottomBar) {
+                            NocturnusBottomBar(
+                                navController = navController,
+                                currentRoute = currentRoute,
+                            )
                         }
-                        MiniPlayer(
-                            track = activeTrack,
-                            isPlaying = isPlaying,
-                            progress = progress,
-                            isDeviceModalOpen = isDeviceSheetOpen,
-                            onTogglePlayPause = { playbackManager.togglePlayPause() },
-                            onOpenDevices = { isDeviceSheetOpen = true },
-                            onExpand = { isFullPlayerOpen = true },
-                        )
                     }
-                    NocturnusBottomBar(
-                        navController = navController,
-                        currentRoute = currentRoute,
-                    )
                 }
             },
         ) { innerPadding ->
