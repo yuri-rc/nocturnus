@@ -20,8 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,7 +29,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -49,6 +46,7 @@ import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
+import com.nocturnus.app.ui.components.ContextMenuTarget
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.components.TrackRow
@@ -70,6 +68,7 @@ fun ArtistRadioScreen(
     artistId: String,
     playbackManager: PlaybackManager,
     onBack: () -> Unit,
+    onOpenHeaderMenu: (ContextMenuTarget.RadioTarget) -> Unit = {},
     onOpenTrackMenu: (track: Track, seedArtistName: String) -> Unit,
     onShowMessage: (String) -> Unit,
     blockedArtistRemovedSignal: Pair<Int, String> = 0 to "",
@@ -155,7 +154,6 @@ fun ArtistRadioScreen(
         item(key = "top_bar") {
             val canRefresh = !isGenerating && !state.isSubmitting && isServerReachable
             val canSave = isReady && isServerReachable && !state.isSavingPlaylist && state.tracks.isNotEmpty()
-            var radioMenuExpanded by remember { mutableStateOf(false) }
 
             Row(
                 modifier = Modifier
@@ -185,77 +183,36 @@ fun ArtistRadioScreen(
                 }
 
                 if (radio != null && (isReady || isGenerating)) {
-                    Box {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { radioMenuExpanded = true },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
-                                contentDescription = "Mais opções",
-                                tint = TextPrimary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-
-                        DropdownMenu(
-                            expanded = radioMenuExpanded,
-                            onDismissRequest = { radioMenuExpanded = false },
-                            containerColor = SurfaceElevated,
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Atualizar rádio",
-                                        style = NocturnusTypography.bodyMedium,
-                                        color = if (canRefresh) TextPrimary else TextSecondary,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(NocturnusIcons.ArrowCounterClockwiseBold),
-                                        contentDescription = null,
-                                        tint = if (canRefresh) TextPrimary else TextSecondary,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                },
-                                enabled = canRefresh,
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
                                 onClick = {
-                                    radioMenuExpanded = false
-                                    viewModel.generateRadio(onShowMessage)
+                                    onOpenHeaderMenu(
+                                        ContextMenuTarget.RadioTarget(
+                                            title = "Rádio de $seedName",
+                                            subtitle = featuredSubtitle,
+                                            coverUrl = seedCover,
+                                            tracks = state.tracks,
+                                            canRefresh = canRefresh,
+                                            canSavePlaylist = canSave,
+                                            isSavingPlaylist = state.isSavingPlaylist,
+                                            onRefresh = { viewModel.generateRadio(onShowMessage) },
+                                            onSavePlaylist = { viewModel.saveAsPlaylist(onShowMessage) },
+                                        ),
+                                    )
                                 },
-                            )
-                            if (isReady && isServerReachable) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = if (state.isSavingPlaylist) "Salvando..." else "Salvar como playlist",
-                                            style = NocturnusTypography.bodyMedium,
-                                            color = if (canSave) TextPrimary else TextSecondary,
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            painter = painterResource(NocturnusIcons.PlaylistBold),
-                                            contentDescription = null,
-                                            tint = if (canSave) TextPrimary else TextSecondary,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    },
-                                    enabled = canSave,
-                                    onClick = {
-                                        radioMenuExpanded = false
-                                        viewModel.saveAsPlaylist(onShowMessage)
-                                    },
-                                )
-                            }
-                        }
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
+                            contentDescription = "Mais opções",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }

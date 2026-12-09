@@ -72,6 +72,18 @@ sealed interface ContextMenuTarget {
         val artist: Artist,
         val tracks: List<Track>,
     ) : ContextMenuTarget
+
+    data class RadioTarget(
+        val title: String,
+        val subtitle: String,
+        val coverUrl: String?,
+        val tracks: List<Track>,
+        val canRefresh: Boolean,
+        val canSavePlaylist: Boolean,
+        val isSavingPlaylist: Boolean,
+        val onRefresh: () -> Unit,
+        val onSavePlaylist: () -> Unit,
+    ) : ContextMenuTarget
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -303,6 +315,39 @@ fun ContextMenuSheet(
                     }
                 }
 
+                is ContextMenuTarget.RadioTarget -> {
+                    if (target.tracks.isNotEmpty()) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.QueueBold,
+                            label = "Adicionar à fila",
+                            onClick = {
+                                onAddToQueue(target.tracks)
+                                onDismiss()
+                            },
+                        )
+                    }
+                    if (target.canRefresh) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.ArrowCounterClockwiseBold,
+                            label = "Atualizar rádio",
+                            onClick = {
+                                onDismiss()
+                                target.onRefresh()
+                            },
+                        )
+                    }
+                    if (target.canSavePlaylist) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.PlaylistBold,
+                            label = if (target.isSavingPlaylist) "Salvando..." else "Salvar como playlist",
+                            onClick = {
+                                onDismiss()
+                                target.onSavePlaylist()
+                            },
+                        )
+                    }
+                }
+
                 is ContextMenuTarget.PlaylistTarget -> {
                     ContextMenuItemRow(
                         iconRes = NocturnusIcons.QueueBold,
@@ -523,6 +568,31 @@ private fun ContextMenuHeader(target: ContextMenuTarget) {
                     val count = target.tracks.size
                     Text(
                         text = if (count == 1) "1 música" else "$count músicas",
+                        style = NocturnusTypography.bodyMedium,
+                        color = TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            is ContextMenuTarget.RadioTarget -> {
+                NocturnusCardCover(
+                    src = target.coverUrl,
+                    contentDescription = target.title,
+                    shape = NocturnusCoverShape.Square,
+                    size = 48.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = target.title,
+                        style = NocturnusTypography.titleMedium,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = target.subtitle,
                         style = NocturnusTypography.bodyMedium,
                         color = TextSecondary,
                         maxLines = 1,
