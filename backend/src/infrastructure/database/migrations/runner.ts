@@ -12,6 +12,7 @@ import { migration010 } from "./010_releases.js";
 import { migration011 } from "./011_artist_radio_blacklist_and_gc.js";
 import { migration012 } from "./012_weekly_discovery.js";
 import { migration013 } from "./013_tracks_disc_number.js";
+import { migration014 } from "./014_tracks_shared_file_path.js";
 
 const migrations = [
   migration001,
@@ -27,6 +28,7 @@ const migrations = [
   migration011,
   migration012,
   migration013,
+  migration014,
 ];
 
 export function runMigrations(): void {
