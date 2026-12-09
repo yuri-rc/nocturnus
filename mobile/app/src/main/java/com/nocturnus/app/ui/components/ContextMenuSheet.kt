@@ -77,6 +77,7 @@ sealed interface ContextMenuTarget {
         val title: String,
         val subtitle: String,
         val coverUrl: String?,
+        val covers: List<String> = emptyList(),
         val tracks: List<Track>,
         val canRefresh: Boolean,
         val canSavePlaylist: Boolean,
@@ -578,7 +579,8 @@ private fun ContextMenuHeader(target: ContextMenuTarget) {
 
             is ContextMenuTarget.RadioTarget -> {
                 NocturnusCardCover(
-                    src = target.coverUrl,
+                    src = if (target.covers.size >= 4) null else target.coverUrl,
+                    covers = target.covers,
                     contentDescription = target.title,
                     shape = NocturnusCoverShape.Square,
                     size = 48.dp,
