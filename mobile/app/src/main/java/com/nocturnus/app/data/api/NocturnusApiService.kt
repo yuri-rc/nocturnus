@@ -212,4 +212,17 @@ interface NocturnusApiService {
 
     @DELETE("api/radio/blocked-artists/{artistNameNorm}")
     suspend fun unblockArtist(@Path("artistNameNorm") artistNameNorm: String): Response<Unit>
+
+    @GET("api/radio/discover-weekly")
+    suspend fun getDiscoverWeekly(): Response<JsonObject>
+
+    @POST("api/radio/discover-weekly/save-playlist")
+    suspend fun saveDiscoverWeeklyAsPlaylist(
+        @Body body: Map<String, String> = emptyMap(),
+    ): Response<JsonObject>
+
+    @POST("api/radio/discover-weekly/debug-generate")
+    suspend fun debugGenerateDiscoverWeekly(
+        @Body body: Map<String, String> = emptyMap(),
+    ): Response<JsonObject>
 }

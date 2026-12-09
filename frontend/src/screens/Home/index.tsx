@@ -1,11 +1,13 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import * as Ph from "phosphor-react";
 import {
   getRecentlyPlayed,
   getFrequentlyPlayed,
   getHomeDiscover,
   getAvailableRetrospectives,
   getHomeReleases,
+  getDiscoverWeekly,
   markAllReleasesSeen,
   getRetrospective,
   getDebugMockRetrospective,
@@ -15,6 +17,7 @@ import {
   ReleaseItem,
   RetrospectiveHighlight,
   RetrospectivePayload,
+  WeeklyDiscovery,
 } from "../../api/client";
 import { Card } from "../../components/Card";
 import { RetrospectiveBanner } from "../../components/Retrospective/RetrospectiveBanner";
@@ -57,6 +60,9 @@ export function Home() {
     sharedPlaylists: [],
   });
   const [releases, setReleases] = useState<ReleaseItem[]>([]);
+  const [discoverWeekly, setDiscoverWeekly] = useState<WeeklyDiscovery | null>(
+    null,
+  );
   const [loaded, setLoaded] = useState(false);
   const [retroHighlight, setRetroHighlight] = useState<RetrospectiveHighlight | null>(null);
   const [retroPayload, setRetroPayload] = useState<RetrospectivePayload | null>(null);
@@ -76,12 +82,17 @@ export function Home() {
       })),
       getAvailableRetrospectives().catch(() => ({ available: [], highlight: null })),
       getHomeReleases().catch(() => []),
-    ]).then(([recent, frequent, disc, retro, rels]) => {
+      getDiscoverWeekly().catch(() => ({ discovery: null, tracks: [] })),
+    ]).then(([recent, frequent, disc, retro, rels, weeklyRes]) => {
       if (!active) return;
       setRecentlyPlayed(recent);
       setFrequentlyPlayed(frequent);
       setDiscover(disc);
       setReleases(rels);
+      const dw = weeklyRes.discovery;
+      setDiscoverWeekly(
+        dw && (dw.readyCount > 0 || dw.status === "generating") ? dw : null,
+      );
 
       if (retro.highlight) {
         setRetroHighlight(retro.highlight);
@@ -232,6 +243,61 @@ export function Home() {
           highlight={retroHighlight}
           onOpen={handleOpenRetrospective}
         />
+      )}
+
+      {discoverWeekly && (
+        <div
+          className="discover-weekly-home-card"
+          role="button"
+          tabIndex={0}
+          onClick={() => navigate("/discover-weekly")}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              navigate("/discover-weekly");
+            }
+          }}
+        >
+          <div className="discover-weekly-home-thumb-wrap">
+            {discoverWeekly.covers.length >= 4 ? (
+              <div className="discover-weekly-home-mosaic">
+                {discoverWeekly.covers.slice(0, 4).map((src, i) => (
+                  <img key={`${src}-${i}`} src={src} alt="" />
+                ))}
+              </div>
+            ) : discoverWeekly.covers[0] ? (
+              <img
+                className="discover-weekly-home-cover"
+                src={discoverWeekly.covers[0]}
+                alt="Descobertas da Semana"
+              />
+            ) : (
+              <div className="discover-weekly-home-fallback">
+                <Ph.Broadcast size={22} weight="bold" color="#fd59ca" />
+              </div>
+            )}
+            <span className="discover-weekly-home-badge" aria-hidden="true">
+              <Ph.Broadcast size={12} weight="bold" color="#fd59ca" />
+            </span>
+          </div>
+
+          <div className="discover-weekly-home-texts">
+            <span className="discover-weekly-home-label">TODA SEGUNDA</span>
+            <p className="discover-weekly-home-title">Descobertas da Semana</p>
+            <p className="discover-weekly-home-subtitle">
+              {discoverWeekly.status === "generating"
+                ? `Preparando novidades • ${discoverWeekly.readyCount}/${discoverWeekly.targetCount} prontas`
+                : "Sua seleção semanal • Atualizada segunda"}
+            </p>
+          </div>
+
+          <Ph.CaretRight
+            size={18}
+            weight="bold"
+            color="#888888"
+            className="discover-weekly-home-caret"
+          />
+        </div>
       )}
 
       {releases.length > 0 && (

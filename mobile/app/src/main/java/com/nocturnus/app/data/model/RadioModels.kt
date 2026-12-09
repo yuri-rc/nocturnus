@@ -27,3 +27,22 @@ data class BlockedArtist(
     val deezerId: Int? = null,
     val createdAt: Long = 0L,
 )
+
+data class WeeklyDiscovery(
+    val id: String,
+    val userId: String,
+    val weekKey: String,
+    val status: String,
+    val targetCount: Int,
+    val readyCount: Int,
+    val failedCount: Int,
+    val seedArtists: List<String> = emptyList(),
+    val covers: List<String> = emptyList(),
+    val generatedAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+data class WeeklyDiscoveryResponse(
+    val discovery: WeeklyDiscovery?,
+    val tracks: List<Track>,
+)

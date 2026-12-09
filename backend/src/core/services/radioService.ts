@@ -192,6 +192,76 @@ export function blockArtistForUser(
     recalculateRadioCounters(r.radio_id);
   }
 
+  // Remover também da Descobertas da Semana ativa do usuário atual (SPEC-28)
+  let removedWeeklyTracks = 0;
+  const hasWeeklyTable = db
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'weekly_discoveries'",
+    )
+    .get();
+  if (hasWeeklyTable) {
+    const userWeekly = db
+      .prepare("SELECT id FROM weekly_discoveries WHERE user_id = ?")
+      .get(userId) as { id: string } | undefined;
+    if (userWeekly) {
+      const pendingWeeklyJobs = db
+        .prepare(
+          `SELECT job_id FROM weekly_discovery_tracks
+           WHERE discovery_id = ? AND artist_name_norm = ? AND status = 'pending' AND job_id IS NOT NULL`,
+        )
+        .all(userWeekly.id, norm) as Array<{ job_id: string }>;
+
+      const weeklyDel = db
+        .prepare(
+          `DELETE FROM weekly_discovery_tracks
+           WHERE discovery_id = ? AND artist_name_norm = ?`,
+        )
+        .run(userWeekly.id, norm);
+      removedWeeklyTracks = weeklyDel.changes;
+
+      if (pendingWeeklyJobs.length > 0) {
+        const cancelStmt = db.prepare(
+          `UPDATE jobs
+           SET status = 'failed', error_message = 'Artist blocked by user', completed_at = ?
+           WHERE id = ? AND status = 'pending'`,
+        );
+        for (const pj of pendingWeeklyJobs) {
+          cancelStmt.run(now, pj.job_id);
+        }
+      }
+
+      if (removedWeeklyTracks > 0) {
+        const counts = db
+          .prepare(
+            `SELECT
+               COUNT(*) AS total,
+               SUM(CASE WHEN status = 'ready' THEN 1 ELSE 0 END) AS ready_cnt,
+               SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_cnt,
+               SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_cnt
+             FROM weekly_discovery_tracks
+             WHERE discovery_id = ?`,
+          )
+          .get(userWeekly.id) as {
+          total: number;
+          ready_cnt: number | null;
+          failed_cnt: number | null;
+          pending_cnt: number | null;
+        };
+        const ready = counts?.ready_cnt || 0;
+        const failed = counts?.failed_cnt || 0;
+        const pending = counts?.pending_cnt || 0;
+        const total = counts?.total || 0;
+        const status =
+          pending > 0 ? "generating" : ready > 0 ? "ready" : "failed";
+        db.prepare(
+          `UPDATE weekly_discoveries
+           SET target_count = ?, ready_count = ?, failed_count = ?, status = ?, updated_at = ?
+           WHERE id = ?`,
+        ).run(total, ready, failed, status, now, userWeekly.id);
+      }
+    }
+  }
+
   const blocked = db
     .prepare(
       `SELECT user_id, artist_name_norm, artist_name, mbid, deezer_id, created_at
@@ -200,7 +270,7 @@ export function blockArtistForUser(
     )
     .get(userId, norm) as BlockedArtistRow;
 
-  return { blocked, removedRadioTracks: delRes.changes };
+  return { blocked, removedRadioTracks: delRes.changes + removedWeeklyTracks };
 }
 
 export function unblockArtistForUser(userId: string, artistNameNorm: string): boolean {

@@ -60,6 +60,7 @@ import com.nocturnus.app.ui.screens.library.LibraryScreen
 import com.nocturnus.app.ui.screens.playlists.PlaylistDetailScreen
 import com.nocturnus.app.ui.screens.profiles.ProfileSelectorScreen
 import com.nocturnus.app.ui.screens.radio.ArtistRadioScreen
+import com.nocturnus.app.ui.screens.radio.DiscoverWeeklyScreen
 import com.nocturnus.app.ui.screens.release.ReleaseDetailScreen
 import com.nocturnus.app.ui.screens.search.SearchScreen
 import com.nocturnus.app.ui.screens.settings.SettingsScreen
@@ -119,6 +120,8 @@ fun NocturnusMainScaffold(
     var favoritesFilterTrigger by remember { mutableIntStateOf(0) }
     var artistFavoritesFilterTrigger by remember { mutableIntStateOf(0) }
     var blockedArtistRemovedSignal by remember { mutableStateOf(0 to "") }
+    var discoverWeeklyRefreshSignal by remember { mutableIntStateOf(0) }
+    var lastBlockedWeeklyArtist by remember { mutableStateOf<String?>(null) }
 
     val activeProfile by ApiClient.activeProfile.collectAsStateWithLifecycle()
     var isProfileSelectorOpen by remember { mutableStateOf(false) }
@@ -261,6 +264,9 @@ fun NocturnusMainScaffold(
                         },
                         onReleaseClick = { releaseId ->
                             navController.navigate(NocturnusRoutes.releaseDetail(releaseId))
+                        },
+                        onDiscoverWeeklyClick = {
+                            navController.navigate(NocturnusRoutes.DISCOVER_WEEKLY)
                         },
                         onOpenRetrospective = { highlight ->
                             scope.launch {
@@ -517,6 +523,24 @@ fun NocturnusMainScaffold(
                     )
                 }
 
+                composable(NocturnusRoutes.DISCOVER_WEEKLY) {
+                    DiscoverWeeklyScreen(
+                        playbackManager = playbackManager,
+                        onBack = { navController.popBackStack() },
+                        onOpenTrackMenu = { track ->
+                            contextMenuTarget = ContextMenuTarget.TrackTarget(
+                                track = track,
+                                canBlockArtist = true,
+                            )
+                        },
+                        onFeedback = { msg -> showFeedback(msg) },
+                        onPlaylistSaved = { libraryRefreshSignal++ },
+                        refreshSignal = discoverWeeklyRefreshSignal,
+                        lastBlockedArtist = lastBlockedWeeklyArtist,
+                        onBlockedArtistConsumed = { lastBlockedWeeklyArtist = null },
+                    )
+                }
+
                 composable(
                     route = NocturnusRoutes.DOWNLOAD_SESSION_DETAIL,
                     arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
@@ -722,6 +746,8 @@ fun NocturnusMainScaffold(
                         val ok = repository.blockArtist(artistName)
                         if (ok) {
                             blockedArtistRemovedSignal = (blockedArtistRemovedSignal.first + 1) to artistName
+                            lastBlockedWeeklyArtist = artistName
+                            discoverWeeklyRefreshSignal++
                             showFeedback("$artistName não será mais recomendado")
                         } else {
                             showFeedback("Não foi possível ocultar este artista")

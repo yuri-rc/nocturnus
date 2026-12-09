@@ -51,6 +51,7 @@ sealed interface ContextMenuTarget {
         val track: Track,
         val playlistId: String? = null,
         val radioSeedArtistName: String? = null,
+        val canBlockArtist: Boolean = false,
     ) : ContextMenuTarget
 
     data class AlbumTarget(
@@ -173,16 +174,18 @@ fun ContextMenuSheet(
                     }
                     val seedArtistName = target.radioSeedArtistName
                     val trackArtistName = target.track.displayArtist
-                    if (!seedArtistName.isNullOrBlank() &&
+                    val showBlockArtist = onBlockArtist != null &&
                         trackArtistName.isNotBlank() &&
-                        !trackArtistName.equals(seedArtistName, ignoreCase = true) &&
-                        onBlockArtist != null
-                    ) {
+                        (target.canBlockArtist || (
+                            !seedArtistName.isNullOrBlank() &&
+                                !trackArtistName.equals(seedArtistName, ignoreCase = true)
+                            ))
+                    if (showBlockArtist) {
                         ContextMenuItemRow(
                             iconRes = NocturnusIcons.ProhibitBold,
                             label = "Não recomendar este artista",
                             onClick = {
-                                onBlockArtist(trackArtistName)
+                                onBlockArtist!!(trackArtistName)
                                 onDismiss()
                             },
                         )

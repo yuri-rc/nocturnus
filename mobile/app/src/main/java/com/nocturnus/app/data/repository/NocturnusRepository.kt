@@ -2428,6 +2428,127 @@ class NocturnusRepository {
         }
     }
 
+    private fun parseWeeklyDiscoveryResponse(body: JsonObject): WeeklyDiscoveryResponse {
+        val discJson = if (body.has("discovery") && body.get("discovery").isJsonObject) {
+            body.getAsJsonObject("discovery")
+        } else null
+
+        val tracks = body.getAsJsonArray("tracks")?.mapNotNull { el ->
+            if (el.isJsonObject) parseTrack(el.asJsonObject) else null
+        }.orEmpty()
+
+        val discovery = discJson?.let { d ->
+            val seeds = d.getAsJsonArray("seedArtists")?.mapNotNull {
+                if (!it.isJsonNull) it.asString else null
+            }.orEmpty()
+            val covers = d.getAsJsonArray("covers")?.mapNotNull {
+                if (!it.isJsonNull) ApiClient.coverUrl(it.asString) else null
+            }.orEmpty()
+            WeeklyDiscovery(
+                id = d.optString("id"),
+                userId = d.optString("userId"),
+                weekKey = d.optString("weekKey"),
+                status = d.optString("status", "ready"),
+                targetCount = d.optInt("targetCount", 30),
+                readyCount = d.optInt("readyCount", tracks.size),
+                failedCount = d.optInt("failedCount", 0),
+                seedArtists = seeds,
+                covers = covers,
+                generatedAt = d.optLong("generatedAt", 0L),
+                updatedAt = d.optLong("updatedAt", 0L),
+            )
+        }
+        return WeeklyDiscoveryResponse(discovery = discovery, tracks = tracks)
+    }
+
+    fun getOfflineDiscoverWeekly(): WeeklyDiscoveryResponse {
+        if (!AppDependencies.isOfflineInitialized) {
+            return WeeklyDiscoveryResponse(null, emptyList())
+        }
+        val userId = ApiClient.userId
+        val db = AppDependencies.offlineDb
+        val hasDownload = db.getProfileDownloads(userId).any {
+            it.targetType == OfflineTargetType.RADIO.name && it.targetId == "discover-weekly"
+        }
+        if (!hasDownload) return WeeklyDiscoveryResponse(null, emptyList())
+
+        val downloadedIds = db.getDownloadedTrackIds()
+        val trackRecords = db.getCollectionTracks(OfflineTargetType.RADIO.name, "discover-weekly")
+        val tracks = trackRecords.map { rec -> rec.toTrack() }
+        val readyCount = trackRecords.count { downloadedIds.contains(it.trackId) }
+        if (readyCount == 0) return WeeklyDiscoveryResponse(null, emptyList())
+
+        val covers = tracks.mapNotNull { it.coverPath }.distinct().take(4)
+        return WeeklyDiscoveryResponse(
+            discovery = WeeklyDiscovery(
+                id = "discover-weekly",
+                userId = userId,
+                weekKey = "offline",
+                status = "ready",
+                targetCount = tracks.size,
+                readyCount = readyCount,
+                failedCount = 0,
+                covers = covers,
+            ),
+            tracks = tracks,
+        )
+    }
+
+    suspend fun getDiscoverWeekly(): WeeklyDiscoveryResponse = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext getOfflineDiscoverWeekly()
+        try {
+            val res = api.getDiscoverWeekly()
+            markSuccess()
+            if (res.isSuccessful && res.body() != null) {
+                return@withContext parseWeeklyDiscoveryResponse(res.body()!!)
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            return@withContext getOfflineDiscoverWeekly()
+        }
+        WeeklyDiscoveryResponse(null, emptyList())
+    }
+
+    suspend fun saveDiscoverWeeklyAsPlaylist(name: String? = null): Playlist? =
+        withContext(Dispatchers.IO) {
+            if (!isReachable()) return@withContext null
+            try {
+                val body = if (!name.isNullOrBlank()) mapOf("name" to name) else emptyMap()
+                val res = api.saveDiscoverWeeklyAsPlaylist(body)
+                markSuccess()
+                if (res.isSuccessful && res.body() != null) {
+                    val p = res.body()?.getAsJsonObject("playlist") ?: return@withContext null
+                    return@withContext Playlist(
+                        id = p.optString("id"),
+                        name = p.optString("name", "Descobertas da Semana"),
+                        description = p.optNullableString("description"),
+                        coverPath = p.optNullableString("cover_path")?.let { ApiClient.coverUrl(it) },
+                        trackCount = p.optInt("track_count", 0),
+                        userId = p.optNullableString("user_id"),
+                        isShared = p.optInt("is_shared", 0) == 1,
+                    )
+                }
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
+            }
+            null
+        }
+
+    suspend fun debugGenerateDiscoverWeekly(): WeeklyDiscoveryResponse =
+        withContext(Dispatchers.IO) {
+            if (!isReachable()) return@withContext WeeklyDiscoveryResponse(null, emptyList())
+            try {
+                val res = api.debugGenerateDiscoverWeekly()
+                markSuccess()
+                if (res.isSuccessful && res.body() != null) {
+                    return@withContext parseWeeklyDiscoveryResponse(res.body()!!)
+                }
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
+            }
+            WeeklyDiscoveryResponse(null, emptyList())
+        }
+
     companion object {
         fun parseLrc(lrcContent: String): List<ParsedLyricLine> {
             val lines = lrcContent.lines()
