@@ -20,8 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,7 +29,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,7 +54,6 @@ import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
 import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.NocturnusTypography
-import com.nocturnus.app.ui.theme.PlayButtonIconDark
 import com.nocturnus.app.ui.theme.SurfaceElevated
 import com.nocturnus.app.ui.theme.TextPrimary
 import com.nocturnus.app.ui.theme.TextSecondary
@@ -142,13 +138,14 @@ fun DiscoverWeeklyScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .height(56.dp)
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -160,9 +157,10 @@ fun DiscoverWeeklyScreen(
                         painter = painterResource(NocturnusIcons.CaretLeftBold),
                         contentDescription = "Voltar",
                         tint = TextPrimary,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
+
                 if (discovery != null && tracks.isNotEmpty()) {
                     Box(
                         modifier = Modifier
@@ -206,8 +204,6 @@ fun DiscoverWeeklyScreen(
         }
 
         item(key = "header") {
-            var menuExpanded by remember { mutableStateOf(false) }
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -293,7 +289,7 @@ fun DiscoverWeeklyScreen(
                             Icon(
                                 painter = painterResource(NocturnusIcons.PlayFill),
                                 contentDescription = "Reproduzir",
-                                tint = PlayButtonIconDark,
+                                tint = TextPrimary,
                                 modifier = Modifier.size(24.dp),
                             )
                         }
@@ -334,52 +330,6 @@ fun DiscoverWeeklyScreen(
                                 remoteCoverUrl = covers.firstOrNull(),
                             ),
                         )
-
-                        if (isServerReachable) {
-                            Box {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(CircleShape)
-                                        .background(SurfaceElevated)
-                                        .border(1.dp, BorderSubtle, CircleShape)
-                                        .clickable(enabled = !state.isSavingPlaylist && tracks.isNotEmpty()) {
-                                            menuExpanded = true
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        painter = painterResource(NocturnusIcons.DotsThreeBold),
-                                        contentDescription = "Mais opções",
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-
-                                DropdownMenu(
-                                    expanded = menuExpanded,
-                                    onDismissRequest = { menuExpanded = false },
-                                    modifier = Modifier.background(SurfaceElevated),
-                                ) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = if (state.isSavingPlaylist) "Salvando..." else "Salvar como playlist",
-                                                style = NocturnusTypography.bodyMedium,
-                                                color = TextPrimary,
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            viewModel.saveAsPlaylist(
-                                                onFeedback = onFeedback,
-                                                onSaved = onPlaylistSaved,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             }
