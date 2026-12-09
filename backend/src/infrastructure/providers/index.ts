@@ -1,4 +1,5 @@
 import {
+  isSpotifyRateLimited,
   spotifySearchArtist,
   spotifySearchAlbum,
   spotifySearchTrack,
@@ -93,7 +94,7 @@ function mapExternalAlbumType(
 
 export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
   const [sp, lf] = await Promise.allSettled([
-    spotifySearchArtist(q),
+    isSpotifyRateLimited() ? Promise.resolve([]) : spotifySearchArtist(q),
     lastfmSearchArtist(q),
   ]);
   const spotify = sp.status === "fulfilled" ? sp.value : [];
@@ -160,6 +161,9 @@ export async function searchAlbum(
   artist?: string,
 ): Promise<UnifiedAlbum[]> {
   try {
+    if (isSpotifyRateLimited()) {
+      throw new Error("Spotify rate limited (cooldown)");
+    }
     const spotify = await spotifySearchAlbum(q, artist);
     const map = new Map<string, UnifiedAlbum>();
     for (const a of spotify) {
@@ -223,6 +227,9 @@ export async function searchTrack(
   artist?: string,
 ): Promise<UnifiedTrack[]> {
   try {
+    if (isSpotifyRateLimited()) {
+      throw new Error("Spotify rate limited (cooldown)");
+    }
     const spotify = await spotifySearchTrack(q, artist);
     const map = new Map<string, UnifiedTrack>();
     for (const t of spotify) {
