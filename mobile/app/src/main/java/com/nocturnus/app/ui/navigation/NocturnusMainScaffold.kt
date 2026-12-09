@@ -283,8 +283,6 @@ fun NocturnusMainScaffold(
                                 }
                             }
                         },
-                        isDeviceModalOpen = isDeviceSheetOpen,
-                        onOpenDevices = { isDeviceSheetOpen = true },
                         onOpenSettings = { navController.navigate(NocturnusRoutes.SETTINGS) },
                         activeProfile = activeProfile,
                         onOpenProfileSelector = { isProfileSelectorOpen = true },
