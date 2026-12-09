@@ -46,6 +46,7 @@ import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
+import com.nocturnus.app.ui.components.ContextMenuTarget
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.components.ObserveScreenRevalidation
@@ -68,6 +69,7 @@ fun ArtistRadioScreen(
     artistId: String,
     playbackManager: PlaybackManager,
     onBack: () -> Unit,
+    onOpenHeaderMenu: (ContextMenuTarget.RadioTarget) -> Unit = {},
     onOpenTrackMenu: (track: Track, seedArtistName: String) -> Unit,
     onShowMessage: (String) -> Unit,
     blockedArtistRemovedSignal: Pair<Int, String> = 0 to "",
@@ -155,11 +157,15 @@ fun ArtistRadioScreen(
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         item(key = "top_bar") {
+            val canRefresh = !isGenerating && !state.isSubmitting && isServerReachable
+            val canSave = isReady && isServerReachable && !state.isSavingPlaylist && state.tracks.isNotEmpty()
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
                     .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -179,6 +185,40 @@ fun ArtistRadioScreen(
                         tint = TextPrimary,
                         modifier = Modifier.size(22.dp),
                     )
+                }
+
+                if (radio != null && (isReady || isGenerating)) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    onOpenHeaderMenu(
+                                        ContextMenuTarget.RadioTarget(
+                                            title = "Rádio de $seedName",
+                                            subtitle = featuredSubtitle,
+                                            coverUrl = seedCover,
+                                            tracks = state.tracks,
+                                            canRefresh = canRefresh,
+                                            canSavePlaylist = canSave,
+                                            isSavingPlaylist = state.isSavingPlaylist,
+                                            onRefresh = { viewModel.generateRadio(onShowMessage) },
+                                            onSavePlaylist = { viewModel.saveAsPlaylist(onShowMessage) },
+                                        ),
+                                    )
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
+                            contentDescription = "Mais opções",
+                            tint = TextPrimary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
                 }
             }
         }
@@ -315,59 +355,9 @@ fun ArtistRadioScreen(
                             Icon(
                                 painter = painterResource(NocturnusIcons.ShuffleBold),
                                 contentDescription = "Ordem aleatória",
-                                tint = if (shuffleEnabled) BrandPink else TextSecondary,
+                                tint = if (shuffleEnabled) BrandPink else TextPrimary,
                                 modifier = Modifier.size(20.dp),
                             )
-                        }
-
-                        val canRefresh = !isGenerating && !state.isSubmitting && isServerReachable
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .alpha(if (canRefresh) 1f else 0.45f)
-                                .clip(CircleShape)
-                                .background(SurfaceElevated)
-                                .border(1.dp, BorderSubtle, CircleShape)
-                                .clickable(
-                                    enabled = canRefresh,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { viewModel.generateRadio(onShowMessage) },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(NocturnusIcons.ArrowCounterClockwiseBold),
-                                contentDescription = "Atualizar rádio",
-                                tint = TextPrimary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-
-                        if (isReady && isServerReachable) {
-                            val canSave = !state.isSavingPlaylist && state.tracks.isNotEmpty()
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .alpha(if (canSave) 1f else 0.45f)
-                                    .clip(CircleShape)
-                                    .background(SurfaceElevated)
-                                    .border(1.dp, BorderSubtle, CircleShape)
-                                    .clickable(
-                                        enabled = canSave,
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { viewModel.saveAsPlaylist(onShowMessage) },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(NocturnusIcons.PlaylistBold),
-                                    contentDescription = "Salvar como playlist",
-                                    tint = TextPrimary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
                         }
 
                         if (isReady && state.tracks.isNotEmpty()) {

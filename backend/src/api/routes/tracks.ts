@@ -4,6 +4,8 @@ import { lrclibGetLyrics } from "../../infrastructure/providers/lrclib.js";
 import { getCachedPath } from "../../core/services/streamingService.js";
 import { getDownloadAdapter } from "../../infrastructure/download/index.js";
 import { getStorageAdapter } from "../../infrastructure/storage/index.js";
+import { enqueueJob } from "../../core/services/jobQueueService.js";
+import { parseDiscNumber } from "../../core/services/discNumber.js";
 import https from "https";
 import http from "http";
 import { URL } from "url";
@@ -25,7 +27,7 @@ export async function trackRoutes(app: FastifyInstance) {
     let sql = `SELECT ${sel} FROM tracks t`,
       cs = "SELECT COUNT(*) as total FROM tracks t";
     const j: string[] = [],
-      c: string[] = ["t.origin = 'library'"],
+      c: string[] = ["t.file_path IS NOT NULL"],
       p: any[] = [];
     if (artistId) {
       j.push("JOIN albums al ON al.id = t.album_id");
@@ -119,8 +121,14 @@ export async function trackRoutes(app: FastifyInstance) {
       )
       .get(id) as any;
 
-    if (!t || !t.file_path) {
-      return rep.code(404).send({ error: "Track not found in database" });
+    if (!t) {
+      return rep.code(404).send({ error: "TRACK_NOT_FOUND", message: "Track not found in database" });
+    }
+    if (!t.file_path) {
+      return rep.code(409).send({
+        error: "TRACK_NOT_DOWNLOADED",
+        message: "Track is not downloaded on the server",
+      });
     }
 
     const storage = getStorageAdapter();
@@ -218,5 +226,74 @@ export async function trackRoutes(app: FastifyInstance) {
       "UPDATE tracks SET lyrics = ?, lyrics_synced = ? WHERE id = ?",
     ).run(text, l.isSynced ? 1 : 0, t.id);
     return { id: t.id, lyrics: text, lyricsSynced: l.isSynced };
+  });
+
+  app.post("/:id/download", async (req, rep) => {
+    const { id } = req.params as any;
+    const uid = (req as any).userId as string;
+    const db = getDb();
+
+    const t = db
+      .prepare(
+        `SELECT t.*, al.title AS album_title, al.year AS album_year, ar.name AS album_artist_name
+         FROM tracks t
+         LEFT JOIN albums al ON al.id = t.album_id
+         LEFT JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.id = ?`,
+      )
+      .get(id) as any;
+
+    if (!t) {
+      return rep.code(404).send({ error: "Not Found" });
+    }
+    if (t.file_path) {
+      return rep.code(200).send({
+        status: "completed",
+        alreadyDownloaded: true,
+        trackId: t.id,
+      });
+    }
+
+    const activeJob = db
+      .prepare(
+        `SELECT * FROM jobs
+         WHERE type = 'download'
+           AND status IN ('pending', 'running')
+           AND json_extract(payload, '$.targetTrackId') = ?
+         ORDER BY created_at DESC
+         LIMIT 1`,
+      )
+      .get(t.id) as any;
+
+    if (activeJob) {
+      return rep.code(200).send({
+        job: activeJob,
+        status: activeJob.status === "running" ? "downloading" : "queued",
+        deduplicated: true,
+      });
+    }
+
+    const artistName = t.album_artist_name || t.artist_name || "Unknown";
+    const job = enqueueJob(uid, "download", {
+      type: "track",
+      targetTrackId: t.id,
+      query: {
+        artist: artistName,
+        trackArtist: t.artist_name || artistName,
+        title: t.title,
+        album: t.album_title || "Unknown",
+        duration: t.duration ?? undefined,
+        isrc: t.isrc ?? undefined,
+        spotifyId: t.spotify_id ?? undefined,
+        trackNumber: t.track_number ?? undefined,
+        discNumber: parseDiscNumber(t.disc_number),
+        year: t.album_year ?? undefined,
+      },
+    });
+
+    return rep.code(201).send({
+      job,
+      status: "queued",
+    });
   });
 }

@@ -23,6 +23,8 @@ data class Track(
     @SerializedName("id") val id: String,
     @SerializedName("title") val title: String,
     @SerializedName("filePath") val filePath: String? = null,
+    @SerializedName("discNumber") val discNumber: Int = 1,
+    @SerializedName("downloadStatus") val downloadStatus: String? = null,
     @SerializedName("trackNumber") val trackNumber: Int? = null,
     @SerializedName("duration") val duration: Double? = null,
     @SerializedName("fileSize") val fileSize: Long? = null,
@@ -39,6 +41,9 @@ data class Track(
     @SerializedName("lyrics") val lyrics: String? = null,
     @SerializedName("lyricsSynced") val lyricsSynced: Boolean? = null
 ) {
+    val isPlayable: Boolean
+        get() = !filePath.isNullOrBlank()
+
     val displayArtist: String
         get() = artist?.name ?: album?.artist?.name ?: "Desconhecido"
 
@@ -127,6 +132,8 @@ data class ParsedLyricLine(
 sealed class SearchItem {
     data class ArtistItem(
         val id: String? = null,
+        val externalId: String? = null,
+        val spotifyId: String? = null,
         val name: String,
         val image: String?,
         val local: Boolean
@@ -137,7 +144,11 @@ sealed class SearchItem {
         val title: String,
         val artist: String,
         val cover: String?,
+        val externalId: String? = null,
         val spotifyId: String?,
+        val albumType: String? = null,
+        val totalTracks: Int? = null,
+        val releaseDate: String? = null,
         val local: Boolean,
         val downloadStatus: String? = null,
         val localAlbumId: String? = null
@@ -149,6 +160,7 @@ sealed class SearchItem {
         val artist: String,
         val album: String?,
         val cover: String?,
+        val externalId: String? = null,
         val spotifyId: String? = null,
         val isrc: String?,
         val duration: Double?,
@@ -168,6 +180,78 @@ sealed class SearchItem {
             }
     }
 }
+
+data class SearchGroupPayload(
+    val items: List<SearchItem>,
+    val sectionOrder: List<String> = listOf("artists", "albums", "tracks"),
+)
+
+data class SearchResponsePayload(
+    val local: SearchGroupPayload,
+    val external: SearchGroupPayload,
+)
+
+data class ExternalArtistInfo(
+    @SerializedName("externalId") val externalId: String,
+    @SerializedName("spotifyId") val spotifyId: String? = null,
+    @SerializedName("name") val name: String,
+    @SerializedName("image") val image: String? = null,
+)
+
+data class ExternalArtistAlbum(
+    @SerializedName("externalId") val externalId: String,
+    @SerializedName("spotifyId") val spotifyId: String? = null,
+    @SerializedName("title") val title: String,
+    @SerializedName("artist") val artist: String,
+    @SerializedName("artistExternalId") val artistExternalId: String? = null,
+    @SerializedName("albumType") val albumType: String = "album",
+    @SerializedName("year") val year: Int? = null,
+    @SerializedName("releaseDate") val releaseDate: String? = null,
+    @SerializedName("image") val image: String? = null,
+    @SerializedName("totalTracks") val totalTracks: Int? = null,
+    @SerializedName("downloadStatus") val downloadStatus: String? = null,
+    @SerializedName("localAlbumId") val localAlbumId: String? = null,
+)
+
+data class ExternalArtistDetail(
+    @SerializedName("artist") val artist: ExternalArtistInfo,
+    @SerializedName("albums") val albums: List<ExternalArtistAlbum> = emptyList(),
+)
+
+data class ExternalAlbumInfo(
+    @SerializedName("externalId") val externalId: String,
+    @SerializedName("spotifyId") val spotifyId: String? = null,
+    @SerializedName("title") val title: String,
+    @SerializedName("artist") val artist: String,
+    @SerializedName("artistExternalId") val artistExternalId: String? = null,
+    @SerializedName("artistImage") val artistImage: String? = null,
+    @SerializedName("albumType") val albumType: String = "album",
+    @SerializedName("year") val year: Int? = null,
+    @SerializedName("releaseDate") val releaseDate: String? = null,
+    @SerializedName("image") val image: String? = null,
+    @SerializedName("totalTracks") val totalTracks: Int? = null,
+    @SerializedName("downloadStatus") val downloadStatus: String? = null,
+    @SerializedName("localAlbumId") val localAlbumId: String? = null,
+)
+
+data class ExternalAlbumTrack(
+    @SerializedName("externalId") val externalId: String,
+    @SerializedName("spotifyId") val spotifyId: String? = null,
+    @SerializedName("title") val title: String,
+    @SerializedName("artist") val artist: String,
+    @SerializedName("duration") val duration: Double? = null,
+    @SerializedName("isrc") val isrc: String? = null,
+    @SerializedName("trackNumber") val trackNumber: Int? = null,
+    @SerializedName("discNumber") val discNumber: Int? = null,
+    @SerializedName("downloadStatus") val downloadStatus: String? = null,
+    @SerializedName("localAlbumId") val localAlbumId: String? = null,
+    @SerializedName("localTrackId") val localTrackId: String? = null,
+)
+
+data class ExternalAlbumDetail(
+    @SerializedName("album") val album: ExternalAlbumInfo,
+    @SerializedName("tracks") val tracks: List<ExternalAlbumTrack> = emptyList(),
+)
 
 data class DownloadWorkerStatus(
     @SerializedName("running") val running: Boolean = false,

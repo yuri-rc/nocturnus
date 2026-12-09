@@ -161,6 +161,7 @@ fun TrackRow(
                     .clip(CircleShape)
                     .background(SurfaceElevated.copy(alpha = 0.5f))
                     .clickable(
+                        enabled = enabled,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onLikeClick,
@@ -183,6 +184,7 @@ fun TrackRow(
                         .size(34.dp)
                         .clip(CircleShape)
                         .clickable(
+                            enabled = enabled,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = onMoreClick,

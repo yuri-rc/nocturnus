@@ -15,21 +15,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,20 +71,18 @@ import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.BrandPurple
 import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.OutfitFontFamily
-import com.nocturnus.app.ui.theme.ProgressTrackDisabled
 import com.nocturnus.app.ui.theme.SurfaceElevated
 import com.nocturnus.app.ui.theme.TextPrimary
 import com.nocturnus.app.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onItemClick: (HomeActivityItem) -> Unit,
     onReleaseClick: (String) -> Unit = {},
     onDiscoverWeeklyClick: () -> Unit = {},
     onOpenRetrospective: (RetrospectiveHighlight) -> Unit = {},
-    isDeviceModalOpen: Boolean = false,
-    onOpenDevices: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
     activeProfile: UserProfile? = null,
     onOpenProfileSelector: () -> Unit = {},
@@ -91,6 +96,7 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var isProfileMenuOpen by remember { mutableStateOf(false) }
     val isServerReachable by if (AppDependencies.isOfflineInitialized) {
         AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
     } else {
@@ -169,61 +175,28 @@ fun HomeScreen(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(CircleShape)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = onOpenSettings,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(NocturnusIcons.GearSixBold),
-                            contentDescription = "Configurações",
-                            tint = TextPrimary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .clickable(
-                                enabled = isServerReachable,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onOpenDevices
+                                onClick = { isProfileMenuOpen = true }
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            painter = painterResource(NocturnusIcons.MonitorBold),
-                            contentDescription = "Dispositivos",
-                            tint = when {
-                                !isServerReachable -> ProgressTrackDisabled
-                                isDeviceModalOpen -> BrandPink
-                                else -> TextPrimary
-                            },
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                    if (activeProfile != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onOpenProfileSelector
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        val profile = activeProfile
+                        if (profile != null) {
                             ProfileAvatar(
-                                name = activeProfile.name,
-                                colorHex = activeProfile.color,
+                                name = profile.name,
+                                colorHex = profile.color,
                                 size = 28.dp,
                                 cornerRadius = 6.dp,
                                 fontSize = 13.sp
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(NocturnusIcons.UserRegular),
+                                contentDescription = "Conta e configurações",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -384,6 +357,114 @@ fun HomeScreen(
                         fontSize = 14.sp,
                         color = com.nocturnus.app.ui.theme.TextSecondary,
                         modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    if (isProfileMenuOpen) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { isProfileMenuOpen = false },
+            sheetState = sheetState,
+            containerColor = SurfaceElevated,
+            dragHandle = {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, bottom = 6.dp)
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(BorderSubtle),
+                )
+            },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            ) {
+                if (activeProfile != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        ProfileAvatar(
+                            name = activeProfile.name,
+                            colorHex = activeProfile.color,
+                            size = 36.dp,
+                            cornerRadius = 8.dp,
+                            fontSize = 15.sp,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeProfile.name,
+                                style = NocturnusTypography.titleMedium,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "Perfil ativo",
+                                style = NocturnusTypography.labelMedium,
+                                color = TextSecondary,
+                            )
+                        }
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            isProfileMenuOpen = false
+                            onOpenSettings()
+                        }
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(NocturnusIcons.GearSixBold),
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "Configurações",
+                        style = NocturnusTypography.bodyLarge,
+                        color = TextPrimary,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            isProfileMenuOpen = false
+                            onOpenProfileSelector()
+                        }
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(NocturnusIcons.UserRegular),
+                        contentDescription = null,
+                        tint = TextPrimary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "Trocar perfil",
+                        style = NocturnusTypography.bodyLarge,
+                        color = TextPrimary,
                     )
                 }
             }

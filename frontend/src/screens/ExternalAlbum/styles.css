@@ -1,0 +1,85 @@
+.external-album-screen .external-album-feedback {
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  color: #888888;
+  margin-top: 24px;
+}
+
+.external-album-screen .external-cover-fallback {
+  background-color: #202020;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.external-album-screen .external-type-badge {
+  color: #fd59ca;
+}
+
+.external-album-screen .external-artist-clickable {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.external-album-screen .external-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background-color: #521a41;
+  border: 1px solid #fd59ca;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.external-album-screen .external-primary-btn:disabled {
+  opacity: 0.75;
+  cursor: default;
+}
+
+.external-album-screen .external-track-row {
+  cursor: default;
+}
+
+.external-album-screen .external-track-row:hover {
+  background-color: transparent;
+}
+
+.external-album-screen .external-track-muted {
+  opacity: 0.5;
+}
+
+.external-album-screen .external-track-download-btn {
+  background: #202020;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.external-album-screen .external-track-download-btn:disabled {
+  cursor: default;
+}
+
+.external-album-screen .spin {
+  animation: externalAlbumSpin 0.8s linear infinite;
+}
+
+@keyframes externalAlbumSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -1,5 +1,6 @@
 package com.nocturnus.app.ui.screens.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +25,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,10 +41,15 @@ import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
+import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.SurfaceElevated
 import com.nocturnus.app.ui.theme.TextPrimary
 import com.nocturnus.app.ui.theme.TextSecondary
+
+private enum class SettingsSection {
+    RADIO,
+}
 
 @Composable
 fun SettingsScreen(
@@ -54,6 +62,11 @@ fun SettingsScreen(
         onRevalidate = { viewModel.revalidateIfNeeded() },
     )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var selectedSection by remember { mutableStateOf<SettingsSection?>(null) }
+
+    BackHandler(enabled = selectedSection != null) {
+        selectedSection = null
+    }
 
     LazyColumn(
         modifier = modifier
@@ -78,7 +91,13 @@ fun SettingsScreen(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = onBack,
+                            onClick = {
+                                if (selectedSection != null) {
+                                    selectedSection = null
+                                } else {
+                                    onBack()
+                                }
+                            },
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -90,100 +109,160 @@ fun SettingsScreen(
                     )
                 }
                 Text(
-                    text = "Configurações",
+                    text = when (selectedSection) {
+                        SettingsSection.RADIO -> "Rádio e recomendações"
+                        null -> "Configurações"
+                    },
                     style = NocturnusTypography.headlineMedium,
                     color = TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
-        item(key = "blocked_section_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Artistas ocultos",
-                    style = NocturnusTypography.titleLarge,
-                    color = TextPrimary,
-                )
-                Text(
-                    text = "Estes artistas não aparecerão nas suas rádios nem na reprodução automática.",
-                    style = NocturnusTypography.bodyMedium,
-                    color = TextSecondary,
-                )
-            }
-        }
-
-        item(key = "blocked_list") {
-            when {
-                state.isLoading -> {
-                    Text(
-                        text = "Carregando...",
-                        style = NocturnusTypography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                }
-
-                state.blockedArtists.isEmpty() -> {
-                    Text(
-                        text = "Nenhum artista bloqueado.",
-                        style = NocturnusTypography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                }
-
-                else -> {
-                    Column(
+        if (selectedSection == null) {
+            item(key = "hub_categories") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceElevated)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp)),
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(SurfaceElevated)
-                            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp)),
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { selectedSection = SettingsSection.RADIO },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        state.blockedArtists.forEachIndexed { index, item ->
-                            val isUnblocking = state.unblockingNorm == item.artistNameNorm
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = item.artistName,
-                                    style = NocturnusTypography.bodyLarge,
-                                    color = TextPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                        Icon(
+                            painter = painterResource(NocturnusIcons.BroadcastBold),
+                            contentDescription = null,
+                            tint = BrandPink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Rádio e recomendações",
+                                style = NocturnusTypography.titleMedium,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "Artistas ocultos e preferências de mix",
+                                style = NocturnusTypography.bodyMedium,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            painter = painterResource(NocturnusIcons.CaretRightBold),
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        } else {
+            item(key = "blocked_section_header") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Artistas ocultos",
+                        style = NocturnusTypography.titleLarge,
+                        color = TextPrimary,
+                    )
+                    Text(
+                        text = "Estes artistas não aparecerão nas suas rádios nem na reprodução automática.",
+                        style = NocturnusTypography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                }
+            }
+
+            item(key = "blocked_list") {
+                when {
+                    state.isLoading -> {
+                        Text(
+                            text = "Carregando...",
+                            style = NocturnusTypography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
+
+                    state.blockedArtists.isEmpty() -> {
+                        Text(
+                            text = "Nenhum artista bloqueado.",
+                            style = NocturnusTypography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
+
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(SurfaceElevated)
+                                .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp)),
+                        ) {
+                            state.blockedArtists.forEachIndexed { index, item ->
+                                val isUnblocking = state.unblockingNorm == item.artistNameNorm
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 12.dp),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(SurfaceElevated)
-                                        .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp))
-                                        .alpha(if (state.unblockingNorm == null) 1f else 0.5f)
-                                        .clickable(
-                                            enabled = state.unblockingNorm == null,
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = { viewModel.unblock(item) },
-                                        )
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = if (isUnblocking) "Desbloqueando..." else "Desbloquear",
-                                        style = NocturnusTypography.labelMedium,
+                                        text = item.artistName,
+                                        style = NocturnusTypography.bodyLarge,
                                         color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 12.dp),
                                     )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(SurfaceElevated)
+                                            .border(1.dp, BorderSubtle, RoundedCornerShape(8.dp))
+                                            .alpha(if (state.unblockingNorm == null) 1f else 0.5f)
+                                            .clickable(
+                                                enabled = state.unblockingNorm == null,
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = { viewModel.unblock(item) },
+                                            )
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = if (isUnblocking) "Desbloqueando..." else "Desbloquear",
+                                            style = NocturnusTypography.labelMedium,
+                                            color = TextPrimary,
+                                        )
+                                    }
+                                }
+                                if (index < state.blockedArtists.lastIndex) {
+                                    HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
                                 }
                             }
-                            if (index < state.blockedArtists.lastIndex) {
-                                HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
-                            }
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }

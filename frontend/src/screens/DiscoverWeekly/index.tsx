@@ -170,24 +170,20 @@ export function DiscoverWeeklyComponent() {
             />
           ) : (
             <div className="radio-header-art-fallback">
-              <Ph.Broadcast size={56} weight="bold" color="#fd59ca" />
+              <Ph.Broadcast size={56} weight="bold" color="#888888" />
             </div>
           )}
-          <span className="radio-art-stamp">
-            <Ph.Broadcast size={14} weight="bold" color="#fd59ca" />
-            SEMANAL
-          </span>
         </div>
 
         <div className="playlist-header-info">
-          <p className="radio-type-badge">DESCOBERTAS DA SEMANA</p>
+          <p className="playlist-type-badge">Playlist</p>
           <h1 className="playlist-title">Descobertas da Semana</h1>
           <p className="playlist-description-text">
             Baseada no que você ouviu recentemente • Atualiza toda segunda
           </p>
 
           {discovery && (tracks.length > 0 || isGenerating) && (
-            <div className="playlist-actions-row radio-actions-row">
+            <div className="playlist-actions-row">
               <button
                 type="button"
                 className="play-playlist-button"
@@ -195,7 +191,7 @@ export function DiscoverWeeklyComponent() {
                 onClick={() => playAlbum(tracks, false)}
                 title="Reproduzir Descobertas da Semana"
               >
-                <Ph.Play size={22} weight="fill" />
+                <Ph.Play size={24} weight="fill" />
               </button>
 
               <button
@@ -205,20 +201,29 @@ export function DiscoverWeeklyComponent() {
                 onClick={() => playAlbum(tracks, true)}
                 title="Reproduzir em ordem aleatória"
               >
-                <Ph.Shuffle size={20} weight="bold" />
+                <Ph.Shuffle size={24} weight="bold" />
               </button>
 
-              <button
-                type="button"
-                className="radio-secondary-btn"
-                disabled={savingPlaylist || tracks.length === 0}
-                onClick={handleSaveAsPlaylist}
-              >
-                <Ph.Playlist size={18} weight="bold" />
-                <span>
-                  {savingPlaylist ? "Salvando..." : "Salvar como playlist"}
-                </span>
-              </button>
+              <DropdownMenu>
+                <DropdownMenu.Trigger>
+                  <button
+                    type="button"
+                    className="playlist-icon-button"
+                    title="Mais opções"
+                  >
+                    <Ph.DotsThree size={28} weight="bold" />
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content align="left">
+                  <DropdownMenu.Item
+                    icon={<Ph.Playlist size={18} weight="bold" />}
+                    disabled={savingPlaylist || tracks.length === 0}
+                    onClick={handleSaveAsPlaylist}
+                  >
+                    {savingPlaylist ? "Salvando..." : "Salvar como playlist"}
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu>
             </div>
           )}
         </div>

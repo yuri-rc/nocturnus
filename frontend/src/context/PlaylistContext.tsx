@@ -81,7 +81,15 @@ interface PlaylistProviderProps {
 export const PlaylistContext = createContext({} as PlaylistContextType);
 
 export function PlaylistProvider({ children }: PlaylistProviderProps) {
-  const [playlist, setPlaylist] = useState<Track[]>([]);
+  const [playlist, setPlaylistState] = useState<Track[]>([]);
+  const setPlaylist: React.Dispatch<React.SetStateAction<Track[]>> = (
+    updater,
+  ) => {
+    setPlaylistState((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      return next.filter((t) => Boolean(t.filePath));
+    });
+  };
   const [playing, setPlaying] = useState<Track>();
   const [playbackSource, setPlaybackSource] = useState<PlaybackSource | null>(
     null,
@@ -182,18 +190,19 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     isShuffle: boolean = false,
     source?: PlaybackSource,
   ) => {
-    if (!tracks.length) return;
+    const playable = tracks.filter((t) => Boolean(t.filePath));
+    if (!playable.length) return;
     if (isShuffle) {
-      originalPlaylistRef.current = [...tracks];
+      originalPlaylistRef.current = [...playable];
       setShuffleEnabled(true);
-      const items = shuffle(tracks);
+      const items = shuffle(playable);
       setPlaylist(items);
       setPlaying(items[0]);
     } else {
       originalPlaylistRef.current = null;
       setShuffleEnabled(false);
-      setPlaylist(tracks);
-      setPlaying(tracks[0]);
+      setPlaylist(playable);
+      setPlaying(playable[0]);
     }
     setPlaybackSource(source || null);
   };
@@ -203,11 +212,16 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     startIndex: number,
     source?: PlaybackSource,
   ) => {
-    if (!tracks.length) return;
+    const targetId = tracks[startIndex]?.id;
+    const playable = tracks.filter((t) => Boolean(t.filePath));
+    if (!playable.length) return;
+    const safeIdx = targetId
+      ? Math.max(0, playable.findIndex((t) => t.id === targetId))
+      : 0;
     originalPlaylistRef.current = null;
     setShuffleEnabled(false);
-    setPlaylist(tracks);
-    setPlaying(tracks[startIndex] || tracks[0]);
+    setPlaylist(playable);
+    setPlaying(playable[safeIdx] || playable[0]);
     setPlaybackSource(source || null);
   };
 
@@ -256,7 +270,9 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   };
 
   const addToQueue = (items: Track | Track[]) => {
-    const trackList = Array.isArray(items) ? items : [items];
+    const trackList = (Array.isArray(items) ? items : [items]).filter((t) =>
+      Boolean(t.filePath),
+    );
     if (trackList.length === 0) return;
     setPlaylist((prev) => {
       const existingIds = new Set(prev.map((t) => t.id));

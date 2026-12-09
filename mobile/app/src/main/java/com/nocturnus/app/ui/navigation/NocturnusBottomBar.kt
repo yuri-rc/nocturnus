@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,24 +63,12 @@ fun NocturnusBottomBar(
     currentRoute: String?,
     modifier: Modifier = Modifier
 ) {
-    val activeTabRoute = when (currentRoute) {
-        NocturnusRoutes.SEARCH,
-        NocturnusRoutes.DOWNLOADS,
-        NocturnusRoutes.DOWNLOAD_SESSION_DETAIL -> NocturnusRoutes.SEARCH
-        NocturnusRoutes.LIBRARY,
-        NocturnusRoutes.FAVORITES,
-        NocturnusRoutes.PLAYLIST_DETAIL,
-        NocturnusRoutes.ARTIST_DETAIL,
-        NocturnusRoutes.ARTIST_FAVORITES,
-        NocturnusRoutes.ARTIST_RADIO -> NocturnusRoutes.LIBRARY
-        else -> NocturnusRoutes.HOME
-    }
+    val activeTabRoute = currentRoute ?: NocturnusRoutes.HOME
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(BackgroundBase)
-            .navigationBarsPadding()
     ) {
         HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
         Row(
@@ -113,8 +100,6 @@ fun NocturnusBottomBar(
                                     launchSingleTop = true
                                     restoreState = true
                                 }
-                            } else if (currentRoute != tab.route) {
-                                navController.popBackStack(tab.route, inclusive = false)
                             }
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,

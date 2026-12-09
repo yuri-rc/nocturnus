@@ -9,10 +9,17 @@ import {
   deezerGetArtistImage,
   spotifySearchArtist,
   spotifySearchAlbum,
+  getAlbumTracks,
   lrclibGetLyrics,
   mbLookupIsrcMetadata,
 } from "../../infrastructure/providers/index.js";
+import {
+  deezerSearchAlbums,
+  deezerGetAlbumDetail,
+} from "../../infrastructure/providers/deezer.js";
+import { isSpotifyRateLimited } from "../../infrastructure/providers/spotify.js";
 import { config } from "../../config/index.js";
+import { parseDiscNumber } from "./discNumber.js";
 import { reconcileReleaseAfterTrackDownload } from "./releaseSyncService.js";
 import {
   onRadioTrackReady,
@@ -27,7 +34,10 @@ import { verifyDownloadedAudio } from "./audioVerificationService.js";
 import type { Job } from "../types/domain.js";
 import path from "path";
 import fs from "fs";
-import { execFileSync } from "child_process";
+import { execFile, execFileSync } from "child_process";
+import { promisify } from "util";
+
+const execFileAsync = promisify(execFile);
 
 let isWorkerRunning = false;
 let currentJobId: string | null = null;
@@ -255,7 +265,7 @@ async function processJob(job: Job): Promise<void> {
 
   const albumTitle = query.album || "Unknown";
   let album = db
-    .prepare("SELECT id, origin FROM albums WHERE title = ? AND artist_id = ?")
+    .prepare("SELECT id, origin FROM albums WHERE title = ? COLLATE NOCASE AND artist_id = ?")
     .get(albumTitle, artist.id) as any;
 
   const relAlbumDir = path.join(query.artist, albumTitle);
@@ -377,11 +387,61 @@ async function processJob(job: Job): Promise<void> {
     }
   }
 
-  const existingTrack = db
-    .prepare(
-      "SELECT id, origin FROM tracks WHERE album_id = ? AND LOWER(title) = LOWER(?)",
-    )
-    .get(album.id, query.title || "") as any;
+  let resolvedDiscNumber = parseDiscNumber(query.discNumber ?? query.disc_number);
+  if (resolvedDiscNumber <= 1) {
+    const tagDisc = await readAudioDiscNumberFromFile(file.path);
+    if (tagDisc && tagDisc > 1) {
+      resolvedDiscNumber = tagDisc;
+    }
+  }
+
+  let existingTrack: { id: string; origin: string; disc_number?: number | null } | undefined;
+  if (typeof payload.targetTrackId === "string" && payload.targetTrackId.trim()) {
+    existingTrack = db
+      .prepare("SELECT id, origin, disc_number FROM tracks WHERE id = ?")
+      .get(payload.targetTrackId.trim()) as any;
+  }
+  if (!existingTrack && (query.spotifyId || query.isrc)) {
+    existingTrack = db
+      .prepare(
+        `SELECT id, origin, disc_number FROM tracks
+         WHERE album_id = ?
+           AND ((? IS NOT NULL AND spotify_id = ?) OR (? IS NOT NULL AND isrc = ?))
+         LIMIT 1`,
+      )
+      .get(
+        album.id,
+        query.spotifyId || null,
+        query.spotifyId || null,
+        query.isrc || null,
+        query.isrc || null,
+      ) as any;
+  }
+  if (!existingTrack && typeof query.trackNumber === "number" && query.trackNumber > 0) {
+    existingTrack = db
+      .prepare(
+        `SELECT id, origin, disc_number FROM tracks
+         WHERE album_id = ? AND COALESCE(disc_number, 1) = ? AND track_number = ?
+         LIMIT 1`,
+      )
+      .get(album.id, resolvedDiscNumber, query.trackNumber) as any;
+  }
+  if (!existingTrack) {
+    existingTrack = db
+      .prepare(
+        `SELECT id, origin, disc_number FROM tracks
+         WHERE album_id = ? AND LOWER(title) = LOWER(?) AND COALESCE(disc_number, 1) = ?
+         LIMIT 1`,
+      )
+      .get(album.id, query.title || "", resolvedDiscNumber) as any;
+  }
+  if (!existingTrack) {
+    existingTrack = db
+      .prepare(
+        "SELECT id, origin, disc_number FROM tracks WHERE album_id = ? AND LOWER(title) = LOWER(?) LIMIT 1",
+      )
+      .get(album.id, query.title || "") as any;
+  }
 
   let trackId = existingTrack?.id;
   const trackArtistName = query.trackArtist || query.artist || artist.name || null;
@@ -390,32 +450,82 @@ async function processJob(job: Job): Promise<void> {
     path.basename(file.path),
   );
 
+  const safeSpotifyId =
+    query.spotifyId &&
+    !db
+      .prepare("SELECT id FROM tracks WHERE spotify_id = ? AND id != ?")
+      .get(query.spotifyId, trackId || "")
+      ? query.spotifyId
+      : null;
+
   if (!existingTrack) {
     trackId = generateId();
     db.prepare(
       `
-      INSERT INTO tracks (id, album_id, title, file_path, track_number, duration, isrc, cover_path, artist_name, origin, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tracks (id, album_id, title, file_path, disc_number, track_number, duration, isrc, spotify_id, cover_path, artist_name, origin, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       trackId,
       album.id,
       query.title,
       finalMountPath,
+      resolvedDiscNumber,
       query.trackNumber ?? null,
       query.duration ?? null,
       query.isrc ?? null,
+      safeSpotifyId,
       albumCoverUrl,
       trackArtistName,
       entityOrigin,
       nowSeconds(),
     );
   } else {
+    const preservedDisc =
+      existingTrack.disc_number && existingTrack.disc_number > 1
+        ? existingTrack.disc_number
+        : resolvedDiscNumber;
     db.prepare(
-      "UPDATE tracks SET file_path = ?, cover_path = COALESCE(?, cover_path), artist_name = COALESCE(?, artist_name) WHERE id = ?",
-    ).run(finalMountPath, albumCoverUrl, trackArtistName, trackId);
+      `UPDATE tracks
+       SET file_path = ?,
+           disc_number = ?,
+           duration = COALESCE(?, duration),
+           isrc = COALESCE(?, isrc),
+           spotify_id = COALESCE(spotify_id, ?),
+           cover_path = COALESCE(?, cover_path),
+           artist_name = COALESCE(?, artist_name)
+       WHERE id = ?`,
+    ).run(
+      finalMountPath,
+      preservedDisc,
+      query.duration ?? null,
+      query.isrc ?? null,
+      safeSpotifyId,
+      albumCoverUrl,
+      trackArtistName,
+      trackId,
+    );
     if (!isRadioJob && existingTrack.origin === "radio") {
-      promoteTrackToLibrary(trackId);
+      promoteTrackToLibrary(trackId!);
+    }
+  }
+
+  // Hidrata tracklist completa do álbum com file_path = NULL para faixas faltantes
+  if (albumTitle && albumTitle !== "Unknown" && albumTitle !== "Single") {
+    try {
+      await hydrateAlbumTracklist(db, {
+        albumId: album.id,
+        albumTitle,
+        artistName: query.artist || artist.name,
+        spotifyAlbumId: query.spotifyAlbumId,
+        albumCoverUrl,
+        entityOrigin,
+      });
+    } catch (err: any) {
+      console.warn(
+        `[worker] Falha ao hidratar álbum completo "${albumTitle}":`,
+        err?.message || err,
+      );
     }
   }
 
@@ -460,4 +570,462 @@ async function processJob(job: Job): Promise<void> {
       fs.rmSync(outDir, { recursive: true, force: true });
     } catch (e) {}
   }
+}
+
+export async function readAudioDiscNumberFromFile(
+  filePath: string,
+): Promise<number | null> {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    const { stdout } = await execFileAsync(
+      "ffprobe",
+      [
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
+        "-show_entries",
+        "format_tags=disc,DISC,TPOS,DISCNUMBER,discnumber",
+        filePath,
+      ],
+      { timeout: 5000 },
+    );
+    const parsed = JSON.parse(stdout || "{}");
+    const tags = parsed?.format?.tags || {};
+    const raw =
+      tags.disc ??
+      tags.DISC ??
+      tags.TPOS ??
+      tags.DISCNUMBER ??
+      tags.discnumber;
+    if (raw === undefined || raw === null || String(raw).trim() === "") {
+      return null;
+    }
+    return parseDiscNumber(raw);
+  } catch {
+    return null;
+  }
+}
+
+function normalizeSimpleTitle(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function fetchDeezerAlbumTracksForHydration(
+  albumTitle: string,
+  artistName: string,
+): Promise<Array<{
+  title: string;
+  artist: string;
+  duration?: number;
+  isrc?: string;
+  spotifyId?: string;
+  trackNumber?: number;
+  discNumber: number;
+}>> {
+  const candidates = await deezerSearchAlbums(
+    `${albumTitle} ${artistName}`.trim(),
+    10,
+  );
+  if (!candidates.length) return [];
+  const normTarget = normalizeSimpleTitle(albumTitle);
+  const normArtist = normalizeSimpleTitle(artistName);
+  const best =
+    candidates.find(
+      (c: any) =>
+        normalizeSimpleTitle(String(c.title || "")) === normTarget &&
+        normalizeSimpleTitle(String(c.artist?.name || "")) === normArtist,
+    ) ||
+    candidates.find(
+      (c: any) => normalizeSimpleTitle(String(c.title || "")) === normTarget,
+    ) ||
+    candidates[0];
+  if (!best?.id) return [];
+
+  const detail = await deezerGetAlbumDetail(String(best.id));
+  const rawTracks = Array.isArray(detail?.tracks?.data) ? detail.tracks.data : [];
+  return rawTracks.map((t: any, idx: number) => ({
+    title: String(t.title || ""),
+    artist: String(t.artist?.name || detail?.artist?.name || artistName),
+    duration: Number(t.duration) || undefined,
+    isrc: t.isrc || undefined,
+    trackNumber: Number(t.track_position) || idx + 1,
+    discNumber: parseDiscNumber(t.disk_number),
+  }));
+}
+
+export async function hydrateAlbumTracklist(
+  db: ReturnType<typeof getDb>,
+  opts: {
+    albumId: string;
+    albumTitle: string;
+    artistName: string;
+    spotifyAlbumId?: string;
+    albumCoverUrl?: string | null;
+    entityOrigin?: "library" | "radio";
+    preferDeezer?: boolean;
+  },
+): Promise<{ inserted: number; updated: number }> {
+  let extTracks: Array<{
+    title: string;
+    artist: string;
+    duration?: number;
+    isrc?: string;
+    spotifyId?: string;
+    trackNumber?: number;
+    discNumber?: number;
+  }> = [];
+
+  if (opts.preferDeezer) {
+    try {
+      extTracks = await fetchDeezerAlbumTracksForHydration(
+        opts.albumTitle,
+        opts.artistName,
+      );
+    } catch {}
+  }
+
+  if (!extTracks.length && !isSpotifyRateLimited()) {
+    try {
+      let spAlbumId = opts.spotifyAlbumId;
+      if (!spAlbumId) {
+        const candidates = await spotifySearchAlbum(
+          opts.albumTitle,
+          opts.artistName,
+        );
+        const normTarget = normalizeSimpleTitle(opts.albumTitle);
+        const best =
+          candidates.find((c: any) => normalizeSimpleTitle(c.name) === normTarget) ||
+          candidates[0];
+        spAlbumId = best?.id;
+      }
+      if (spAlbumId) {
+        extTracks = await getAlbumTracks(spAlbumId);
+      }
+    } catch (err: any) {
+      if (!String(err?.message || "").includes("429")) {
+        throw err;
+      }
+    }
+  }
+
+  if (!extTracks.length && !opts.preferDeezer) {
+    try {
+      extTracks = await fetchDeezerAlbumTracksForHydration(
+        opts.albumTitle,
+        opts.artistName,
+      );
+    } catch {}
+  }
+
+  if (!extTracks.length) return { inserted: 0, updated: 0 };
+
+  const origin = opts.entityOrigin || "library";
+  let inserted = 0;
+  let updated = 0;
+
+  const tx = db.transaction(() => {
+    const existingRows = db
+      .prepare(
+        "SELECT id, title, disc_number, track_number, spotify_id, isrc, file_path FROM tracks WHERE album_id = ?",
+      )
+      .all(opts.albumId) as Array<{
+      id: string;
+      title: string;
+      disc_number: number | null;
+      track_number: number | null;
+      spotify_id: string | null;
+      isrc: string | null;
+      file_path: string | null;
+    }>;
+
+    for (const ext of extTracks) {
+      const disc = parseDiscNumber(ext.discNumber);
+      const normExtTitle = normalizeSimpleTitle(ext.title);
+
+      const match = existingRows.find(
+        (r) =>
+          (ext.spotifyId && r.spotify_id === ext.spotifyId) ||
+          (ext.isrc && r.isrc === ext.isrc) ||
+          (ext.trackNumber &&
+            r.track_number === ext.trackNumber &&
+            normalizeSimpleTitle(r.title) === normExtTitle) ||
+          (normalizeSimpleTitle(r.title) === normExtTitle &&
+            (r.disc_number ?? 1) === disc),
+      );
+
+      const canUseSpotifyId =
+        Boolean(ext.spotifyId) &&
+        !db
+          .prepare("SELECT id FROM tracks WHERE spotify_id = ? AND id != ?")
+          .get(ext.spotifyId, match?.id || "");
+
+      if (match) {
+        const nextDisc =
+          match.disc_number && match.disc_number > 1 ? match.disc_number : disc;
+        const nextTrackNumber = match.track_number ?? ext.trackNumber ?? null;
+        const needsUpdate =
+          nextDisc !== (match.disc_number ?? 1) ||
+          (!match.track_number && Boolean(ext.trackNumber)) ||
+          (!match.spotify_id && canUseSpotifyId) ||
+          (!match.isrc && Boolean(ext.isrc));
+        if (needsUpdate) {
+          db.prepare(
+            `UPDATE tracks
+             SET disc_number = ?,
+                 track_number = COALESCE(track_number, ?),
+                 spotify_id = COALESCE(spotify_id, ?),
+                 isrc = COALESCE(isrc, ?),
+                 duration = COALESCE(duration, ?)
+             WHERE id = ?`,
+          ).run(
+            nextDisc,
+            ext.trackNumber ?? null,
+            canUseSpotifyId ? ext.spotifyId : null,
+            ext.isrc ?? null,
+            ext.duration ?? null,
+            match.id,
+          );
+          match.disc_number = nextDisc;
+          match.track_number = nextTrackNumber;
+          updated++;
+        }
+      } else {
+        const newId = generateId();
+        db.prepare(
+          `INSERT INTO tracks (id, album_id, title, file_path, disc_number, track_number, duration, isrc, spotify_id, cover_path, artist_name, origin, created_at)
+           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          newId,
+          opts.albumId,
+          ext.title,
+          disc,
+          ext.trackNumber ?? null,
+          ext.duration ?? null,
+          ext.isrc ?? null,
+          canUseSpotifyId ? ext.spotifyId : null,
+          opts.albumCoverUrl ?? null,
+          ext.artist || opts.artistName,
+          origin,
+          nowSeconds(),
+        );
+        existingRows.push({
+          id: newId,
+          title: ext.title,
+          disc_number: disc,
+          track_number: ext.trackNumber ?? null,
+          spotify_id: canUseSpotifyId ? ext.spotifyId ?? null : null,
+          isrc: ext.isrc ?? null,
+          file_path: null,
+        });
+        inserted++;
+      }
+    }
+  });
+
+  tx();
+  return { inserted, updated };
+}
+
+const BACKFILL_KEY = "backfill_disc_number_v2";
+let backfillRunning = false;
+
+export async function runDiscNumberBackfill(opts?: {
+  force?: boolean;
+}): Promise<{ processedAlbums: number; updatedTracks: number; insertedTracks: number }> {
+  if (backfillRunning) {
+    return { processedAlbums: 0, updatedTracks: 0, insertedTracks: 0 };
+  }
+  backfillRunning = true;
+  let processedAlbums = 0;
+  let updatedTracks = 0;
+  let insertedTracks = 0;
+
+  try {
+    const db = getDb();
+    if (!opts?.force) {
+      const done = db
+        .prepare("SELECT 1 FROM __migrations WHERE name = ?")
+        .get(BACKFILL_KEY);
+      if (done) {
+        return { processedAlbums: 0, updatedTracks: 0, insertedTracks: 0 };
+      }
+    }
+
+    // Prioridade 1: álbuns com colisão de track_number ou faixas com track_number NULL
+    const priority1 = db
+      .prepare(
+        `SELECT DISTINCT album_id
+         FROM tracks
+         WHERE track_number IS NOT NULL
+         GROUP BY album_id, track_number
+         HAVING COUNT(*) > 1
+         UNION
+         SELECT DISTINCT album_id
+         FROM tracks
+         WHERE track_number IS NULL`,
+      )
+      .all() as Array<{ album_id: string }>;
+
+    // Prioridade 2: álbuns com apenas disc_number = 1, incompletos (<= 2 faixas) ou sem faixas hidratadas
+    const priority2 = db
+      .prepare(
+        `SELECT al.id AS album_id
+         FROM albums al
+         JOIN tracks t ON t.album_id = al.id
+         WHERE al.title NOT IN ('Unknown', 'Single')
+         GROUP BY al.id
+         HAVING MAX(COALESCE(t.disc_number, 1)) = 1
+             OR COUNT(*) <= 2
+             OR SUM(CASE WHEN t.file_path IS NULL THEN 1 ELSE 0 END) = 0`,
+      )
+      .all() as Array<{ album_id: string }>;
+
+    const seen = new Set<string>();
+    const candidateIds: string[] = [];
+    for (const row of [...priority1, ...priority2]) {
+      if (!seen.has(row.album_id)) {
+        seen.add(row.album_id);
+        candidateIds.push(row.album_id);
+      }
+    }
+
+    for (const albumId of candidateIds) {
+      try {
+        const album = db
+          .prepare(
+            `SELECT al.id, al.title, al.cover_path, al.origin, ar.name AS artist_name
+             FROM albums al
+             JOIN artists ar ON ar.id = al.artist_id
+             WHERE al.id = ?`,
+          )
+          .get(albumId) as
+          | {
+              id: string;
+              title: string;
+              cover_path: string | null;
+              origin: "library" | "radio";
+              artist_name: string;
+            }
+          | undefined;
+        if (!album) continue;
+
+        // Camada 1: leitura de tags locais (zero rede)
+        const localTracks = db
+          .prepare(
+            "SELECT id, file_path, disc_number FROM tracks WHERE album_id = ? AND file_path IS NOT NULL",
+          )
+          .all(albumId) as Array<{
+          id: string;
+          file_path: string;
+          disc_number: number | null;
+        }>;
+
+        const tagUpdates: Array<{ id: string; disc: number }> = [];
+        for (const t of localTracks) {
+          const disc = await readAudioDiscNumberFromFile(t.file_path);
+          if (disc && disc > 1 && disc !== (t.disc_number ?? 1)) {
+            tagUpdates.push({ id: t.id, disc });
+          }
+        }
+        if (tagUpdates.length > 0) {
+          db.transaction(() => {
+            const stmt = db.prepare(
+              "UPDATE tracks SET disc_number = ? WHERE id = ? AND COALESCE(disc_number, 1) <= 1",
+            );
+            for (const u of tagUpdates) {
+              const res = stmt.run(u.disc, u.id);
+              updatedTracks += res.changes;
+            }
+          })();
+        }
+
+        // Camada 2: provedor externo se ainda há colisão ou tracklist incompleta
+        const hasCollision = Boolean(
+          db
+            .prepare(
+              `SELECT 1 FROM tracks
+               WHERE album_id = ? AND track_number IS NOT NULL
+               GROUP BY disc_number, track_number
+               HAVING COUNT(*) > 1
+               LIMIT 1`,
+            )
+            .get(albumId),
+        );
+        const hasNullTrackNumber = Boolean(
+          db
+            .prepare(
+              "SELECT 1 FROM tracks WHERE album_id = ? AND track_number IS NULL LIMIT 1",
+            )
+            .get(albumId),
+        );
+        const trackCountRow = db
+          .prepare(
+            `SELECT COUNT(*) AS cnt,
+                    SUM(CASE WHEN file_path IS NULL THEN 1 ELSE 0 END) AS unhydrated_cnt
+             FROM tracks WHERE album_id = ?`,
+          )
+          .get(albumId) as { cnt: number; unhydrated_cnt: number };
+        const hasNoHydratedTracks = (trackCountRow.unhydrated_cnt ?? 0) === 0;
+
+        if (
+          (hasCollision ||
+            hasNullTrackNumber ||
+            hasNoHydratedTracks ||
+            trackCountRow.cnt <= 2) &&
+          album.title &&
+          album.title !== "Unknown" &&
+          album.title !== "Single"
+        ) {
+          const res = await hydrateAlbumTracklist(db, {
+            albumId: album.id,
+            albumTitle: album.title,
+            artistName: album.artist_name,
+            albumCoverUrl: album.cover_path,
+            entityOrigin: album.origin || "library",
+            preferDeezer: true,
+          });
+          updatedTracks += res.updated;
+          insertedTracks += res.inserted;
+          // Rate-limit gentil entre consultas externas
+          await new Promise((r) => setTimeout(r, 800));
+        }
+
+        processedAlbums++;
+      } catch (err: any) {
+        console.warn(
+          `[backfill] Erro no álbum ${albumId}:`,
+          err?.message || err,
+        );
+      }
+    }
+
+    db.prepare(
+      "INSERT OR IGNORE INTO __migrations (name, applied_at) VALUES (?, strftime('%s','now'))",
+    ).run(BACKFILL_KEY);
+
+    if (updatedTracks > 0 || insertedTracks > 0) {
+      console.log(
+        `[backfill] Concluído: ${processedAlbums} álbuns, ${updatedTracks} faixas atualizadas, ${insertedTracks} faixas hidratadas.`,
+      );
+    }
+    return { processedAlbums, updatedTracks, insertedTracks };
+  } finally {
+    backfillRunning = false;
+  }
+}
+
+export function scheduleDiscNumberBackfill(): void {
+  const timer = setTimeout(() => {
+    runDiscNumberBackfill().catch((err) => {
+      console.warn("[backfill] Erro no backfill de disc_number:", err?.message || err);
+    });
+  }, 5000);
+  timer.unref?.();
 }

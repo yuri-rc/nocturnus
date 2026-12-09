@@ -20,6 +20,7 @@ data class OfflineTrackRecord(
     val albumId: String?,
     val albumTitle: String?,
     val albumYear: Int?,
+    val discNumber: Int = 1,
     val trackNumber: Int?,
     val duration: Double?,
     val localAudioPath: String?,
@@ -50,6 +51,8 @@ data class OfflineTrackRecord(
         return Track(
             id = trackId,
             title = title,
+            filePath = localAudioPath?.takeIf { it.isNotBlank() },
+            discNumber = discNumber.coerceAtLeast(1),
             trackNumber = trackNumber,
             duration = duration,
             fileSize = fileSize,
@@ -162,7 +165,7 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
 ) {
     companion object {
         const val DB_NAME = "nocturnus_offline.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
 
         const val STATUS_NOT_DOWNLOADED = "NOT_DOWNLOADED"
         const val STATUS_QUEUED = "QUEUED"
@@ -187,6 +190,7 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
                 album_id TEXT,
                 album_title TEXT,
                 album_year INTEGER,
+                disc_number INTEGER NOT NULL DEFAULT 1,
                 track_number INTEGER,
                 duration REAL,
                 local_audio_path TEXT,
@@ -316,6 +320,21 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
                 """.trimIndent()
             )
         }
+        if (oldVersion < 3) {
+            var hasDiscColumn = false
+            db.rawQuery("PRAGMA table_info(offline_tracks)", null).use { c ->
+                val nameIdx = c.getColumnIndex("name")
+                while (c.moveToNext()) {
+                    if (nameIdx >= 0 && c.getString(nameIdx) == "disc_number") {
+                        hasDiscColumn = true
+                        break
+                    }
+                }
+            }
+            if (!hasDiscColumn) {
+                db.execSQL("ALTER TABLE offline_tracks ADD COLUMN disc_number INTEGER NOT NULL DEFAULT 1")
+            }
+        }
     }
 
     // region Tracks
@@ -329,6 +348,7 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
             put("album_id", record.albumId)
             put("album_title", record.albumTitle)
             if (record.albumYear != null) put("album_year", record.albumYear) else putNull("album_year")
+            put("disc_number", record.discNumber.coerceAtLeast(1))
             if (record.trackNumber != null) put("track_number", record.trackNumber) else putNull("track_number")
             if (record.duration != null) put("duration", record.duration) else putNull("duration")
             put("local_audio_path", record.localAudioPath)
@@ -352,6 +372,7 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
             albumId = track.album?.id?.takeIf { it.isNotBlank() } ?: existing?.albumId,
             albumTitle = track.displayAlbum.takeIf { it.isNotBlank() } ?: existing?.albumTitle,
             albumYear = track.album?.year ?: existing?.albumYear,
+            discNumber = track.discNumber.coerceAtLeast(1),
             trackNumber = track.trackNumber ?: existing?.trackNumber,
             duration = track.duration ?: existing?.duration,
             localAudioPath = existing?.localAudioPath,
@@ -500,6 +521,9 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
         albumId = c.getStringOrNull(c.getColumnIndexOrThrow("album_id")),
         albumTitle = c.getStringOrNull(c.getColumnIndexOrThrow("album_title")),
         albumYear = c.getIntOrNull(c.getColumnIndexOrThrow("album_year")),
+        discNumber = c.getColumnIndex("disc_number").let { idx ->
+            if (idx >= 0 && !c.isNull(idx)) c.getInt(idx).coerceAtLeast(1) else 1
+        },
         trackNumber = c.getIntOrNull(c.getColumnIndexOrThrow("track_number")),
         duration = c.getDoubleOrNull(c.getColumnIndexOrThrow("duration")),
         localAudioPath = c.getStringOrNull(c.getColumnIndexOrThrow("local_audio_path")),

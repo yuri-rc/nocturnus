@@ -7,6 +7,7 @@ import {
   spotifyGetAlbum,
   spotifyGetAlbumTracks,
   spotifyGetArtist,
+  spotifyGetAllArtistAlbums,
 } from "./spotify.js";
 import {
   lastfmSearchArtist,
@@ -20,6 +21,10 @@ import { lrclibGetLyrics } from "./lrclib.js";
 import {
   deezerGetArtistImage,
   deezerSearchArtists,
+  deezerSearchAlbums,
+  deezerSearchTracks,
+  deezerGetArtistAlbums,
+  deezerGetAlbumDetail,
   deezerGetRelatedArtists,
   deezerGetArtistTopTracks,
 } from "./deezer.js";
@@ -35,6 +40,7 @@ export * from "./acoustid.js";
 
 export interface UnifiedArtist {
   name: string;
+  externalId?: string;
   spotifyId?: string;
   lastfmName?: string;
   image?: string;
@@ -46,20 +52,43 @@ export interface UnifiedTrack {
   album?: string;
   duration?: number;
   isrc?: string;
+  externalId?: string;
   spotifyId?: string;
   previewUrl?: string;
   popularity?: number;
   trackNumber?: number;
+  discNumber?: number;
   albumImage?: string;
 }
+
+export type ExternalAlbumType = "album" | "ep" | "single";
 
 export interface UnifiedAlbum {
   title: string;
   artist: string;
+  externalId?: string;
   spotifyId?: string;
   year?: number;
+  releaseDate?: string;
   image?: string;
   trackCount?: number;
+  totalTracks?: number;
+  albumType?: ExternalAlbumType;
+}
+
+function mapExternalAlbumType(
+  raw?: string,
+  totalTracks?: number,
+): ExternalAlbumType {
+  const v = String(raw || "").toLowerCase();
+  if (v === "ep") return "ep";
+  if (v === "single") {
+    if (typeof totalTracks === "number" && totalTracks >= 3 && totalTracks <= 6) {
+      return "ep";
+    }
+    return "single";
+  }
+  return "album";
 }
 
 export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
@@ -73,6 +102,7 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
   for (const s of spotify) {
     map.set(s.name.toLowerCase(), {
       name: s.name,
+      externalId: s.id,
       spotifyId: s.id,
       image: s.images?.[0]?.url,
     });
@@ -100,7 +130,29 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
       } catch (e) {}
     }
   }
-  return Array.from(map.values()).slice(0, 10);
+  if (spotify.length === 0) {
+    try {
+      const dz = await deezerSearchArtists(q, 10);
+      for (const d of dz) {
+        if (!d?.id || !d?.name) continue;
+        const k = String(d.name).toLowerCase();
+        const ex = map.get(k);
+        const dzId = `dz:${d.id}`;
+        const dzImg = d.picture_big || d.picture_medium || d.picture;
+        if (ex) {
+          if (!ex.externalId) ex.externalId = dzId;
+          if (!ex.image && dzImg) ex.image = dzImg;
+        } else {
+          map.set(k, {
+            name: String(d.name),
+            externalId: dzId,
+            image: dzImg,
+          });
+        }
+      }
+    } catch {}
+  }
+  return Array.from(map.values());
 }
 
 export async function searchAlbum(
@@ -122,19 +174,47 @@ export async function searchAlbum(
         map.set(k, {
           title: a.name,
           artist: artistName,
+          externalId: a.id,
           spotifyId: a.id,
           year: a.release_date
             ? parseInt(a.release_date.slice(0, 4), 10)
             : undefined,
+          releaseDate: a.release_date || undefined,
           image: a.images?.[0]?.url,
           trackCount: a.total_tracks,
+          totalTracks: a.total_tracks,
+          albumType: mapExternalAlbumType(a.album_type, a.total_tracks),
         });
       }
     }
-    return Array.from(map.values()).slice(0, 10);
+    return Array.from(map.values());
   } catch (err: any) {
-    console.warn(`[searchAlbum] Erro ao buscar álbuns no Spotify:`, err.message);
-    return [];
+    console.warn(`[searchAlbum] Erro ao buscar álbuns no Spotify, tentando Deezer:`, err.message);
+    try {
+      const dzQuery = artist ? `${q} ${artist}` : q;
+      const dz = await deezerSearchAlbums(dzQuery, 10);
+      const map = new Map<string, UnifiedAlbum>();
+      for (const a of dz) {
+        if (!a?.id || !a?.title) continue;
+        if (a.record_type === "single" && a.nb_tracks === 1) continue;
+        const artistName = String(a.artist?.name || "");
+        const k = `${a.title}::${artistName}`.toLowerCase();
+        if (!map.has(k)) {
+          map.set(k, {
+            title: String(a.title),
+            artist: artistName,
+            externalId: `dz:${a.id}`,
+            image: a.cover_xl || a.cover_big || a.cover_medium || undefined,
+            trackCount: typeof a.nb_tracks === "number" ? a.nb_tracks : undefined,
+            totalTracks: typeof a.nb_tracks === "number" ? a.nb_tracks : undefined,
+            albumType: mapExternalAlbumType(a.record_type, a.nb_tracks),
+          });
+        }
+      }
+      return Array.from(map.values());
+    } catch {
+      return [];
+    }
   }
 }
 
@@ -160,6 +240,7 @@ export async function searchTrack(
           album: t.album?.name,
           duration: Math.round((t.duration_ms || 0) / 1000),
           isrc: t.external_ids?.isrc,
+          externalId: t.id,
           spotifyId: t.id,
           previewUrl: t.preview_url,
           popularity: t.popularity,
@@ -167,10 +248,37 @@ export async function searchTrack(
         });
       }
     }
-    return Array.from(map.values()).slice(0, 10);
+    return Array.from(map.values());
   } catch (err: any) {
-    console.warn(`[searchTrack] Erro ao buscar faixas no Spotify:`, err.message);
-    return [];
+    console.warn(`[searchTrack] Erro ao buscar faixas no Spotify, tentando Deezer:`, err.message);
+    try {
+      const dzQuery = artist ? `${q} ${artist}` : q;
+      const dz = await deezerSearchTracks(dzQuery, 10);
+      const map = new Map<string, UnifiedTrack>();
+      for (const t of dz) {
+        if (!t?.id || !t?.title) continue;
+        const artistName = String(t.artist?.name || "");
+        const k = `${t.title}::${artistName}`.toLowerCase();
+        if (!map.has(k)) {
+          map.set(k, {
+            title: String(t.title),
+            artist: artistName,
+            album: t.album?.title ? String(t.album.title) : undefined,
+            duration: Number(t.duration) || undefined,
+            externalId: `dz:${t.id}`,
+            previewUrl: t.preview ? String(t.preview) : undefined,
+            albumImage:
+              t.album?.cover_xl ||
+              t.album?.cover_big ||
+              t.album?.cover_medium ||
+              undefined,
+          });
+        }
+      }
+      return Array.from(map.values());
+    } catch {
+      return [];
+    }
   }
 }
 
@@ -189,6 +297,7 @@ export async function getAlbumTracks(
     isrc: t.external_ids?.isrc,
     spotifyId: t.id,
     trackNumber: t.track_number,
+    discNumber: t.disc_number ?? 1,
   }));
 }
 
@@ -264,4 +373,350 @@ export async function getTopTracks(
     } catch (e) {}
   }
   return [];
+}
+
+export interface ExternalArtistInfo {
+  externalId: string;
+  spotifyId?: string;
+  name: string;
+  image?: string;
+  genres?: string[];
+}
+
+export interface ExternalArtistAlbumItem {
+  externalId: string;
+  spotifyId?: string;
+  title: string;
+  artist: string;
+  artistExternalId?: string;
+  albumType: ExternalAlbumType;
+  year?: number;
+  releaseDate?: string;
+  image?: string;
+  totalTracks?: number;
+}
+
+export interface ExternalArtistCatalog {
+  artist: ExternalArtistInfo;
+  albums: ExternalArtistAlbumItem[];
+}
+
+export interface ExternalAlbumInfo {
+  externalId: string;
+  spotifyId?: string;
+  title: string;
+  artist: string;
+  artistExternalId?: string;
+  artistImage?: string;
+  albumType: ExternalAlbumType;
+  year?: number;
+  releaseDate?: string;
+  image?: string;
+  totalTracks?: number;
+}
+
+export interface ExternalAlbumTrackItem {
+  externalId: string;
+  spotifyId?: string;
+  title: string;
+  artist: string;
+  duration?: number;
+  isrc?: string;
+  trackNumber?: number;
+  discNumber?: number;
+}
+
+export interface ExternalAlbumCatalog {
+  album: ExternalAlbumInfo;
+  tracks: ExternalAlbumTrackItem[];
+}
+
+const EXTERNAL_CATALOG_TTL_MS = 5 * 60 * 1000;
+const EXTERNAL_CATALOG_MAX_ENTRIES = 100;
+const externalCatalogCache = new Map<
+  string,
+  { expiresAt: number; value: unknown }
+>();
+
+function getCachedCatalog<T>(key: string): T | undefined {
+  const hit = externalCatalogCache.get(key);
+  if (!hit) return undefined;
+  if (hit.expiresAt <= Date.now()) {
+    externalCatalogCache.delete(key);
+    return undefined;
+  }
+  return hit.value as T;
+}
+
+function setCachedCatalog(key: string, value: unknown): void {
+  if (externalCatalogCache.has(key)) {
+    externalCatalogCache.delete(key);
+  } else if (externalCatalogCache.size >= EXTERNAL_CATALOG_MAX_ENTRIES) {
+    const oldestKey = externalCatalogCache.keys().next().value;
+    if (oldestKey) externalCatalogCache.delete(oldestKey);
+  }
+  externalCatalogCache.set(key, {
+    expiresAt: Date.now() + EXTERNAL_CATALOG_TTL_MS,
+    value,
+  });
+}
+
+function normalizeReleaseTitle(title: string): string {
+  return title
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function deduplicateArtistAlbums(
+  items: ExternalArtistAlbumItem[],
+): ExternalArtistAlbumItem[] {
+  const dedup = new Map<string, ExternalArtistAlbumItem>();
+  for (const item of items) {
+    const key = `${normalizeReleaseTitle(item.title)}::${item.albumType}::${item.year ?? ""}`;
+    const existing = dedup.get(key);
+    if (!existing) {
+      dedup.set(key, item);
+      continue;
+    }
+    const existingTracks = existing.totalTracks ?? 0;
+    const incomingTracks = item.totalTracks ?? 0;
+    if (incomingTracks > existingTracks) {
+      dedup.set(key, item);
+    }
+  }
+  return Array.from(dedup.values()).sort((a, b) => {
+    const da = a.releaseDate || (a.year ? `${a.year}-00-00` : "");
+    const db = b.releaseDate || (b.year ? `${b.year}-00-00` : "");
+    return db.localeCompare(da);
+  });
+}
+
+export async function getExternalArtistCatalog(
+  externalId: string,
+): Promise<ExternalArtistCatalog> {
+  const cacheKey = `artist:${externalId}`;
+  const cached = getCachedCatalog<ExternalArtistCatalog>(cacheKey);
+  if (cached) return cached;
+
+  if (externalId.startsWith("dz:")) {
+    const dzId = externalId.slice(3);
+    const rawAlbums = await deezerGetArtistAlbums(dzId, 100);
+    const artistName = rawAlbums[0]?.artist?.name || "";
+    const artistImage = artistName
+      ? await deezerGetArtistImage(artistName).catch(() => undefined)
+      : undefined;
+    const albums: ExternalArtistAlbumItem[] = rawAlbums
+      .filter((a: any) => a?.id && a?.title)
+      .map((a: any) => {
+        const releaseDate = a.release_date ? String(a.release_date) : undefined;
+        const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : undefined;
+        const totalTracks =
+          typeof a.nb_tracks === "number" ? a.nb_tracks : undefined;
+        return {
+          externalId: `dz:${a.id}`,
+          title: String(a.title),
+          artist: artistName,
+          artistExternalId: externalId,
+          albumType: mapExternalAlbumType(a.record_type, totalTracks),
+          year: Number.isFinite(year) ? year : undefined,
+          releaseDate,
+          image: a.cover_xl || a.cover_big || a.cover_medium || undefined,
+          totalTracks,
+        };
+      });
+    const result: ExternalArtistCatalog = {
+      artist: {
+        externalId,
+        name: artistName || `Artista ${dzId}`,
+        image: artistImage,
+      },
+      albums: deduplicateArtistAlbums(albums),
+    };
+    setCachedCatalog(cacheKey, result);
+    return result;
+  }
+
+  const spArtist = await spotifyGetArtist(externalId);
+  let rawAlbums: any[] = [];
+  try {
+    rawAlbums = await spotifyGetAllArtistAlbums(externalId, 200);
+  } catch {
+    if (spArtist?.name) {
+      const dzFound = await deezerSearchArtists(spArtist.name, 1).catch(() => []);
+      const dzId = dzFound?.[0]?.id;
+      if (dzId) {
+        const dzAlbums = await deezerGetArtistAlbums(String(dzId), 100).catch(
+          () => [],
+        );
+        rawAlbums = dzAlbums.map((a: any) => ({
+          id: `dz:${a.id}`,
+          _isDeezer: true,
+          name: a.title,
+          artists: [{ id: externalId, name: spArtist.name }],
+          album_type: a.record_type,
+          release_date: a.release_date,
+          total_tracks: a.nb_tracks,
+          images: [
+            { url: a.cover_xl || a.cover_big || a.cover_medium || undefined },
+          ],
+        }));
+      }
+    }
+  }
+
+  const mappedAlbums: ExternalArtistAlbumItem[] = rawAlbums
+    .filter((a: any) => a?.id && a?.name)
+    .map((a: any) => {
+      const releaseDate = a.release_date ? String(a.release_date) : undefined;
+      const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : undefined;
+      const totalTracks =
+        typeof a.total_tracks === "number" ? a.total_tracks : undefined;
+      return {
+        externalId: String(a.id),
+        ...(a._isDeezer ? {} : { spotifyId: String(a.id) }),
+        title: String(a.name),
+        artist: a.artists?.[0]?.name || spArtist.name || "",
+        artistExternalId: externalId,
+        albumType: mapExternalAlbumType(a.album_type, totalTracks),
+        year: Number.isFinite(year) ? year : undefined,
+        releaseDate,
+        image: a.images?.[0]?.url,
+        totalTracks,
+      };
+    });
+
+  const result: ExternalArtistCatalog = {
+    artist: {
+      externalId,
+      spotifyId: spArtist.id || externalId,
+      name: spArtist.name,
+      image: spArtist.images?.[0]?.url,
+      genres: Array.isArray(spArtist.genres) ? spArtist.genres : undefined,
+    },
+    albums: deduplicateArtistAlbums(mappedAlbums),
+  };
+  setCachedCatalog(cacheKey, result);
+  return result;
+}
+
+export async function getExternalAlbumCatalog(
+  externalId: string,
+): Promise<ExternalAlbumCatalog> {
+  const cacheKey = `album:${externalId}`;
+  const cached = getCachedCatalog<ExternalAlbumCatalog>(cacheKey);
+  if (cached) return cached;
+
+  if (externalId.startsWith("dz:")) {
+    const dzId = externalId.slice(3);
+    const dzAlbum = await deezerGetAlbumDetail(dzId);
+    const releaseDate = dzAlbum?.release_date
+      ? String(dzAlbum.release_date)
+      : undefined;
+    const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : undefined;
+    const rawTracks = Array.isArray(dzAlbum?.tracks?.data)
+      ? dzAlbum.tracks.data
+      : [];
+    const totalTracks =
+      typeof dzAlbum?.nb_tracks === "number"
+        ? dzAlbum.nb_tracks
+        : rawTracks.length || undefined;
+
+    const result: ExternalAlbumCatalog = {
+      album: {
+        externalId,
+        title: String(dzAlbum?.title || ""),
+        artist: String(dzAlbum?.artist?.name || ""),
+        artistExternalId: dzAlbum?.artist?.id
+          ? `dz:${dzAlbum.artist.id}`
+          : undefined,
+        artistImage:
+          dzAlbum?.artist?.picture_big ||
+          dzAlbum?.artist?.picture_medium ||
+          dzAlbum?.artist?.picture ||
+          undefined,
+        albumType: mapExternalAlbumType(dzAlbum?.record_type, totalTracks),
+        year: Number.isFinite(year) ? year : undefined,
+        releaseDate,
+        image:
+          dzAlbum?.cover_xl ||
+          dzAlbum?.cover_big ||
+          dzAlbum?.cover_medium ||
+          undefined,
+        totalTracks,
+      },
+      tracks: rawTracks.map((t: any, idx: number) => ({
+        externalId: `dz:${t.id || idx}`,
+        title: String(t.title || ""),
+        artist: String(t.artist?.name || dzAlbum?.artist?.name || ""),
+        duration: Number(t.duration) || undefined,
+        isrc: t.isrc || undefined,
+        trackNumber: Number(t.track_position) || idx + 1,
+        discNumber: Number(t.disk_number) || 1,
+      })),
+    };
+    setCachedCatalog(cacheKey, result);
+    return result;
+  }
+
+  const [spAlbum, spTracks] = await Promise.all([
+    spotifyGetAlbum(externalId),
+    spotifyGetAlbumTracks(externalId),
+  ]);
+  const artistExternalId = spAlbum.artists?.[0]?.id || undefined;
+  const artistName = String(spAlbum.artists?.[0]?.name || "");
+  let artistImage: string | undefined;
+  if (artistExternalId) {
+    try {
+      const spArtist = await spotifyGetArtist(artistExternalId);
+      artistImage = spArtist?.images?.[0]?.url || undefined;
+    } catch {}
+  }
+  if (!artistImage && artistName) {
+    artistImage = await deezerGetArtistImage(artistName).catch(() => undefined);
+  }
+  const releaseDate = spAlbum?.release_date
+    ? String(spAlbum.release_date)
+    : undefined;
+  const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : undefined;
+  const totalTracks =
+    typeof spAlbum?.total_tracks === "number"
+      ? spAlbum.total_tracks
+      : spTracks.length || undefined;
+
+  const result: ExternalAlbumCatalog = {
+    album: {
+      externalId,
+      spotifyId: spAlbum.id || externalId,
+      title: String(spAlbum.name || ""),
+      artist: artistName,
+      artistExternalId,
+      artistImage,
+      albumType: mapExternalAlbumType(spAlbum.album_type, totalTracks),
+      year: Number.isFinite(year) ? year : undefined,
+      releaseDate,
+      image: spAlbum.images?.[0]?.url,
+      totalTracks,
+    },
+    tracks: spTracks.map((t: any, idx: number) => ({
+      externalId: String(t.id || idx),
+      spotifyId: t.id ? String(t.id) : undefined,
+      title: String(t.name || ""),
+      artist:
+        (t.artists || [])
+          .map((a: any) => a.name)
+          .filter(Boolean)
+          .join(", ") ||
+        String(spAlbum.artists?.[0]?.name || ""),
+      duration: Math.round((t.duration_ms || 0) / 1000) || undefined,
+      isrc: t.external_ids?.isrc || undefined,
+      trackNumber: Number(t.track_number) || idx + 1,
+      discNumber: Number(t.disc_number) || 1,
+    })),
+  };
+  setCachedCatalog(cacheKey, result);
+  return result;
 }

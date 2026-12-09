@@ -329,7 +329,11 @@ export function mapTrack(
   return {
     id: t.id,
     title: t.title,
-    filePath: t.file_path || "",
+    filePath: t.file_path ?? null,
+    discNumber: Number(t.disc_number) >= 1 ? Number(t.disc_number) : 1,
+    isDownloaded: Boolean(t.file_path),
+    downloadStatus:
+      t.download_status || (t.file_path ? "completed" : "none"),
     trackNumber: t.track_number || 0,
     duration: t.duration || 0,
     fileSize: t.file_size ?? null,
@@ -791,9 +795,14 @@ export async function getHomeDiscover(): Promise<HomeDiscoverData> {
   };
 }
 
+export type SearchSectionKey = "artists" | "albums" | "tracks";
+export type ExternalAlbumType = "album" | "ep" | "single";
+
 export interface SearchArtistItem {
   kind: "artist";
   name: string;
+  externalId?: string;
+  spotifyId?: string;
   image?: string;
   local: boolean;
 }
@@ -805,7 +814,11 @@ export interface SearchAlbumItem {
   title: string;
   artist: string;
   cover?: string;
+  externalId?: string;
   spotifyId?: string;
+  albumType?: ExternalAlbumType;
+  totalTracks?: number;
+  releaseDate?: string;
   local: boolean;
   downloadStatus?: ExternalDownloadStatus;
   localAlbumId?: string;
@@ -817,6 +830,7 @@ export interface SearchTrackItem {
   artist: string;
   album?: string;
   cover?: string;
+  externalId?: string;
   spotifyId?: string;
   isrc?: string;
   duration?: number;
@@ -828,27 +842,51 @@ export interface SearchTrackItem {
 }
 export type SearchItem = SearchArtistItem | SearchAlbumItem | SearchTrackItem;
 
-export async function getSearch(
-  q: string,
-): Promise<{ local: SearchItem[]; external: SearchItem[] }> {
+const DEFAULT_SECTION_ORDER: SearchSectionKey[] = [
+  "artists",
+  "albums",
+  "tracks",
+];
+
+function normalizeSectionOrder(raw: unknown): SearchSectionKey[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_SECTION_ORDER];
+  const valid = raw.filter(
+    (s): s is SearchSectionKey =>
+      s === "artists" || s === "albums" || s === "tracks",
+  );
+  if (valid.length === 0) return [...DEFAULT_SECTION_ORDER];
+  for (const k of DEFAULT_SECTION_ORDER) {
+    if (!valid.includes(k)) valid.push(k);
+  }
+  return valid;
+}
+
+export async function getSearch(q: string): Promise<{
+  local: SearchItem[];
+  external: SearchItem[];
+  localSectionOrder: SearchSectionKey[];
+  externalSectionOrder: SearchSectionKey[];
+}> {
   const { data } = await http.get("/api/search", { params: { q } });
   return {
     local: mapSearchResults(data.local, true),
     external: mapSearchResults(data.external, false),
+    localSectionOrder: normalizeSectionOrder(data?.local?.sectionOrder),
+    externalSectionOrder: normalizeSectionOrder(data?.external?.sectionOrder),
   };
 }
 
 function mapSearchResults(group: any, local: boolean): SearchItem[] {
   const items: SearchItem[] = [];
-  if (local) {
-    for (const a of group?.artists || []) {
-      items.push({
-        kind: "artist",
-        name: a.name,
-        image: coverUrl(a.cover_path || a.image),
-        local,
-      });
-    }
+  for (const a of group?.artists || []) {
+    items.push({
+      kind: "artist",
+      name: a.name,
+      externalId: a.externalId || a.spotifyId,
+      spotifyId: a.spotifyId,
+      image: coverUrl(a.cover_path || a.image),
+      local,
+    });
   }
   for (const al of group?.albums || []) {
     items.push({
@@ -857,7 +895,11 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
       title: al.title,
       artist: al.artist_name || al.artist || "",
       cover: coverUrl(al.cover_path || al.image, { albumId: al.id }),
+      externalId: al.externalId || al.spotifyId,
       spotifyId: al.spotifyId,
+      albumType: al.albumType,
+      totalTracks: al.totalTracks ?? al.trackCount,
+      releaseDate: al.releaseDate,
       local,
       downloadStatus: al.downloadStatus,
       localAlbumId: al.localAlbumId,
@@ -873,6 +915,7 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
       cover: coverUrl(t.cover_path || t.image || t.albumImage, {
         trackId: t.id,
       }),
+      externalId: t.externalId || t.spotifyId,
       spotifyId: t.spotifyId || t.id,
       isrc: t.isrc,
       duration: t.duration,
@@ -886,8 +929,97 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
   return items;
 }
 
+export interface ExternalArtistDetail {
+  artist: {
+    externalId: string;
+    spotifyId?: string;
+    name: string;
+    image?: string;
+    genres?: string[];
+  };
+  albums: Array<{
+    externalId: string;
+    spotifyId?: string;
+    title: string;
+    artist: string;
+    artistExternalId?: string;
+    albumType: ExternalAlbumType;
+    year?: number;
+    releaseDate?: string;
+    image?: string;
+    totalTracks?: number;
+    downloadStatus?: ExternalDownloadStatus;
+    localAlbumId?: string;
+  }>;
+}
+
+export interface ExternalAlbumTrack {
+  externalId: string;
+  spotifyId?: string;
+  title: string;
+  artist: string;
+  duration?: number;
+  isrc?: string;
+  trackNumber?: number;
+  discNumber?: number;
+  downloadStatus?: ExternalDownloadStatus;
+  localAlbumId?: string;
+  localTrackId?: string;
+}
+
+export interface ExternalAlbumDetail {
+  album: {
+    externalId: string;
+    spotifyId?: string;
+    title: string;
+    artist: string;
+    artistExternalId?: string;
+    artistImage?: string;
+    albumType: ExternalAlbumType;
+    year?: number;
+    releaseDate?: string;
+    image?: string;
+    totalTracks?: number;
+    downloadStatus?: ExternalDownloadStatus;
+    localAlbumId?: string;
+  };
+  tracks: ExternalAlbumTrack[];
+}
+
+export async function getExternalArtist(
+  externalId: string,
+): Promise<ExternalArtistDetail> {
+  const { data } = await http.get(
+    `/api/search/external/artists/${encodeURIComponent(externalId)}`,
+  );
+  return data;
+}
+
+export async function getExternalAlbum(
+  externalId: string,
+): Promise<ExternalAlbumDetail> {
+  const { data } = await http.get(
+    `/api/search/external/albums/${encodeURIComponent(externalId)}`,
+  );
+  return data;
+}
+
 export async function downloadAlbum(spotifyAlbumId: string) {
   const { data } = await http.post("/api/downloads/album", { spotifyAlbumId });
+  return data;
+}
+
+export async function downloadExternalAlbum(params: {
+  spotifyId?: string;
+  title: string;
+  artist: string;
+}) {
+  if (params.spotifyId) {
+    return downloadAlbum(params.spotifyId);
+  }
+  const { data } = await http.post("/api/downloads/album", {
+    query: { album: params.title, artist: params.artist },
+  });
   return data;
 }
 
@@ -1330,6 +1462,13 @@ export async function downloadReleaseTrack(
     `/api/releases/${encodeURIComponent(releaseId)}/tracks/${encodeURIComponent(trackId)}/download`,
   );
   invalidateDomains("releases");
+  return data;
+}
+
+export async function downloadLibraryTrack(trackId: string): Promise<any> {
+  const { data } = await http.post(
+    `/api/tracks/${encodeURIComponent(trackId)}/download`,
+  );
   return data;
 }
 

@@ -9,6 +9,7 @@ import { loadDownloadAdapter } from "./infrastructure/download/index.js";
 import {
   getWorkerStatus,
   startJobWorker,
+  scheduleDiscNumberBackfill,
 } from "./core/services/jobQueueService.js";
 import {
   initCacheDir,
@@ -153,6 +154,7 @@ async function start() {
     initCoversCacheDir();
     await loadDownloadAdapter();
     startJobWorker();
+    scheduleDiscNumberBackfill();
     startCleanupScheduler();
     startRetrospectiveScheduler(db);
     startReleaseScheduler(db);
