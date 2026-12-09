@@ -21,6 +21,7 @@ import { mbSearchRecording, mbGetRecordingByIsrc } from "./musicbrainz.js";
 import { lrclibGetLyrics } from "./lrclib.js";
 import {
   deezerGetArtistImage,
+  deezerGetArtistDetail,
   deezerSearchArtists,
   deezerSearchAlbums,
   deezerSearchTracks,
@@ -532,12 +533,22 @@ function deduplicateArtistAlbums(
 async function getDeezerArtistCatalog(
   dzId: string,
   originalExternalId: string,
+  fallbackName?: string,
 ): Promise<ExternalArtistCatalog> {
-  const rawAlbums = await deezerGetArtistAlbums(dzId, 100);
-  const artistName = rawAlbums[0]?.artist?.name || "";
-  const artistImage = artistName
-    ? await deezerGetArtistImage(artistName).catch(() => undefined)
-    : undefined;
+  const [dzArtist, rawAlbums] = await Promise.all([
+    deezerGetArtistDetail(dzId).catch(() => null),
+    deezerGetArtistAlbums(dzId, 100),
+  ]);
+  const artistName = String(
+    dzArtist?.name || rawAlbums[0]?.artist?.name || fallbackName || "",
+  );
+  const artistImage =
+    dzArtist?.picture_xl ||
+    dzArtist?.picture_big ||
+    dzArtist?.picture_medium ||
+    (artistName
+      ? await deezerGetArtistImage(artistName).catch(() => undefined)
+      : undefined);
   const albums: ExternalArtistAlbumItem[] = rawAlbums
     .filter((a: any) => a?.id && a?.title)
     .map((a: any) => {
@@ -590,7 +601,11 @@ export async function getExternalArtistCatalog(
       const dzFound = await deezerSearchArtists(hintName, 1).catch(() => []);
       const dzId = dzFound?.[0]?.id;
       if (dzId) {
-        const result = await getDeezerArtistCatalog(String(dzId), `dz:${dzId}`);
+        const result = await getDeezerArtistCatalog(
+          String(dzId),
+          `dz:${dzId}`,
+          hintName,
+        );
         setCachedCatalog(cacheKey, result);
         return result;
       }
