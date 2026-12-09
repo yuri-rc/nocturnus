@@ -65,17 +65,19 @@ class ArtistFavoritesViewModel(
             }
             try {
                 val (artist, tracks) = repository.getArtistFavorites(artistId)
+                val resolvedArtist = artist ?: _uiState.value.artist
                 _uiState.value = _uiState.value.copy(
-                    artist = artist ?: _uiState.value.artist,
+                    artist = resolvedArtist,
                     tracks = tracks,
                     isLoading = false,
-                    error = if (artist == null && _uiState.value.artist == null) {
+                    error = if (resolvedArtist == null && tracks.isEmpty()) {
                         "Artista não encontrado"
                     } else {
                         null
                     },
                 )
                 if (
+                    artist != null &&
                     AppDependencies.isOfflineInitialized &&
                     AppDependencies.reachabilityMonitor.isServerReachable.value &&
                     ApiClient.userId.isNotBlank()

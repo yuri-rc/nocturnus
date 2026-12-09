@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **Mobile (`mobile/`):** Fixed `"Artista não encontrado"` when opening Liked Songs of an artist with no downloaded tracks offline or when `GET /api/artists/:id/favorites` fails (`ArtistFavoritesFallbackResolver`, in-memory `artistMap`/`artistCoverMap` population in `NocturnusRepository`, and fallback guard in `ArtistFavoritesViewModel`).
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Corrigido
+- **Mobile (`mobile/`):** Corrigido o erro `"Artista não encontrado"` ao abrir Músicas Curtidas de um artista sem faixas baixadas offline ou quando `GET /api/artists/:id/favorites` falha (`ArtistFavoritesFallbackResolver`, preenchimento de `artistMap`/`artistCoverMap` em `NocturnusRepository` e guarda de fallback em `ArtistFavoritesViewModel`).
+
+</details>
 
 ## [1.2.0] - 2026-12-07
 ### Added
