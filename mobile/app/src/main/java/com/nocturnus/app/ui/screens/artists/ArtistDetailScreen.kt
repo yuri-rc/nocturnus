@@ -44,6 +44,7 @@ import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.ui.components.NocturnusCard
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -63,24 +64,21 @@ fun ArtistDetailScreen(
     onArtistFavoritesClick: (String) -> Unit = {},
     onArtistRadioClick: (String) -> Unit = {},
     onReleaseClick: (String) -> Unit = {},
-    refreshSignal: Int = 0,
     modifier: Modifier = Modifier,
     viewModel: ArtistDetailViewModel = viewModel(
         key = "artist_$artistId",
         factory = ArtistDetailViewModel.factory(artistId),
     ),
 ) {
+    ObserveScreenRevalidation(
+        domains = ArtistDetailViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val artist = state.artist
 
     LaunchedEffect(likedTrackIds) {
         viewModel.syncGlobalLikedIds(likedTrackIds)
-    }
-
-    LaunchedEffect(refreshSignal) {
-        if (refreshSignal > 0) {
-            viewModel.load()
-        }
     }
 
     if (state.isLoading) {

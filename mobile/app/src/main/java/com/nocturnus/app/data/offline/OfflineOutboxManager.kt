@@ -207,21 +207,24 @@ class OfflineOutboxManager(
         )
     }
 
-    fun flushIfOnline() {
+    fun flushIfOnline(onFlushed: (() -> Unit)? = null) {
         if (!reachabilityMonitor.isServerReachable.value) return
         scope.launch {
-            flushNow()
+            val flushed = flushNow()
+            if (flushed) {
+                onFlushed?.invoke()
+            }
         }
     }
 
-    suspend fun flushNow() {
-        if (!reachabilityMonitor.isServerReachable.value) return
-        flushMutex.withLock {
-            if (!reachabilityMonitor.isServerReachable.value) return
+    suspend fun flushNow(): Boolean {
+        if (!reachabilityMonitor.isServerReachable.value) return false
+        return flushMutex.withLock {
+            if (!reachabilityMonitor.isServerReachable.value) return@withLock false
             val allActions = db.getAllPendingActions()
             if (allActions.isEmpty()) {
                 refreshCount()
-                return
+                return@withLock false
             }
 
             _isSyncing.value = true
@@ -230,7 +233,7 @@ class OfflineOutboxManager(
                 val playlistCreates = allActions.filter { it.actionType == ACTION_PLAYLIST_CREATE }
                 for (action in playlistCreates) {
                     val ok = processPlaylistCreate(action)
-                    if (!ok) return
+                    if (!ok) return@withLock db.getAllPendingActions().size < allActions.size
                 }
 
                 // Re-read actions after potential localId -> realId remapping
@@ -245,7 +248,7 @@ class OfflineOutboxManager(
                 }
                 for (action in singleMutations) {
                     val ok = processSingleMutation(action)
-                    if (!ok) return
+                    if (!ok) return@withLock db.getAllPendingActions().size < allActions.size
                 }
 
                 // Step 3: PLAY_RECORD in batches of 100 per userId
@@ -254,7 +257,7 @@ class OfflineOutboxManager(
                 for ((userId, userActions) in playActions.groupBy { it.userId }) {
                     for (chunk in userActions.chunked(100)) {
                         val ok = processPlayBatch(userId, chunk)
-                        if (!ok) return
+                        if (!ok) return@withLock db.getAllPendingActions().size < allActions.size
                     }
                 }
 
@@ -264,9 +267,10 @@ class OfflineOutboxManager(
                 for ((userId, userActions) in homeActions.groupBy { it.userId }) {
                     for (chunk in userActions.chunked(100)) {
                         val ok = processHomeBatch(userId, chunk)
-                        if (!ok) return
+                        if (!ok) return@withLock db.getAllPendingActions().size < allActions.size
                     }
                 }
+                db.getAllPendingActions().size < allActions.size
             } finally {
                 _isSyncing.value = false
                 refreshCount()

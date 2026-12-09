@@ -1,46 +1,34 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useContext, useState } from "react";
 import {
   BlockedArtist,
   getBlockedArtists,
   unblockArtist,
 } from "../../api/client";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import "./styles.css";
 
 export function SettingsComponent() {
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
-  const [blockedArtists, setBlockedArtists] = useState<BlockedArtist[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { activeProfile } = useContext(ProfileContext);
   const [unblockingNorm, setUnblockingNorm] = useState<string | null>(null);
 
-  const loadBlocked = useCallback(async () => {
-    if (!activeProfile) {
-      setBlockedArtists([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const list = await getBlockedArtists();
-      setBlockedArtists(list);
-    } catch (err) {
-      console.error("Erro ao carregar artistas ocultos:", err);
-      setBlockedArtists([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeProfile?.id, profileVersion]);
-
-  useEffect(() => {
-    loadBlocked();
-  }, [loadBlocked]);
+  const queryKey = `blocked-artists:${activeProfile?.id ?? "anon"}`;
+  const { data: blockedArtists = [], isInitialLoading: loading } =
+    useCachedQuery<BlockedArtist[]>({
+      key: queryKey,
+      domains: ["blocked_artists"],
+      fetcher: getBlockedArtists,
+      staleTimeMs: 30_000,
+      enabled: Boolean(activeProfile),
+    });
 
   const handleUnblock = async (item: BlockedArtist) => {
     if (unblockingNorm) return;
     setUnblockingNorm(item.artistNameNorm);
     try {
       await unblockArtist(item.artistNameNorm);
-      setBlockedArtists((prev) =>
+      patchQueryData<BlockedArtist[]>(queryKey, (prev) =>
         prev.filter((a) => a.artistNameNorm !== item.artistNameNorm),
       );
     } catch (err) {

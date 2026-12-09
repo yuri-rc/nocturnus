@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import { Album, Artist } from "../Home";
@@ -15,66 +15,80 @@ import {
 import { AlbumCard, Card } from "../../components/Card";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import "./styles.css";
+
+type ArtistDetailData = {
+  artist: Artist | null;
+  albums: Album[];
+  likedTracks: Track[];
+  releases: ReleaseItem[];
+  radio: ArtistRadio | null;
+};
 
 export function ArtistComponent() {
   const { artistId } = useParams();
   const navigate = useNavigate();
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const { activeProfile } = useContext(ProfileContext);
   const { favoriteIds } = useContext(PlaylistContext);
-  const [artist, setArtist] = useState<Artist | null>(null);
-  const [albums, setAlbums] = useState<Album[]>([]);
-  const [likedTracks, setLikedTracks] = useState<Track[]>([]);
-  const [releases, setReleases] = useState<ReleaseItem[]>([]);
-  const [radio, setRadio] = useState<ArtistRadio | null>(null);
   const prevFavoriteIdsRef = useRef<Set<string> | null>(null);
 
-  const loadLikedTracks = useCallback(() => {
-    if (!artistId || !activeProfile) {
-      setLikedTracks([]);
-      return;
-    }
-    getArtistFavorites(artistId)
-      .then((res) => setLikedTracks(res.tracks))
-      .catch(() => setLikedTracks([]));
-  }, [artistId, activeProfile?.id, profileVersion]);
-
-  useEffect(() => {
-    if (!artistId) return;
-    getArtist(artistId)
-      .then(setArtist)
-      .catch(() => setArtist(null));
-    getArtistAlbums(artistId)
-      .then(setAlbums)
-      .catch(() => setAlbums([]));
-    getArtistReleases(artistId)
-      .then(setReleases)
-      .catch(() => setReleases([]));
-    getArtistRadio(artistId)
-      .then((res) => setRadio(res.radio))
-      .catch(() => setRadio(null));
-  }, [artistId]);
+  const queryKey = `artist:${activeProfile?.id ?? "anon"}:${artistId ?? ""}`;
+  const { data: detail, refetch } = useCachedQuery<ArtistDetailData>({
+    key: queryKey,
+    domains: ["library", "favorites", "radio", "releases"],
+    staleTimeMs: 45_000,
+    enabled: Boolean(artistId && activeProfile),
+    fetcher: async () => {
+      const [artist, albums, favRes, releases, radioRes] = await Promise.all([
+        getArtist(artistId!).catch(() => null),
+        getArtistAlbums(artistId!).catch(() => []),
+        getArtistFavorites(artistId!).catch(() => ({
+          artist: null,
+          tracks: [],
+        })),
+        getArtistReleases(artistId!).catch(() => []),
+        getArtistRadio(artistId!).catch(() => ({ radio: null, tracks: [] })),
+      ]);
+      return {
+        artist,
+        albums,
+        likedTracks: favRes.tracks,
+        releases,
+        radio: radioRes.radio,
+      };
+    },
+  });
 
   useEffect(() => {
     prevFavoriteIdsRef.current = null;
-    loadLikedTracks();
-  }, [loadLikedTracks]);
+  }, [queryKey]);
 
   useEffect(() => {
     const prev = prevFavoriteIdsRef.current;
     prevFavoriteIdsRef.current = favoriteIds;
     if (!prev) return;
 
-    setLikedTracks((current) => current.filter((t) => favoriteIds.has(t.id)));
+    patchQueryData<ArtistDetailData>(queryKey, (current) => ({
+      ...current,
+      likedTracks: current.likedTracks.filter((t) => favoriteIds.has(t.id)),
+    }));
 
     let hasAdded = false;
     favoriteIds.forEach((id) => {
       if (!prev.has(id)) hasAdded = true;
     });
     if (hasAdded) {
-      loadLikedTracks();
+      void refetch({ force: true });
     }
-  }, [favoriteIds, loadLikedTracks]);
+  }, [favoriteIds, queryKey, refetch]);
+
+  const artist = detail?.artist ?? null;
+  const albums = detail?.albums ?? [];
+  const likedTracks = detail?.likedTracks ?? [];
+  const releases = detail?.releases ?? [];
+  const radio = detail?.radio ?? null;
 
   if (!artist) return null;
 

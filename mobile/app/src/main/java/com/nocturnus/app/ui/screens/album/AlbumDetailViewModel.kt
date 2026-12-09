@@ -6,7 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.nocturnus.app.data.model.Album
 import com.nocturnus.app.data.model.Track
 import com.nocturnus.app.data.repository.NocturnusRepository
+import com.nocturnus.app.data.sync.DataDomain
+import com.nocturnus.app.data.sync.RefreshTracker
 import com.nocturnus.app.ui.AppDependencies
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,19 +40,51 @@ class AlbumDetailViewModel(
     private val _uiState = MutableStateFlow(AlbumDetailUiState())
     val uiState: StateFlow<AlbumDetailUiState> = _uiState.asStateFlow()
 
+    private val tracker = RefreshTracker(
+        domains = DOMAINS,
+        staleTimeMs = 60_000L,
+        bus = AppDependencies.dataInvalidationBus,
+    )
+    private var activeLoadJob: Job? = null
+    private var activeEpoch: Long = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+
     init {
-        load()
+        load(silent = false)
     }
 
-    fun load() {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true)
+    fun revalidateIfNeeded() {
+        val isOnline = !AppDependencies.isOfflineInitialized ||
+            AppDependencies.reachabilityMonitor.isServerReachable.value
+        if (tracker.hasEpochChanged()) {
+            load(silent = false)
+            return
+        }
+        if (tracker.shouldRevalidate(isOnline)) {
+            load(silent = tracker.hasLoadedOnce)
+        }
+    }
+
+    fun load(silent: Boolean = false) {
+        val currentEpoch = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+        if (activeLoadJob?.isActive == true) {
+            if (activeEpoch == currentEpoch) return
+            activeLoadJob?.cancel()
+        }
+        activeEpoch = currentEpoch
+        val capturedSnapshot = tracker.captureBeforeFetch()
+
+        activeLoadJob = viewModelScope.launch {
+            val hasContent = _uiState.value.album != null || _uiState.value.tracks.isNotEmpty()
+            if (!silent && !hasContent) {
+                _uiState.value = _uiState.value.copy(isLoading = true)
+            }
             val (album, tracks) = repository.getAlbumWithTracks(albumId)
             _uiState.value = _uiState.value.copy(
                 album = album,
                 tracks = tracks,
                 isLoading = false,
             )
+            tracker.markFetchCompleted(capturedSnapshot)
         }
     }
 
@@ -58,6 +93,8 @@ class AlbumDetailViewModel(
     }
 
     companion object {
+        val DOMAINS = setOf(DataDomain.LIBRARY)
+
         fun factory(albumId: String): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

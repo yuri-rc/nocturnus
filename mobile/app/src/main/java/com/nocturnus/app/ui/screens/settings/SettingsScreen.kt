@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -48,6 +49,10 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = viewModel(),
 ) {
+    ObserveScreenRevalidation(
+        domains = SettingsViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LazyColumn(

@@ -13,6 +13,8 @@ import { Artist } from "../Home";
 import { Track } from "../Album";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
 import "../Playlist/styles.css";
@@ -35,6 +37,12 @@ function formatTrackDuration(sec: number): string {
   return `${mins}:${remainder.toString().padStart(2, "0")}`;
 }
 
+type RadioQueryData = {
+  artist: Artist | null;
+  radio: ArtistRadio | null;
+  tracks: Track[];
+};
+
 export function RadioComponent() {
   const { artistId } = useParams();
   const navigate = useNavigate();
@@ -46,12 +54,8 @@ export function RadioComponent() {
     toggleFavorite,
     isFavorite,
   } = useContext(PlaylistContext);
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const { activeProfile } = useContext(ProfileContext);
 
-  const [artist, setArtist] = useState<Artist | null>(null);
-  const [radio, setRadio] = useState<ArtistRadio | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [savingPlaylist, setSavingPlaylist] = useState(false);
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
@@ -69,52 +73,56 @@ export function RadioComponent() {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
-  const loadRadio = useCallback(
-    async (silent = false) => {
-      if (!artistId || !activeProfile) return;
-      if (!silent) setLoading(true);
-      try {
-        const [artistData, radioData] = await Promise.all([
-          artist ? Promise.resolve(artist) : getArtist(artistId).catch(() => null),
-          getArtistRadio(artistId),
-        ]);
-        if (artistData) setArtist(artistData);
-        setRadio(radioData.radio);
-        setTracks(radioData.tracks);
-      } catch (err) {
-        console.error("Erro ao carregar rádio do artista:", err);
-      } finally {
-        if (!silent) setLoading(false);
-      }
+  const queryKey = `radio:${activeProfile?.id ?? "anon"}:${artistId ?? ""}`;
+  const {
+    data: radioData,
+    isInitialLoading: loading,
+    refetch,
+  } = useCachedQuery<RadioQueryData>({
+    key: queryKey,
+    domains: ["radio", "blocked_artists"],
+    staleTimeMs: 30_000,
+    enabled: Boolean(artistId && activeProfile),
+    fetcher: async () => {
+      const [artistData, res] = await Promise.all([
+        getArtist(artistId!).catch(() => null),
+        getArtistRadio(artistId!),
+      ]);
+      return {
+        artist: artistData,
+        radio: res.radio,
+        tracks: res.tracks,
+      };
     },
-    [artistId, activeProfile?.id, profileVersion],
-  );
+  });
 
-  useEffect(() => {
-    setArtist(null);
-    loadRadio(false);
-  }, [artistId, activeProfile?.id, profileVersion]);
+  const artist = radioData?.artist ?? null;
+  const radio = radioData?.radio ?? null;
+  const tracks = radioData?.tracks ?? [];
 
   // Polling a cada 3000ms enquanto status === "generating"
   useEffect(() => {
     if (radio?.status !== "generating") return;
     const timer = window.setInterval(() => {
-      loadRadio(true);
+      void refetch({ force: true });
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [radio?.status, loadRadio]);
+  }, [radio?.status, refetch]);
 
   const handleGenerate = async () => {
     if (!artistId || submitting) return;
     setSubmitting(true);
     try {
       const res = await generateArtistRadio(artistId);
-      setRadio(res.radio);
-      setTracks(res.tracks);
+      patchQueryData<RadioQueryData>(queryKey, (prev) => ({
+        ...prev,
+        radio: res.radio,
+        tracks: res.tracks,
+      }));
     } catch (err: any) {
       if (err?.response?.status === 409) {
         showToast("A rádio já está sendo gerada.");
-        loadRadio(true);
+        void refetch({ force: true });
       } else {
         showToast("Não foi possível gerar a rádio agora.");
       }
@@ -142,9 +150,12 @@ export function RadioComponent() {
     const targetNorm = normalizeName(clean);
     try {
       await blockArtist(clean);
-      setTracks((prev) =>
-        prev.filter((t) => normalizeName(t.artist?.name || "") !== targetNorm),
-      );
+      patchQueryData<RadioQueryData>(queryKey, (prev) => ({
+        ...prev,
+        tracks: prev.tracks.filter(
+          (t) => normalizeName(t.artist?.name || "") !== targetNorm,
+        ),
+      }));
       showToast(`${clean} não será mais recomendado`);
     } catch {
       showToast("Não foi possível ocultar este artista.");

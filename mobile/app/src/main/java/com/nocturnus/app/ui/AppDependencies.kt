@@ -6,6 +6,7 @@ import com.nocturnus.app.data.offline.OfflineDownloadManager
 import com.nocturnus.app.data.offline.OfflineOutboxManager
 import com.nocturnus.app.data.offline.ServerReachabilityMonitor
 import com.nocturnus.app.data.repository.NocturnusRepository
+import com.nocturnus.app.data.sync.DataInvalidationBus
 import com.nocturnus.app.data.ws.NocturnusWsClient
 import com.nocturnus.app.player.PlaybackManager
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -45,7 +46,10 @@ object AppDependencies {
         offlineDownloadManager = OfflineDownloadManager(appContext, offlineDb)
         outboxManager = OfflineOutboxManager(offlineDb, reachabilityMonitor)
         reachabilityMonitor.onBecameReachable = {
-            outboxManager.flushIfOnline()
+            dataInvalidationBus.invalidateAll()
+            outboxManager.flushIfOnline {
+                dataInvalidationBus.invalidateAll()
+            }
             offlineDownloadManager.backfillMissingArtistAssetsIfOnline()
         }
         isOfflineInitialized = true
@@ -54,6 +58,7 @@ object AppDependencies {
         }
     }
 
+    val dataInvalidationBus: DataInvalidationBus by lazy { DataInvalidationBus() }
     val repository: NocturnusRepository by lazy { NocturnusRepository() }
     val wsClient: NocturnusWsClient by lazy { NocturnusWsClient() }
 

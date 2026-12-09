@@ -47,6 +47,7 @@ import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.components.TrackRow
 import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
 import com.nocturnus.app.ui.icons.NocturnusIcons
@@ -67,13 +68,15 @@ fun DiscoverWeeklyScreen(
     onBack: () -> Unit,
     onOpenTrackMenu: (Track) -> Unit,
     onFeedback: (String) -> Unit,
-    onPlaylistSaved: () -> Unit = {},
-    refreshSignal: Int = 0,
     lastBlockedArtist: String? = null,
     onBlockedArtistConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: DiscoverWeeklyViewModel = viewModel(),
 ) {
+    ObserveScreenRevalidation(
+        domains = DiscoverWeeklyViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentTrack by playbackManager.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by playbackManager.isPlaying.collectAsStateWithLifecycle()
@@ -103,10 +106,6 @@ fun DiscoverWeeklyScreen(
         AppDependencies.offlineDownloadManager.activeTrackProgress.collectAsStateWithLifecycle()
     } else {
         remember { mutableStateOf(0f) }
-    }
-
-    LaunchedEffect(refreshSignal) {
-        if (refreshSignal > 0) viewModel.refresh()
     }
 
     LaunchedEffect(lastBlockedArtist) {
@@ -320,7 +319,6 @@ fun DiscoverWeeklyScreen(
                                     ) {
                                         viewModel.saveAsPlaylist(
                                             onFeedback = onFeedback,
-                                            onSaved = onPlaylistSaved,
                                         )
                                     }
                                     .padding(horizontal = 14.dp),

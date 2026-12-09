@@ -13,6 +13,7 @@ import {
 } from "../../api/client";
 import { Card } from "../../components/Card";
 import { ManualLinkModal } from "../../components/ManualLinkModal";
+import { invalidateDomains } from "../../data/queryCache";
 import "./styles.css";
 
 const STATUS_LABEL: Record<DownloadTrackItem["status"], string> = {
@@ -53,6 +54,7 @@ export function Downloads() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const timer = useRef<number | null>(null);
+  const lastCompletedRef = useRef<Map<string, number> | null>(null);
 
   const loadData = async () => {
     try {
@@ -60,6 +62,25 @@ export function Downloads() {
         getDownloadSessions(),
         getWorkerStatus(),
       ]);
+      const currentCompleted = new Map<string, number>();
+      for (const session of s) {
+        currentCompleted.set(session.key, session.completed);
+      }
+      const prevCompleted = lastCompletedRef.current;
+      if (prevCompleted !== null) {
+        let hasNewCompletion = false;
+        for (const [key, count] of currentCompleted.entries()) {
+          if (count > (prevCompleted.get(key) ?? 0)) {
+            hasNewCompletion = true;
+            break;
+          }
+        }
+        if (hasNewCompletion) {
+          invalidateDomains("library", "home", "releases");
+        }
+      }
+      lastCompletedRef.current = currentCompleted;
+
       setSessions(s);
       setWorker(w);
       setSelectedKey((prev) => {

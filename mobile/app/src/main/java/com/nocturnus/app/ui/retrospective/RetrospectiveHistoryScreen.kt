@@ -36,7 +36,10 @@ import androidx.compose.ui.unit.dp
 import com.nocturnus.app.BuildConfig
 import com.nocturnus.app.data.model.RetrospectiveAvailableItem
 import com.nocturnus.app.data.model.RetrospectivePayload
+import com.nocturnus.app.data.sync.DataDomain
+import com.nocturnus.app.data.sync.RefreshTracker
 import com.nocturnus.app.ui.AppDependencies
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -57,12 +60,40 @@ fun RetrospectiveHistoryScreen(
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<RetrospectiveAvailableItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    val tracker = remember {
+        RefreshTracker(
+            domains = setOf(DataDomain.RETROSPECTIVES),
+            staleTimeMs = 120_000L,
+            bus = AppDependencies.dataInvalidationBus,
+        )
+    }
+
+    fun loadHistory(silent: Boolean) {
+        scope.launch {
+            if (!silent && items.isEmpty()) {
+                isLoading = true
+            }
+            val snap = tracker.captureBeforeFetch()
+            items = repository.getAvailableRetrospectives().available
+            isLoading = false
+            tracker.markFetchCompleted(snap)
+        }
+    }
 
     LaunchedEffect(Unit) {
-        isLoading = true
-        items = repository.getAvailableRetrospectives().available
-        isLoading = false
+        loadHistory(silent = false)
     }
+
+    ObserveScreenRevalidation(
+        domains = setOf(DataDomain.RETROSPECTIVES),
+        onRevalidate = {
+            val isOnline = !AppDependencies.isOfflineInitialized ||
+                AppDependencies.reachabilityMonitor.isServerReachable.value
+            if (tracker.shouldRevalidate(isOnline)) {
+                loadHistory(silent = tracker.hasLoadedOnce)
+            }
+        },
+    )
 
     Column(
         modifier = modifier

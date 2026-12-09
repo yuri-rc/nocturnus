@@ -9,8 +9,11 @@ import com.nocturnus.app.data.model.RetrospectiveHighlight
 import com.nocturnus.app.data.model.WeeklyDiscovery
 import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.data.repository.NocturnusRepository
+import com.nocturnus.app.data.sync.DataDomain
+import com.nocturnus.app.data.sync.RefreshTracker
 import com.nocturnus.app.ui.AppDependencies
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,24 +40,55 @@ class HomeViewModel(
     private val repository: NocturnusRepository = AppDependencies.repository
 ) : ViewModel() {
 
+    companion object {
+        val DOMAINS = setOf(
+            DataDomain.HOME,
+            DataDomain.RELEASES,
+            DataDomain.DISCOVER_WEEKLY,
+            DataDomain.RETROSPECTIVES,
+            DataDomain.PLAYLISTS,
+            DataDomain.LIBRARY,
+        )
+    }
+
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    private val tracker = RefreshTracker(
+        domains = DOMAINS,
+        staleTimeMs = 45_000L,
+        bus = AppDependencies.dataInvalidationBus,
+    )
+    private var activeLoadJob: Job? = null
+    private var activeEpoch: Long = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+
     init {
-        loadHome()
+        loadHome(silent = false)
         if (AppDependencies.isOfflineInitialized) {
             viewModelScope.launch {
                 AppDependencies.reachabilityMonitor.isServerReachable
                     .drop(1)
                     .collect {
-                        loadHome()
+                        loadHome(silent = tracker.hasLoadedOnce)
                     }
             }
         }
     }
 
     fun refresh() {
-        loadHome()
+        loadHome(silent = tracker.hasLoadedOnce)
+    }
+
+    fun revalidateIfNeeded() {
+        val isOnline = !AppDependencies.isOfflineInitialized ||
+            AppDependencies.reachabilityMonitor.isServerReachable.value
+        if (tracker.hasEpochChanged()) {
+            loadHome(silent = false)
+            return
+        }
+        if (tracker.shouldRevalidate(isOnline)) {
+            loadHome(silent = tracker.hasLoadedOnce)
+        }
     }
 
     fun markAllReleasesSeen() {
@@ -64,13 +98,30 @@ class HomeViewModel(
         }
     }
 
-    private fun loadHome() {
-        viewModelScope.launch {
-            if (_uiState.value.recentlyPlayed.isEmpty() &&
-                _uiState.value.frequentlyPlayed.isEmpty() &&
-                _uiState.value.recentAlbums.isEmpty() &&
-                _uiState.value.offlineDownloadedItems.isEmpty()
-            ) {
+    private fun hasAnyContent(): Boolean {
+        val s = _uiState.value
+        return s.recentlyPlayed.isNotEmpty() ||
+            s.frequentlyPlayed.isNotEmpty() ||
+            s.recentAlbums.isNotEmpty() ||
+            s.discoverArtists.isNotEmpty() ||
+            s.sharedPlaylists.isNotEmpty() ||
+            s.releases.isNotEmpty() ||
+            s.discoverWeekly != null ||
+            s.retrospectiveHighlight != null ||
+            s.offlineDownloadedItems.isNotEmpty()
+    }
+
+    private fun loadHome(silent: Boolean = false) {
+        val currentEpoch = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+        if (activeLoadJob?.isActive == true) {
+            if (activeEpoch == currentEpoch) return
+            activeLoadJob?.cancel()
+        }
+        activeEpoch = currentEpoch
+        val capturedSnapshot = tracker.captureBeforeFetch()
+
+        activeLoadJob = viewModelScope.launch {
+            if (!silent && !hasAnyContent()) {
                 _uiState.value = _uiState.value.copy(isLoading = true)
             }
 
@@ -182,6 +233,7 @@ class HomeViewModel(
                     hasOfflineRetrospectiveAvailable = hasRetro,
                     isLoading = false,
                 )
+                tracker.markFetchCompleted(capturedSnapshot)
                 return@launch
             }
 
@@ -212,6 +264,7 @@ class HomeViewModel(
                 retrospectiveHighlight = retro.highlight,
                 isLoading = false
             )
+            tracker.markFetchCompleted(capturedSnapshot)
         }
     }
 }

@@ -48,6 +48,7 @@ import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.components.TrackRow
 import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
 import com.nocturnus.app.ui.icons.NocturnusIcons
@@ -76,6 +77,10 @@ fun ArtistRadioScreen(
         factory = ArtistRadioViewModel.factory(artistId),
     ),
 ) {
+    ObserveScreenRevalidation(
+        domains = ArtistRadioViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentTrack by playbackManager.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by playbackManager.isPlaying.collectAsStateWithLifecycle()

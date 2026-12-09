@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.nocturnus.app.data.model.ReleaseDetail
 import com.nocturnus.app.data.repository.NocturnusRepository
+import com.nocturnus.app.data.sync.DataDomain
+import com.nocturnus.app.data.sync.RefreshTracker
 import com.nocturnus.app.ui.AppDependencies
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,16 +41,44 @@ class ReleaseDetailViewModel(
     val uiState: StateFlow<ReleaseDetailUiState> = _uiState.asStateFlow()
 
     private var seenSent = false
+    private val tracker = RefreshTracker(
+        domains = DOMAINS,
+        staleTimeMs = 30_000L,
+        bus = AppDependencies.dataInvalidationBus,
+    )
+    private var activeLoadJob: Job? = null
+    private var activeEpoch: Long = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
 
     init {
         load(silent = false)
     }
 
+    fun revalidateIfNeeded() {
+        val isOnline = !AppDependencies.isOfflineInitialized ||
+            AppDependencies.reachabilityMonitor.isServerReachable.value
+        if (tracker.hasEpochChanged()) {
+            load(silent = false)
+            return
+        }
+        if (tracker.shouldRevalidate(isOnline)) {
+            load(silent = tracker.hasLoadedOnce)
+        }
+    }
+
     fun load(
         silent: Boolean = false,
     ) {
-        viewModelScope.launch {
-            if (!silent) {
+        val currentEpoch = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+        if (activeLoadJob?.isActive == true) {
+            if (activeEpoch == currentEpoch) return
+            activeLoadJob?.cancel()
+        }
+        activeEpoch = currentEpoch
+        val capturedSnapshot = tracker.captureBeforeFetch()
+
+        activeLoadJob = viewModelScope.launch {
+            val hasContent = _uiState.value.release != null
+            if (!silent && !hasContent) {
                 _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             }
             val detail = repository.getRelease(releaseId)
@@ -57,7 +88,8 @@ class ReleaseDetailViewModel(
                     isLoading = false,
                     error = null,
                 )
-            } else if (!silent) {
+                tracker.markFetchCompleted(capturedSnapshot)
+            } else if (!silent && !hasContent) {
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     error = "Lançamento não encontrado",
@@ -129,6 +161,8 @@ class ReleaseDetailViewModel(
     }
 
     companion object {
+        val DOMAINS = setOf(DataDomain.RELEASES, DataDomain.LIBRARY)
+
         fun factory(releaseId: String): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

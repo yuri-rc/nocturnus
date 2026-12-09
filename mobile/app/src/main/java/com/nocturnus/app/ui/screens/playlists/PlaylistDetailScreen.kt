@@ -54,6 +54,7 @@ import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
+import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.components.TrackFilterInput
 import com.nocturnus.app.ui.components.TrackRow
 import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
@@ -71,7 +72,6 @@ import java.util.Locale
 @Composable
 fun PlaylistDetailScreen(
     playlistId: String,
-    refreshSignal: Int,
     playbackManager: PlaybackManager,
     filterTrigger: Int = 0,
     onFilterConsumed: () -> Unit = {},
@@ -84,6 +84,10 @@ fun PlaylistDetailScreen(
         factory = PlaylistDetailViewModel.factory(playlistId),
     ),
 ) {
+    ObserveScreenRevalidation(
+        domains = PlaylistDetailViewModel.DOMAINS,
+        onRevalidate = { viewModel.revalidateIfNeeded() },
+    )
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val currentTrack by playbackManager.currentTrack.collectAsStateWithLifecycle()
     val isPlaying by playbackManager.isPlaying.collectAsStateWithLifecycle()
@@ -137,15 +141,9 @@ fun PlaylistDetailScreen(
 
     LaunchedEffect(isServerReachable) {
         if (wasOffline && isServerReachable) {
-            viewModel.load()
+            viewModel.load(silent = true)
         }
         wasOffline = !isServerReachable
-    }
-
-    LaunchedEffect(refreshSignal) {
-        if (refreshSignal > 0) {
-            viewModel.load()
-        }
     }
 
     val playlist = state.playlist

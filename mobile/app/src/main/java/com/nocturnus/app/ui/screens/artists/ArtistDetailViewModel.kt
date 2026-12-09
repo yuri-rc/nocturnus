@@ -7,7 +7,10 @@ import com.nocturnus.app.data.model.Artist
 import com.nocturnus.app.data.model.ArtistRadio
 import com.nocturnus.app.data.model.ReleaseItem
 import com.nocturnus.app.data.repository.NocturnusRepository
+import com.nocturnus.app.data.sync.DataDomain
+import com.nocturnus.app.data.sync.RefreshTracker
 import com.nocturnus.app.ui.AppDependencies
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,22 +47,53 @@ class ArtistDetailViewModel(
     val uiState: StateFlow<ArtistDetailUiState> = _uiState.asStateFlow()
     private var lastObservedGlobalLikedIds: Set<String>? = null
 
+    private val tracker = RefreshTracker(
+        domains = DOMAINS,
+        staleTimeMs = 45_000L,
+        bus = AppDependencies.dataInvalidationBus,
+    )
+    private var activeLoadJob: Job? = null
+    private var activeEpoch: Long = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+
     init {
-        load()
+        load(silent = false)
         if (AppDependencies.isOfflineInitialized) {
             viewModelScope.launch {
                 AppDependencies.reachabilityMonitor.isServerReachable
                     .drop(1)
                     .collect {
-                        load()
+                        load(silent = tracker.hasLoadedOnce)
                     }
             }
         }
     }
 
-    fun load() {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+    fun revalidateIfNeeded() {
+        val isOnline = !AppDependencies.isOfflineInitialized ||
+            AppDependencies.reachabilityMonitor.isServerReachable.value
+        if (tracker.hasEpochChanged()) {
+            load(silent = false)
+            return
+        }
+        if (tracker.shouldRevalidate(isOnline)) {
+            load(silent = tracker.hasLoadedOnce)
+        }
+    }
+
+    fun load(silent: Boolean = false) {
+        val currentEpoch = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
+        if (activeLoadJob?.isActive == true) {
+            if (activeEpoch == currentEpoch) return
+            activeLoadJob?.cancel()
+        }
+        activeEpoch = currentEpoch
+        val capturedSnapshot = tracker.captureBeforeFetch()
+
+        activeLoadJob = viewModelScope.launch {
+            val hasContent = _uiState.value.artist != null
+            if (!silent && !hasContent) {
+                _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+            }
             try {
                 val (artist, likedTracks, releases, radio) = coroutineScope {
                     val artistDeferred = async { repository.getArtist(artistId) }
@@ -85,11 +119,14 @@ class ArtistDetailViewModel(
                     isLoading = false,
                     error = if (artist == null) "Artista não encontrado" else null,
                 )
+                tracker.markFetchCompleted(capturedSnapshot)
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = e.message ?: "Erro ao carregar artista",
-                )
+                if (!silent || !hasContent) {
+                    _uiState.value = _uiState.value.copy(
+                        isLoading = false,
+                        error = e.message ?: "Erro ao carregar artista",
+                    )
+                }
             }
         }
     }
@@ -97,8 +134,15 @@ class ArtistDetailViewModel(
     fun syncGlobalLikedIds(globalLikedIds: Set<String>) {
         val prev = lastObservedGlobalLikedIds
         lastObservedGlobalLikedIds = globalLikedIds
-        if (prev != null && (globalLikedIds - prev).isNotEmpty()) {
-            refreshLikedTracks()
+        if (prev != null) {
+            if ((prev - globalLikedIds).isNotEmpty()) {
+                _uiState.value = _uiState.value.copy(
+                    likedTrackIds = _uiState.value.likedTrackIds.filter { it in globalLikedIds },
+                )
+            }
+            if ((globalLikedIds - prev).isNotEmpty()) {
+                refreshLikedTracks()
+            }
         }
     }
 
@@ -116,6 +160,13 @@ class ArtistDetailViewModel(
     }
 
     companion object {
+        val DOMAINS = setOf(
+            DataDomain.LIBRARY,
+            DataDomain.FAVORITES,
+            DataDomain.RADIO,
+            DataDomain.RELEASES,
+        )
+
         fun factory(artistId: String): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")

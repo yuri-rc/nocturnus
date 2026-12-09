@@ -1,34 +1,30 @@
-import React, { useContext, useEffect, useState } from "react";
+import React, { useContext, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import logomark from "../../assets/nocturnos_logomark.svg";
 import { AppPlaylist, createPlaylist, getPlaylists } from "../../api/client";
 import { Input } from "../../components/Input";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import "./styles.css";
 
 export function Playlists() {
   const navigate = useNavigate();
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
-  const [playlists, setPlaylists] = useState<AppPlaylist[]>([]);
+  const { activeProfile } = useContext(ProfileContext);
   const [search, setSearch] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
 
-  const fetchPlaylists = async () => {
-    if (!activeProfile) return;
-    try {
-      const data = await getPlaylists();
-      setPlaylists(data || []);
-    } catch {
-      setPlaylists([]);
-    }
-  };
-
-  useEffect(() => {
-    fetchPlaylists();
-  }, [activeProfile?.id, profileVersion]);
+  const queryKey = `playlists:${activeProfile?.id ?? "anon"}`;
+  const { data: playlists = [] } = useCachedQuery<AppPlaylist[]>({
+    key: queryKey,
+    domains: ["playlists"],
+    fetcher: async () => (await getPlaylists()) || [],
+    staleTimeMs: 45_000,
+    enabled: Boolean(activeProfile),
+  });
 
   const filtered = playlists.filter(
     (p) =>
@@ -53,7 +49,7 @@ export function Playlists() {
         newName.trim(),
         newDesc.trim() || undefined,
       );
-      setPlaylists((prev) => [created, ...prev]);
+      patchQueryData<AppPlaylist[]>(queryKey, (prev) => [created, ...prev]);
     } catch {
       const fallback: AppPlaylist = {
         id: `pl-${Date.now()}`,
@@ -64,7 +60,7 @@ export function Playlists() {
         totalDurationSeconds: 0,
         createdAt: new Date().toISOString(),
       };
-      setPlaylists((prev) => [fallback, ...prev]);
+      patchQueryData<AppPlaylist[]>(queryKey, (prev) => [fallback, ...prev]);
     }
     setNewName("");
     setNewDesc("");

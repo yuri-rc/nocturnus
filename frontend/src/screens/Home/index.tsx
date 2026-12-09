@@ -26,6 +26,8 @@ import {
   warmUpRetroIntro,
 } from "../../components/Retrospective/RetrospectiveStories";
 import { ProfileContext } from "../../context/ProfileContext";
+import { patchQueryData } from "../../data/queryCache";
+import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { DEBUG_BANNER_STORAGE_KEY } from "../Retrospectives";
 import "./styles.css";
 
@@ -46,80 +48,98 @@ export type Album = {
   artist: Artist;
 };
 
+type HomeQueryData = {
+  recentlyPlayed: HomeActivityItem[];
+  frequentlyPlayed: HomeActivityItem[];
+  discover: HomeDiscoverData;
+  releases: ReleaseItem[];
+  discoverWeekly: WeeklyDiscovery | null;
+  retroHighlight: RetrospectiveHighlight | null;
+  isDebugHighlight: boolean;
+};
+
 export function Home() {
   const navigate = useNavigate();
-  const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const { activeProfile } = useContext(ProfileContext);
 
-  const [recentlyPlayed, setRecentlyPlayed] = useState<HomeActivityItem[]>([]);
-  const [frequentlyPlayed, setFrequentlyPlayed] = useState<HomeActivityItem[]>(
-    [],
-  );
-  const [discover, setDiscover] = useState<HomeDiscoverData>({
-    recentAlbums: [],
-    artists: [],
-    sharedPlaylists: [],
-  });
-  const [releases, setReleases] = useState<ReleaseItem[]>([]);
-  const [discoverWeekly, setDiscoverWeekly] = useState<WeeklyDiscovery | null>(
-    null,
-  );
-  const [loaded, setLoaded] = useState(false);
-  const [retroHighlight, setRetroHighlight] = useState<RetrospectiveHighlight | null>(null);
   const [retroPayload, setRetroPayload] = useState<RetrospectivePayload | null>(null);
-  const [isDebugHighlight, setIsDebugHighlight] = useState(false);
   const prefetchedRetroRef = useRef<RetrospectivePayload | null>(null);
 
-  useEffect(() => {
-    if (!activeProfile) return;
-    let active = true;
-    Promise.all([
-      getRecentlyPlayed().catch(() => []),
-      getFrequentlyPlayed().catch(() => []),
-      getHomeDiscover().catch(() => ({
-        recentAlbums: [],
-        artists: [],
-        sharedPlaylists: [],
-      })),
-      getAvailableRetrospectives().catch(() => ({ available: [], highlight: null })),
-      getHomeReleases().catch(() => []),
-      getDiscoverWeekly().catch(() => ({ discovery: null, tracks: [] })),
-    ]).then(([recent, frequent, disc, retro, rels, weeklyRes]) => {
-      if (!active) return;
-      setRecentlyPlayed(recent);
-      setFrequentlyPlayed(frequent);
-      setDiscover(disc);
-      setReleases(rels);
-      const dw = weeklyRes.discovery;
-      setDiscoverWeekly(
-        dw && (dw.readyCount > 0 || dw.status === "generating") ? dw : null,
-      );
+  const queryKey = `home:${activeProfile?.id ?? "anon"}`;
+  const { data: homeData } = useCachedQuery<HomeQueryData>({
+    key: queryKey,
+    domains: [
+      "home",
+      "releases",
+      "discover_weekly",
+      "retrospectives",
+      "playlists",
+      "library",
+    ],
+    staleTimeMs: 45_000,
+    enabled: Boolean(activeProfile),
+    fetcher: async () => {
+      const [recent, frequent, disc, retro, rels, weeklyRes] = await Promise.all([
+        getRecentlyPlayed().catch(() => []),
+        getFrequentlyPlayed().catch(() => []),
+        getHomeDiscover().catch(() => ({
+          recentAlbums: [],
+          artists: [],
+          sharedPlaylists: [],
+        })),
+        getAvailableRetrospectives().catch(() => ({
+          available: [],
+          highlight: null,
+        })),
+        getHomeReleases().catch(() => []),
+        getDiscoverWeekly().catch(() => ({ discovery: null, tracks: [] })),
+      ]);
 
+      const dw = weeklyRes.discovery;
+      const discoverWeekly =
+        dw && (dw.readyCount > 0 || dw.status === "generating") ? dw : null;
+
+      let retroHighlight: RetrospectiveHighlight | null = null;
+      let isDebugHighlight = false;
       if (retro.highlight) {
-        setRetroHighlight(retro.highlight);
-        setIsDebugHighlight(false);
+        retroHighlight = retro.highlight;
       } else if (import.meta.env.DEV) {
         const sim = localStorage.getItem(DEBUG_BANNER_STORAGE_KEY);
         if (sim === "monthly" || sim === "annual") {
-          setRetroHighlight({
+          retroHighlight = {
             periodType: sim,
             periodKey: "debug",
             periodLabel: sim === "annual" ? "2026" : "Novembro",
             reason: "unseen",
-          });
-          setIsDebugHighlight(true);
-        } else {
-          setRetroHighlight(null);
+          };
+          isDebugHighlight = true;
         }
-      } else {
-        setRetroHighlight(null);
       }
 
-      setLoaded(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, [activeProfile?.id, profileVersion]);
+      return {
+        recentlyPlayed: recent,
+        frequentlyPlayed: frequent,
+        discover: disc,
+        releases: rels,
+        discoverWeekly,
+        retroHighlight,
+        isDebugHighlight,
+      };
+    },
+  });
+
+  const recentlyPlayed = homeData?.recentlyPlayed ?? [];
+  const frequentlyPlayed = homeData?.frequentlyPlayed ?? [];
+  const discover = homeData?.discover ?? {
+    recentAlbums: [],
+    artists: [],
+    sharedPlaylists: [],
+  };
+  const releases = homeData?.releases ?? [];
+  const discoverWeekly = homeData?.discoverWeekly ?? null;
+  const retroHighlight = homeData?.retroHighlight ?? null;
+  const isDebugHighlight = homeData?.isDebugHighlight ?? false;
+  const loaded = homeData !== undefined;
 
   // Prefetch silencioso + Pre-warm da 1ª música da Retrospectiva na Home
   useEffect(() => {
@@ -212,7 +232,10 @@ export function Home() {
   };
 
   const handleMarkAllReleasesSeen = async () => {
-    setReleases([]);
+    patchQueryData<HomeQueryData>(queryKey, (prev) => ({
+      ...prev,
+      releases: [],
+    }));
     try {
       await markAllReleasesSeen();
     } catch {

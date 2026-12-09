@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.nocturnus.app.data.model.DownloadSession
 import com.nocturnus.app.data.model.DownloadTrackItem
 import com.nocturnus.app.data.model.DownloadWorkerStatus
+import com.nocturnus.app.data.sync.DataDomain
 import com.nocturnus.app.ui.AppDependencies
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -29,6 +30,7 @@ class DownloadsViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow(DownloadsUiState())
     val uiState: StateFlow<DownloadsUiState> = _uiState.asStateFlow()
+    private var lastCompletedSnapshot: Map<String, Int>? = null
 
     suspend fun runPollingLoop() {
         refresh(silent = _uiState.value.sessions.isNotEmpty())
@@ -56,6 +58,17 @@ class DownloadsViewModel : ViewModel() {
             }
 
             sessionsResult.onSuccess { sessions ->
+                val currentCompleted = sessions.associate { it.key to it.completed }
+                val prev = lastCompletedSnapshot
+                if (prev != null && currentCompleted.any { (key, count) -> count > (prev[key] ?: 0) }) {
+                    AppDependencies.dataInvalidationBus.invalidate(
+                        DataDomain.LIBRARY,
+                        DataDomain.HOME,
+                        DataDomain.RELEASES,
+                    )
+                }
+                lastCompletedSnapshot = currentCompleted
+
                 _uiState.update {
                     it.copy(
                         workerStatus = workerStatus,

@@ -9,6 +9,7 @@ import com.nocturnus.app.data.offline.OfflineDatabase
 import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.data.offline.OfflineTrackRecord
 import com.nocturnus.app.data.offline.RetrospectiveStateRecord
+import com.nocturnus.app.data.sync.DataDomain
 import com.nocturnus.app.ui.AppDependencies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -57,6 +58,10 @@ class NocturnusRepository {
     fun clearInMemoryCaches() {
         artistMap.clear()
         artistCoverMap.clear()
+    }
+
+    private fun invalidate(vararg domains: DataDomain) {
+        AppDependencies.dataInvalidationBus.invalidate(*domains)
     }
 
     private fun cacheArtistMetadata(id: String, name: String?, rawCover: String?) {
@@ -392,6 +397,9 @@ class NocturnusRepository {
         try {
             val res = api.deleteAlbum(id)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.LIBRARY, DataDomain.HOME, DataDomain.RELEASES, DataDomain.FAVORITES)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -932,6 +940,7 @@ class NocturnusRepository {
         if (!isReachable()) {
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = true)
+                invalidate(DataDomain.FAVORITES, DataDomain.LIBRARY, DataDomain.HOME)
                 return@withContext true
             }
             return@withContext false
@@ -939,9 +948,13 @@ class NocturnusRepository {
         try {
             val res = api.addToFavorites(mapOf("trackId" to trackId))
             markSuccess()
-            if (res.isSuccessful) return@withContext true
+            if (res.isSuccessful) {
+                invalidate(DataDomain.FAVORITES, DataDomain.LIBRARY, DataDomain.HOME)
+                return@withContext true
+            }
             if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = true)
+                invalidate(DataDomain.FAVORITES, DataDomain.LIBRARY, DataDomain.HOME)
                 return@withContext true
             }
             false
@@ -949,6 +962,7 @@ class NocturnusRepository {
             markFailureIfNetwork(e)
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = true)
+                invalidate(DataDomain.FAVORITES, DataDomain.LIBRARY, DataDomain.HOME)
                 return@withContext true
             }
             false
@@ -973,6 +987,7 @@ class NocturnusRepository {
         if (!isReachable()) {
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = false)
+                invalidate(DataDomain.FAVORITES, DataDomain.LIBRARY, DataDomain.HOME)
                 return@withContext true
             }
             return@withContext false
@@ -980,9 +995,13 @@ class NocturnusRepository {
         try {
             val res = api.removeFromFavorites(trackId)
             markSuccess()
-            if (res.isSuccessful) return@withContext true
+            if (res.isSuccessful) {
+                invalidate(DataDomain.FAVORITES, DataDomain.LIBRARY, DataDomain.HOME)
+                return@withContext true
+            }
             if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = false)
+                invalidate(DataDomain.FAVORITES, DataDomain.LIBRARY, DataDomain.HOME)
                 return@withContext true
             }
             false
@@ -990,6 +1009,7 @@ class NocturnusRepository {
             markFailureIfNetwork(e)
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueFavorite(uid, trackId, add = false)
+                invalidate(DataDomain.FAVORITES, DataDomain.LIBRARY, DataDomain.HOME)
                 return@withContext true
             }
             false
@@ -1206,7 +1226,9 @@ class NocturnusRepository {
         val uid = ApiClient.userId
         if (!isReachable()) {
             return@withContext if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
-                AppDependencies.outboxManager.enqueuePlaylistCreate(uid, name, description)
+                AppDependencies.outboxManager.enqueuePlaylistCreate(uid, name, description).also {
+                    invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY, DataDomain.HOME)
+                }
             } else null
         }
         try {
@@ -1216,6 +1238,7 @@ class NocturnusRepository {
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val p = res.body()!!
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY, DataDomain.HOME)
                 return@withContext Playlist(
                     id = p.optString("id"),
                     name = p.optString("name", name),
@@ -1231,7 +1254,9 @@ class NocturnusRepository {
             markFailureIfNetwork(e)
             e.printStackTrace()
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
-                return@withContext AppDependencies.outboxManager.enqueuePlaylistCreate(uid, name, description)
+                return@withContext AppDependencies.outboxManager.enqueuePlaylistCreate(uid, name, description).also {
+                    invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY, DataDomain.HOME)
+                }
             }
         }
         null
@@ -1244,6 +1269,9 @@ class NocturnusRepository {
             }
             val res = api.updatePlaylist(id, body)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY, DataDomain.HOME)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -1256,6 +1284,9 @@ class NocturnusRepository {
         try {
             val res = api.deletePlaylist(id)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY, DataDomain.HOME)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -1271,6 +1302,7 @@ class NocturnusRepository {
         if (playlistId.startsWith("local_") || !isReachable()) {
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = true)
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY)
                 return@withContext true
             }
             return@withContext false
@@ -1278,9 +1310,13 @@ class NocturnusRepository {
         try {
             val res = api.addTrackToPlaylist(playlistId, mapOf("trackId" to trackId))
             markSuccess()
-            if (res.isSuccessful) return@withContext true
+            if (res.isSuccessful) {
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY)
+                return@withContext true
+            }
             if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = true)
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY)
                 return@withContext true
             }
             false
@@ -1288,6 +1324,7 @@ class NocturnusRepository {
             markFailureIfNetwork(e)
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = true)
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY)
                 return@withContext true
             }
             false
@@ -1302,6 +1339,7 @@ class NocturnusRepository {
         if (playlistId.startsWith("local_") || !isReachable()) {
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = false)
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY)
                 return@withContext true
             }
             return@withContext false
@@ -1309,9 +1347,13 @@ class NocturnusRepository {
         try {
             val res = api.removeTrackFromPlaylist(playlistId, trackId)
             markSuccess()
-            if (res.isSuccessful) return@withContext true
+            if (res.isSuccessful) {
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY)
+                return@withContext true
+            }
             if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = false)
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY)
                 return@withContext true
             }
             false
@@ -1319,6 +1361,7 @@ class NocturnusRepository {
             markFailureIfNetwork(e)
             if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueuePlaylistTrackChange(uid, playlistId, trackId, add = false)
+                invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY)
                 return@withContext true
             }
             false
@@ -1446,7 +1489,9 @@ class NocturnusRepository {
             }
             val res = api.recordPlayback(body)
             markSuccess()
-            if (!res.isSuccessful && res.code() >= 500 && isSupportedHomeType && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            if (res.isSuccessful) {
+                invalidate(DataDomain.HOME)
+            } else if (res.code() >= 500 && isSupportedHomeType && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueHomeRecord(uid, itemType, itemId, trackId, playedAt)
             }
         } catch (e: Exception) {
@@ -2074,6 +2119,9 @@ class NocturnusRepository {
             try {
                 val res = api.markRetrospectiveSeen(type, key)
                 markSuccess()
+                if (res.isSuccessful) {
+                    invalidate(DataDomain.RETROSPECTIVES, DataDomain.HOME)
+                }
                 res.isSuccessful
             } catch (e: Exception) {
                 markFailureIfNetwork(e)
@@ -2203,6 +2251,9 @@ class NocturnusRepository {
         try {
             val res = api.markReleaseSeen(id)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.RELEASES, DataDomain.HOME)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2215,6 +2266,9 @@ class NocturnusRepository {
         try {
             val res = api.markAllReleasesSeen()
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.RELEASES, DataDomain.HOME)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2227,6 +2281,9 @@ class NocturnusRepository {
         try {
             val res = api.dismissRelease(id)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.RELEASES, DataDomain.HOME)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2239,6 +2296,9 @@ class NocturnusRepository {
         try {
             val res = api.downloadRelease(id)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.RELEASES)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2252,6 +2312,9 @@ class NocturnusRepository {
             try {
                 val res = api.downloadReleaseTrack(releaseId, trackId)
                 markSuccess()
+                if (res.isSuccessful) {
+                    invalidate(DataDomain.RELEASES)
+                }
                 res.isSuccessful
             } catch (e: Exception) {
                 markFailureIfNetwork(e)
@@ -2368,6 +2431,7 @@ class NocturnusRepository {
                 val body = res.body()
                 if (res.isSuccessful && body != null) {
                     markSuccess()
+                    invalidate(DataDomain.RADIO)
                     return@withContext Result.success(parseArtistRadioResponse(body))
                 }
                 if (res.code() == 409) {
@@ -2391,6 +2455,7 @@ class NocturnusRepository {
                 val body = res.body()
                 if (res.isSuccessful && body != null) {
                     markSuccess()
+                    invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY, DataDomain.HOME)
                     val playlistName = if (body.has("playlist") && body.get("playlist").isJsonObject) {
                         body.getAsJsonObject("playlist").optString("name", "Playlist salva")
                     } else {
@@ -2449,6 +2514,9 @@ class NocturnusRepository {
             if (deezerId != null) payload["deezerId"] = deezerId
             val res = api.blockArtist(payload)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.BLOCKED_ARTISTS, DataDomain.RADIO, DataDomain.DISCOVER_WEEKLY)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2461,6 +2529,9 @@ class NocturnusRepository {
         try {
             val res = api.unblockArtist(artistNameNorm)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.BLOCKED_ARTISTS, DataDomain.RADIO, DataDomain.DISCOVER_WEEKLY)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2558,6 +2629,7 @@ class NocturnusRepository {
                 markSuccess()
                 if (res.isSuccessful && res.body() != null) {
                     val p = res.body()?.getAsJsonObject("playlist") ?: return@withContext null
+                    invalidate(DataDomain.PLAYLISTS, DataDomain.LIBRARY, DataDomain.HOME)
                     return@withContext Playlist(
                         id = p.optString("id"),
                         name = p.optString("name", "Descobertas da Semana"),
@@ -2581,6 +2653,7 @@ class NocturnusRepository {
                 val res = api.debugGenerateDiscoverWeekly()
                 markSuccess()
                 if (res.isSuccessful && res.body() != null) {
+                    invalidate(DataDomain.DISCOVER_WEEKLY)
                     return@withContext parseWeeklyDiscoveryResponse(res.body()!!)
                 }
             } catch (e: Exception) {
