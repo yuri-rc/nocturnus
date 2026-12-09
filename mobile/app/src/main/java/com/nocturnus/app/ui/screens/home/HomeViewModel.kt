@@ -6,6 +6,7 @@ import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.HomeActivityItem
 import com.nocturnus.app.data.model.ReleaseItem
 import com.nocturnus.app.data.model.RetrospectiveHighlight
+import com.nocturnus.app.data.model.WeeklyDiscovery
 import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.data.repository.NocturnusRepository
 import com.nocturnus.app.ui.AppDependencies
@@ -25,6 +26,7 @@ data class HomeUiState(
     val discoverArtists: List<HomeActivityItem> = emptyList(),
     val sharedPlaylists: List<HomeActivityItem> = emptyList(),
     val releases: List<ReleaseItem> = emptyList(),
+    val discoverWeekly: WeeklyDiscovery? = null,
     val retrospectiveHighlight: RetrospectiveHighlight? = null,
     val offlineDownloadedItems: List<HomeActivityItem> = emptyList(),
     val hasOfflineRetrospectiveAvailable: Boolean = false,
@@ -76,7 +78,7 @@ class HomeViewModel(
                 AppDependencies.reachabilityMonitor.isServerReachable.value
 
             if (!isOnline && AppDependencies.isOfflineInitialized) {
-                val (offlineItems, hasRetro) = withContext(Dispatchers.IO) {
+                val (offlineItems, hasRetro, offlineWeekly) = withContext(Dispatchers.IO) {
                     val userId = ApiClient.userId
                     val db = AppDependencies.offlineDb
                     val dm = AppDependencies.offlineDownloadManager
@@ -170,10 +172,12 @@ class HomeViewModel(
                             else -> Unit
                         }
                     }
-                    itemsByKey.values.toList() to retroAvail
+                    val offlineWeekly = repository.getOfflineDiscoverWeekly().discovery
+                    Triple(itemsByKey.values.toList(), retroAvail, offlineWeekly)
                 }
 
                 _uiState.value = HomeUiState(
+                    discoverWeekly = offlineWeekly,
                     offlineDownloadedItems = offlineItems,
                     hasOfflineRetrospectiveAvailable = hasRetro,
                     isLoading = false,
@@ -186,12 +190,16 @@ class HomeViewModel(
             val discoverDeferred = async { repository.getHomeDiscover() }
             val retroDeferred = async { repository.getAvailableRetrospectives() }
             val releasesDeferred = async { repository.getReleases(scope = "home") }
+            val weeklyDeferred = async { repository.getDiscoverWeekly() }
 
             val recent = recentDeferred.await()
             val frequent = frequentDeferred.await()
             val (recentAlbums, artists, sharedPlaylists) = discoverDeferred.await()
             val retro = retroDeferred.await()
             val releases = releasesDeferred.await()
+            val weekly = weeklyDeferred.await().discovery?.takeIf {
+                it.readyCount > 0 || it.status == "generating"
+            }
 
             _uiState.value = HomeUiState(
                 recentlyPlayed = recent,
@@ -200,6 +208,7 @@ class HomeViewModel(
                 discoverArtists = artists,
                 sharedPlaylists = sharedPlaylists,
                 releases = releases,
+                discoverWeekly = weekly,
                 retrospectiveHighlight = retro.highlight,
                 isLoading = false
             )

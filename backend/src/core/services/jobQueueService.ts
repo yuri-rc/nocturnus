@@ -19,6 +19,10 @@ import {
   onRadioTrackFailed,
   promoteTrackToLibrary,
 } from "./radioService.js";
+import {
+  onWeeklyDiscoveryTrackReady,
+  onWeeklyDiscoveryTrackFailed,
+} from "./weeklyDiscoveryService.js";
 import { verifyDownloadedAudio } from "./audioVerificationService.js";
 import type { Job } from "../types/domain.js";
 import path from "path";
@@ -148,6 +152,7 @@ async function runWorkerLoop(): Promise<void> {
       if (job.type === "radio") {
         try {
           onRadioTrackFailed(job.id);
+          onWeeklyDiscoveryTrackFailed(job.id);
         } catch (cbErr: any) {
           console.warn("[worker] onRadioTrackFailed error:", cbErr?.message || cbErr);
         }
@@ -441,7 +446,11 @@ async function processJob(job: Job): Promise<void> {
   }
   if (isRadioJob && trackId) {
     try {
-      onRadioTrackReady(job.id, trackId);
+      if (payload.weeklyDiscoveryId) {
+        onWeeklyDiscoveryTrackReady(job.id, trackId);
+      } else {
+        onRadioTrackReady(job.id, trackId);
+      }
     } catch (err: any) {
       console.warn("[worker] Falha ao vincular faixa na rádio:", err?.message || err);
     }

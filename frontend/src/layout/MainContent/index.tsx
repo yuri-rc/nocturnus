@@ -15,6 +15,7 @@ import { Retrospectives } from "../../screens/Retrospectives";
 import { ReleaseComponent } from "../../screens/Release";
 import { RadioComponent } from "../../screens/Radio";
 import { SettingsComponent } from "../../screens/Settings";
+import { DiscoverWeeklyComponent } from "../../screens/DiscoverWeekly";
 import Menu from "../Menu";
 import "./styles.css";
 
@@ -43,6 +44,7 @@ export function MainContent() {
         <Route path="/favorites" element={<Favorites />} />
         <Route path="/retrospectives" element={<Retrospectives />} />
         <Route path="/releases/:releaseId" element={<ReleaseComponent />} />
+        <Route path="/discover-weekly" element={<DiscoverWeeklyComponent />} />
         <Route path="/settings" element={<SettingsComponent />} />
         <Route path="/lyrics" element={<Lyrics />} />
       </Routes>

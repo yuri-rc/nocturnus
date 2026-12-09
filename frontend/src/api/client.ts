@@ -1440,6 +1440,95 @@ export async function unblockArtist(artistNameNorm: string): Promise<void> {
   );
 }
 
+export type WeeklyDiscoveryStatus = "generating" | "ready" | "failed";
+
+export interface WeeklyDiscovery {
+  id: string;
+  userId: string;
+  weekKey: string;
+  status: WeeklyDiscoveryStatus;
+  targetCount: number;
+  readyCount: number;
+  failedCount: number;
+  seedArtists: string[];
+  covers: string[];
+  generatedAt: number;
+  updatedAt: number;
+}
+
+export interface WeeklyDiscoveryResponse {
+  discovery: WeeklyDiscovery | null;
+  tracks: AppTrack[];
+}
+
+function mapWeeklyDiscoveryResponse(data: any): WeeklyDiscoveryResponse {
+  const raw = data?.discovery;
+  const discovery: WeeklyDiscovery | null = raw
+    ? {
+        id: raw.id,
+        userId: raw.userId,
+        weekKey: raw.weekKey || "",
+        status: raw.status || "ready",
+        targetCount: raw.targetCount || 30,
+        readyCount: raw.readyCount || 0,
+        failedCount: raw.failedCount || 0,
+        seedArtists: Array.isArray(raw.seedArtists) ? raw.seedArtists : [],
+        covers: Array.isArray(raw.covers)
+          ? raw.covers.filter(Boolean).map((c: string) => coverUrl(c))
+          : [],
+        generatedAt: raw.generatedAt || 0,
+        updatedAt: raw.updatedAt || 0,
+      }
+    : null;
+
+  const tracks: AppTrack[] = (data?.tracks || []).map((t: any) =>
+    mapTrack(t, {
+      artistName: t.artist_name || "Desconhecido",
+      albumTitle: t.album_title || "Álbum",
+      artistCoverPath: t.artist_cover ? coverUrl(t.artist_cover) : undefined,
+    }),
+  );
+
+  return { discovery, tracks };
+}
+
+export async function getDiscoverWeekly(): Promise<WeeklyDiscoveryResponse> {
+  const { data } = await http.get("/api/radio/discover-weekly");
+  return mapWeeklyDiscoveryResponse(data);
+}
+
+export async function saveDiscoverWeeklyAsPlaylist(
+  name?: string,
+): Promise<AppPlaylist> {
+  const { data } = await http.post(
+    "/api/radio/discover-weekly/save-playlist",
+    name ? { name } : {},
+  );
+  const p = data.playlist;
+  return {
+    id: p.id,
+    name: p.name,
+    description: p.description || null,
+    coverPath: p.cover_path ? coverUrl(p.cover_path) : null,
+    covers: [],
+    trackCount: p.track_count || 0,
+    totalDurationSeconds: p.total_duration || 0,
+    createdAt: p.created_at ? new Date(p.created_at * 1000).toISOString() : "",
+    userId: p.user_id,
+    isShared: Boolean(p.is_shared),
+  };
+}
+
+export async function debugGenerateDiscoverWeekly(
+  weekKey?: string,
+): Promise<WeeklyDiscoveryResponse> {
+  const { data } = await http.post(
+    "/api/radio/discover-weekly/debug-generate",
+    weekKey ? { weekKey } : {},
+  );
+  return mapWeeklyDiscoveryResponse(data);
+}
+
 export async function getAutoplayTracks(
   seedTrackId: string,
   excludeIds: string[],

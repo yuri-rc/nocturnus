@@ -10,6 +10,7 @@ object NocturnusRoutes {
     const val FAVORITES = "favorites"
     const val DOWNLOADS = "downloads"
     const val RETROSPECTIVES = "retrospectives"
+    const val DISCOVER_WEEKLY = "discover-weekly"
     const val SETTINGS = "settings"
 
     const val ALBUM_DETAIL = "albums/{albumId}"

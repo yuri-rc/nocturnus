@@ -1,4 +1,5 @@
 import { FastifyInstance } from "fastify";
+import { config } from "../../config/index.js";
 import {
   getArtistRadio,
   generateArtistRadio,
@@ -8,6 +9,11 @@ import {
   unblockArtistForUser,
   getAutoplayTracks,
 } from "../../core/services/radioService.js";
+import {
+  getDiscoverWeekly,
+  generateWeeklyDiscoveryForUser,
+  saveDiscoverWeeklyAsPlaylist,
+} from "../../core/services/weeklyDiscoveryService.js";
 
 export async function radioRoutes(app: FastifyInstance) {
   const uid = (req: any): string => req.userId;
@@ -133,5 +139,45 @@ export async function radioRoutes(app: FastifyInstance) {
       return rep.code(404).send({ error: "Blocked artist not found" });
     }
     return rep.code(204).send();
+  });
+
+  // GET /api/radio/discover-weekly
+  app.get("/discover-weekly", async (req, rep) => {
+    return rep.send(getDiscoverWeekly(uid(req)));
+  });
+
+  // POST /api/radio/discover-weekly/save-playlist
+  app.post("/discover-weekly/save-playlist", async (req, rep) => {
+    const body = (req.body as { name?: string } | undefined) || {};
+    try {
+      const playlist = saveDiscoverWeeklyAsPlaylist(uid(req), body.name);
+      return rep.code(201).send({ playlist });
+    } catch (err: any) {
+      const status = err?.statusCode || 500;
+      return rep
+        .code(status)
+        .send({ error: err?.message || "Failed to save playlist" });
+    }
+  });
+
+  // POST /api/radio/discover-weekly/debug-generate (bloqueado em produção)
+  app.post("/discover-weekly/debug-generate", async (req, rep) => {
+    if (config.nodeEnv === "production") {
+      return rep.code(404).send({ error: "Not found" });
+    }
+    const body = (req.body as { weekKey?: string } | undefined) || {};
+    try {
+      const result = await generateWeeklyDiscoveryForUser(uid(req), {
+        weekKey: body.weekKey?.trim() || undefined,
+        force: true,
+        ignoreActivityThreshold: true,
+      });
+      return rep.code(202).send(result);
+    } catch (err: any) {
+      const status = err?.statusCode || 500;
+      return rep
+        .code(status)
+        .send({ error: err?.message || "Failed to generate Discover Weekly" });
+    }
   });
 }

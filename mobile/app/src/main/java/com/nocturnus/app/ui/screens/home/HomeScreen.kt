@@ -33,10 +33,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,16 +47,20 @@ import com.nocturnus.app.data.model.HomeActivityItem
 import com.nocturnus.app.data.model.ReleaseItem
 import com.nocturnus.app.data.model.RetrospectiveHighlight
 import com.nocturnus.app.data.model.UserProfile
+import com.nocturnus.app.data.model.WeeklyDiscovery
 import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCard
+import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.components.ProfileAvatar
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.retrospective.RetrospectiveAudioPrewarmer
 import com.nocturnus.app.ui.retrospective.RetrospectiveBannerCard
 import com.nocturnus.app.ui.theme.BackgroundBase
+import com.nocturnus.app.ui.theme.BorderSubtle
 import com.nocturnus.app.ui.theme.BrandAccentSurface
 import com.nocturnus.app.ui.theme.BrandPink
+import com.nocturnus.app.ui.theme.BrandPurple
 import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.OutfitFontFamily
 import com.nocturnus.app.ui.theme.ProgressTrackDisabled
@@ -67,6 +73,7 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
     onItemClick: (HomeActivityItem) -> Unit,
     onReleaseClick: (String) -> Unit = {},
+    onDiscoverWeeklyClick: () -> Unit = {},
     onOpenRetrospective: (RetrospectiveHighlight) -> Unit = {},
     isDeviceModalOpen: Boolean = false,
     onOpenDevices: () -> Unit = {},
@@ -277,6 +284,17 @@ fun HomeScreen(
                 RetrospectiveBannerCard(
                     highlight = highlight,
                     onClick = { onOpenRetrospective(highlight) },
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+
+        val discoverWeekly = state.discoverWeekly
+        if (discoverWeekly != null) {
+            item(key = "discover_weekly_card") {
+                DiscoverWeeklyHomeCard(
+                    discovery = discoverWeekly,
+                    onClick = onDiscoverWeeklyClick,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
@@ -495,5 +513,112 @@ private fun HomeReleasesRow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiscoverWeeklyHomeCard(
+    discovery: WeeklyDiscovery,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val covers = discovery.covers
+    val primarySrc = if (covers.size >= 4) null else covers.firstOrNull()
+    val subtitle = if (discovery.status == "generating") {
+        "Preparando novidades • ${discovery.readyCount}/${discovery.targetCount} prontas"
+    } else {
+        "Sua seleção semanal • Atualizada segunda"
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.horizontalGradient(listOf(BrandPurple, BrandAccentSurface)),
+            )
+            .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.size(56.dp)) {
+            if (primarySrc != null || covers.isNotEmpty()) {
+                NocturnusCardCover(
+                    src = primarySrc,
+                    covers = covers,
+                    contentDescription = "Descobertas da Semana",
+                    shape = NocturnusCoverShape.Square,
+                    size = 56.dp,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(SurfaceElevated),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(NocturnusIcons.BroadcastBold),
+                        contentDescription = null,
+                        tint = BrandPink,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .background(BackgroundBase)
+                    .border(1.5.dp, SurfaceElevated, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(NocturnusIcons.BroadcastBold),
+                    contentDescription = null,
+                    tint = BrandPink,
+                    modifier = Modifier.size(11.dp),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "TODA SEGUNDA",
+                style = NocturnusTypography.labelSmall,
+                color = BrandPink,
+                maxLines = 1,
+            )
+            Text(
+                text = "Descobertas da Semana",
+                style = NocturnusTypography.titleMedium,
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = NocturnusTypography.labelMedium,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Icon(
+            painter = painterResource(NocturnusIcons.CaretRightBold),
+            contentDescription = null,
+            tint = TextSecondary,
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
