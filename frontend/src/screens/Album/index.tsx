@@ -1,17 +1,32 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { Album, Artist } from "../Home";
 import "./styles.css";
 import * as Ph from "phosphor-react";
 import { useParams, useNavigate } from "react-router-dom";
 import { PlaylistContext } from "../../context/PlaylistContext";
-import { deleteAlbum, getAlbum, getAlbumTracks } from "../../api/client";
+import {
+  deleteAlbum,
+  downloadLibraryTrack,
+  getAlbum,
+  getAlbumTracks,
+} from "../../api/client";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
+
+export type TrackDownloadStatus =
+  | "none"
+  | "queued"
+  | "downloading"
+  | "failed"
+  | "completed";
 
 export type Track = {
   id: string;
   title: string;
-  filePath: string;
+  filePath: string | null;
+  discNumber?: number;
+  isDownloaded?: boolean;
+  downloadStatus?: TrackDownloadStatus;
   trackNumber: number;
   duration: number;
   fileSize: number | null;
@@ -47,6 +62,41 @@ export function AlbumComponent() {
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
+  const [submittingTrackIds, setSubmittingTrackIds] = useState<
+    Record<string, boolean>
+  >({});
+
+  const playableTracks = useMemo(
+    () => tracks.filter((t) => Boolean(t.filePath)),
+    [tracks],
+  );
+
+  const discGroups = useMemo(() => {
+    const map = new Map<number, Track[]>();
+    for (const t of tracks) {
+      const disc = t.discNumber && t.discNumber >= 1 ? t.discNumber : 1;
+      const arr = map.get(disc);
+      if (arr) arr.push(t);
+      else map.set(disc, [t]);
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([discNumber, items]) => ({ discNumber, tracks: items }));
+  }, [tracks]);
+
+  const hasMultipleDiscs = discGroups.length > 1;
+
+  const hasActiveDownloads = useMemo(
+    () =>
+      tracks.some(
+        (t) =>
+          !t.filePath &&
+          (Boolean(submittingTrackIds[t.id]) ||
+            t.downloadStatus === "queued" ||
+            t.downloadStatus === "downloading"),
+      ),
+    [tracks, submittingTrackIds],
+  );
 
   const handleFetchAlbum = async () => {
     const album = await getAlbum(albumId as string);
@@ -56,6 +106,19 @@ export function AlbumComponent() {
   const handleFetchItems = async () => {
     const tracks = await getAlbumTracks(albumId as string);
     setTracks(tracks);
+  };
+
+  const handleDownloadTrack = async (track: Track) => {
+    if (track.filePath || submittingTrackIds[track.id]) return;
+    setSubmittingTrackIds((prev) => ({ ...prev, [track.id]: true }));
+    try {
+      await downloadLibraryTrack(track.id);
+      await handleFetchItems();
+    } catch (err) {
+      console.error("Erro ao enfileirar download da faixa:", err);
+    } finally {
+      setSubmittingTrackIds((prev) => ({ ...prev, [track.id]: false }));
+    }
   };
 
   const handleDeleteAlbum = async () => {
@@ -103,7 +166,15 @@ export function AlbumComponent() {
     handleFetchItems();
   }, [albumId]);
 
-  if (!tracks.length || !album) return null;
+  useEffect(() => {
+    if (!hasActiveDownloads || !albumId) return;
+    const timer = setInterval(() => {
+      handleFetchItems().catch(() => {});
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [hasActiveDownloads, albumId]);
+
+  if (!album) return null;
 
   return (
     <section className="album-component">
@@ -149,8 +220,9 @@ export function AlbumComponent() {
             <button
               className="play-album-button"
               title="Tocar álbum"
+              disabled={playableTracks.length === 0}
               onClick={() =>
-                playAlbum(tracks, false, { type: "album", id: albumId })
+                playAlbum(playableTracks, false, { type: "album", id: albumId })
               }
             >
               <Ph.Play size={24} weight="fill" />
@@ -158,8 +230,9 @@ export function AlbumComponent() {
             <button
               className="album-icon-button"
               title="Ordem aleatória"
+              disabled={playableTracks.length === 0}
               onClick={() =>
-                playAlbum(tracks, true, { type: "album", id: albumId })
+                playAlbum(playableTracks, true, { type: "album", id: albumId })
               }
             >
               <Ph.Shuffle size={24} weight="bold" />
@@ -173,18 +246,22 @@ export function AlbumComponent() {
                 </button>
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="left">
-                <DropdownMenu.Item
-                  icon={<Ph.Plus size={18} weight="bold" />}
-                  onClick={() => handleOpenPlaylistModal(tracks)}
-                >
-                  Adicionar à playlist
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  icon={<Ph.Queue size={18} weight="bold" />}
-                  onClick={() => addToQueue(tracks)}
-                >
-                  Adicionar à fila
-                </DropdownMenu.Item>
+                {playableTracks.length > 0 && (
+                  <>
+                    <DropdownMenu.Item
+                      icon={<Ph.Plus size={18} weight="bold" />}
+                      onClick={() => handleOpenPlaylistModal(playableTracks)}
+                    >
+                      Adicionar à playlist
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      icon={<Ph.Queue size={18} weight="bold" />}
+                      onClick={() => addToQueue(playableTracks)}
+                    >
+                      Adicionar à fila
+                    </DropdownMenu.Item>
+                  </>
+                )}
                 <DropdownMenu.Item
                   icon={<Ph.Trash size={18} weight="bold" />}
                   onClick={handleDeleteAlbum}
@@ -201,113 +278,216 @@ export function AlbumComponent() {
 
       {/* Lista de Faixas */}
       <div className="album-tracklist">
-        {tracks.map((item, index) => {
-          const isCurrentlyPlaying =
-            playing?.id === item.id &&
-            playbackSource?.type === "album" &&
-            playbackSource?.id === albumId;
-          const isHovered = hoveredTrackId === item.id;
-          const isFav = isFavorite(item.id);
+        {discGroups.map((group) => (
+          <div key={group.discNumber} className="album-disc-group">
+            {hasMultipleDiscs && (
+              <div className="album-disc-header">
+                <Ph.Disc size={16} weight="bold" />
+                <span>Disco {group.discNumber}</span>
+              </div>
+            )}
+            {group.tracks.map((item, index) => {
+              const isPlayable = Boolean(item.filePath);
+              const effectiveStatus = submittingTrackIds[item.id]
+                ? "queued"
+                : item.downloadStatus || (isPlayable ? "completed" : "none");
+              const isBusy =
+                effectiveStatus === "queued" ||
+                effectiveStatus === "downloading";
+              const isFailed = effectiveStatus === "failed";
+              const isCurrentlyPlaying =
+                isPlayable &&
+                playing?.id === item.id &&
+                playbackSource?.type === "album" &&
+                playbackSource?.id === albumId;
+              const isHovered = isPlayable && hoveredTrackId === item.id;
+              const isFav = isFavorite(item.id);
+              const playableIdx = isPlayable
+                ? playableTracks.findIndex((t) => t.id === item.id)
+                : -1;
 
-          return (
-            <div
-              key={item.id}
-              className={`track-row ${isCurrentlyPlaying ? "active" : ""}`}
-              onMouseEnter={() => setHoveredTrackId(item.id)}
-              onMouseLeave={() => setHoveredTrackId(null)}
-              onClick={() =>
-                playTrackInList(tracks, index, { type: "album", id: albumId })
-              }
-            >
-              {/* Número / Play Icon */}
-              <div className="track-number-col">
-                {isHovered || isCurrentlyPlaying ? (
-                  <button
-                    className="track-play-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      playTrackInList(tracks, index, {
+              return (
+                <div
+                  key={item.id}
+                  className={`track-row ${isCurrentlyPlaying ? "active" : ""} ${!isPlayable ? "track-row-unplayable" : ""}`}
+                  onMouseEnter={() => {
+                    if (isPlayable) setHoveredTrackId(item.id);
+                  }}
+                  onMouseLeave={() => setHoveredTrackId(null)}
+                  onClick={() => {
+                    if (isPlayable && playableIdx >= 0) {
+                      playTrackInList(playableTracks, playableIdx, {
                         type: "album",
                         id: albumId,
                       });
-                    }}
-                  >
-                    <Ph.Play size={16} weight="fill" />
-                  </button>
-                ) : (
-                  <span className="track-index">
-                    {item.trackNumber || index + 1}
-                  </span>
-                )}
-              </div>
-
-              {/* Título e Artista */}
-              <div className="track-main-info">
-                <p
-                  className={`track-title ${isCurrentlyPlaying ? "highlight" : ""}`}
-                >
-                  {item.title}
-                </p>
-                <p className="track-artist">
-                  {item.artist.name?.replace(/\//g, ", ")}
-                </p>
-              </div>
-
-              {/* Ações da Faixa: Duração (MM:SS), 3 Pontos (...), Coração (<3) */}
-              <div className="track-side-actions">
-                {/* Tempo MM:SS */}
-                <span className="track-duration">
-                  {formatTrackDuration(item.duration)}
-                </span>
-
-                {/* 3 Pontos da Faixa */}
-                <DropdownMenu>
-                  <DropdownMenu.Trigger>
-                    <button className="track-more-btn" title="Mais opções">
-                      <Ph.DotsThree size={24} weight="bold" />
-                    </button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="right">
-                    <DropdownMenu.Item
-                      icon={<Ph.Plus size={18} weight="bold" />}
-                      onClick={() => handleOpenPlaylistModal([item])}
-                    >
-                      Adicionar à playlist
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={<Ph.Heart size={18} weight="bold" />}
-                      onClick={() => toggleFavorite(item.id)}
-                    >
-                      {isFav
-                        ? "Remover das músicas favoritas"
-                        : "Adicionar às músicas favoritas"}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={<Ph.Queue size={18} weight="bold" />}
-                      onClick={() => addToQueue(item)}
-                    >
-                      Adicionar à fila
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu>
-
-                {/* Botão de Favorito (Coração) */}
-                <button
-                  className={`track-fav-btn ${isFav ? "favorited" : ""}`}
-                  title={
-                    isFav ? "Remover dos favoritos" : "Salvar nos favoritos"
-                  }
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFavorite(item.id);
+                    }
                   }}
                 >
-                  <Ph.Heart size={24} weight={isFav ? "fill" : "bold"} />
-                </button>
-              </div>
-            </div>
-          );
-        })}
+                  {/* Número / Play Icon */}
+                  <div
+                    className={`track-number-col ${!isPlayable ? "track-muted" : ""}`}
+                  >
+                    {isPlayable && (isHovered || isCurrentlyPlaying) ? (
+                      <button
+                        className="track-play-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (playableIdx >= 0) {
+                            playTrackInList(playableTracks, playableIdx, {
+                              type: "album",
+                              id: albumId,
+                            });
+                          }
+                        }}
+                      >
+                        <Ph.Play size={16} weight="fill" />
+                      </button>
+                    ) : (
+                      <span className="track-index">
+                        {item.trackNumber || index + 1}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Título e Artista */}
+                  <div
+                    className={`track-main-info ${!isPlayable ? "track-muted" : ""}`}
+                  >
+                    <p
+                      className={`track-title ${isCurrentlyPlaying ? "highlight" : ""}`}
+                    >
+                      {item.title}
+                    </p>
+                    <p className="track-artist">
+                      {item.artist.name?.replace(/\//g, ", ")}
+                    </p>
+                  </div>
+
+                  {/* Ações da Faixa */}
+                  <div className="track-side-actions">
+                    <span
+                      className={`track-duration ${!isPlayable ? "track-muted" : ""}`}
+                    >
+                      {formatTrackDuration(item.duration)}
+                    </span>
+
+                    {!isPlayable ? (
+                      <>
+                        <button
+                          className="track-server-download-btn"
+                          disabled={isBusy}
+                          title={
+                            isBusy
+                              ? "Baixando no servidor..."
+                              : isFailed
+                                ? "Tentar baixar novamente"
+                                : "Baixar no servidor"
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDownloadTrack(item);
+                          }}
+                        >
+                          {isBusy ? (
+                            <Ph.Clock size={20} weight="bold" color="#888888" />
+                          ) : isFailed ? (
+                            <Ph.WarningCircle
+                              size={20}
+                              weight="bold"
+                              color="#888888"
+                            />
+                          ) : (
+                            <Ph.DownloadSimple size={20} weight="bold" />
+                          )}
+                        </button>
+
+                        <DropdownMenu>
+                          <DropdownMenu.Trigger>
+                            <button
+                              className="track-more-btn"
+                              title="Mais opções"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <Ph.DotsThree size={24} weight="bold" />
+                            </button>
+                          </DropdownMenu.Trigger>
+                          <DropdownMenu.Content align="right">
+                            <DropdownMenu.Item
+                              icon={<Ph.DownloadSimple size={18} weight="bold" />}
+                              disabled={isBusy}
+                              onClick={() => handleDownloadTrack(item)}
+                            >
+                              {isBusy
+                                ? "Baixando..."
+                                : isFailed
+                                  ? "Tentar baixar novamente"
+                                  : "Baixar no servidor"}
+                            </DropdownMenu.Item>
+                          </DropdownMenu.Content>
+                        </DropdownMenu>
+                      </>
+                    ) : (
+                      <>
+                        {/* 3 Pontos da Faixa */}
+                        <DropdownMenu>
+                          <DropdownMenu.Trigger>
+                            <button
+                              className="track-more-btn"
+                              title="Mais opções"
+                            >
+                              <Ph.DotsThree size={24} weight="bold" />
+                            </button>
+                          </DropdownMenu.Trigger>
+                          <DropdownMenu.Content align="right">
+                            <DropdownMenu.Item
+                              icon={<Ph.Plus size={18} weight="bold" />}
+                              onClick={() => handleOpenPlaylistModal([item])}
+                            >
+                              Adicionar à playlist
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                              icon={<Ph.Heart size={18} weight="bold" />}
+                              onClick={() => toggleFavorite(item.id)}
+                            >
+                              {isFav
+                                ? "Remover das músicas favoritas"
+                                : "Adicionar às músicas favoritas"}
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                              icon={<Ph.Queue size={18} weight="bold" />}
+                              onClick={() => addToQueue(item)}
+                            >
+                              Adicionar à fila
+                            </DropdownMenu.Item>
+                          </DropdownMenu.Content>
+                        </DropdownMenu>
+
+                        {/* Botão de Favorito (Coração) */}
+                        <button
+                          className={`track-fav-btn ${isFav ? "favorited" : ""}`}
+                          title={
+                            isFav
+                              ? "Remover dos favoritos"
+                              : "Salvar nos favoritos"
+                          }
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleFavorite(item.id);
+                          }}
+                        >
+                          <Ph.Heart
+                            size={24}
+                            weight={isFav ? "fill" : "bold"}
+                          />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ))}
       </div>
 
       {/* Modal Adicionar à Playlist (Figma Node 190:663 / Group 69) */}

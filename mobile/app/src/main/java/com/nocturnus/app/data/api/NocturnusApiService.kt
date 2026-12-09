@@ -192,6 +192,9 @@ interface NocturnusApiService {
         @Path("trackId") trackId: String,
     ): Response<JsonObject>
 
+    @POST("api/tracks/{id}/download")
+    suspend fun downloadLibraryTrack(@Path("id") trackId: String): Response<JsonObject>
+
     @GET("api/radio/artist/{artistId}")
     suspend fun getArtistRadio(@Path("artistId") artistId: String): Response<JsonObject>
 

@@ -100,11 +100,10 @@ function enrichExternalResults(
         `SELECT al.id, al.title, ar.name as artist_name
          FROM albums al
          JOIN artists ar ON ar.id = al.artist_id
-         WHERE al.origin = 'library'
-           AND LOWER(TRIM(al.title)) IN (${placeholders})
+         WHERE LOWER(TRIM(al.title)) IN (${placeholders})
            AND EXISTS (
              SELECT 1 FROM tracks t
-             WHERE t.album_id = al.id AND t.file_path IS NOT NULL AND t.origin = 'library'
+             WHERE t.album_id = al.id AND t.file_path IS NOT NULL
            )`,
       )
       .all(...albumTitles) as Array<{
@@ -174,7 +173,6 @@ function enrichExternalResults(
          JOIN albums al ON al.id = t.album_id
          JOIN artists ar ON ar.id = al.artist_id
          WHERE t.file_path IS NOT NULL
-           AND t.origin = 'library'
            AND (${conditions.join(" OR ")})`,
       )
       .all(...params) as Array<{
@@ -272,19 +270,17 @@ export async function searchRoutes(app: FastifyInstance) {
                ELSE 4
              END AS priority
            FROM artists ar
-           WHERE ar.origin = 'library'
-             AND (
+           WHERE (
                LOWER(ar.name) LIKE LOWER(?)
                OR EXISTS (
                  SELECT 1 FROM albums al
-                 WHERE al.artist_id = ar.id AND al.origin = 'library' AND LOWER(al.title) LIKE LOWER(?)
+                 WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
                )
                OR EXISTS (
                  SELECT 1 FROM tracks t
                  JOIN albums al ON al.id = t.album_id
                  WHERE al.artist_id = ar.id
                    AND t.file_path IS NOT NULL
-                   AND t.origin = 'library'
                    AND LOWER(t.title) LIKE LOWER(?)
                )
              )
@@ -303,10 +299,9 @@ export async function searchRoutes(app: FastifyInstance) {
              END AS priority
            FROM albums al
            JOIN artists ar ON ar.id = al.artist_id
-           WHERE al.origin = 'library'
-             AND EXISTS (
+           WHERE EXISTS (
                SELECT 1 FROM tracks t2
-               WHERE t2.album_id = al.id AND t2.file_path IS NOT NULL AND t2.origin = 'library'
+               WHERE t2.album_id = al.id AND t2.file_path IS NOT NULL
              )
              AND (
                LOWER(al.title) LIKE LOWER(?)
@@ -338,7 +333,6 @@ export async function searchRoutes(app: FastifyInstance) {
            JOIN albums al ON al.id = t.album_id
            JOIN artists ar ON ar.id = al.artist_id
            WHERE t.file_path IS NOT NULL
-             AND t.origin = 'library'
              AND (
                LOWER(t.title) LIKE LOWER(?)
                OR LOWER(al.title) LIKE LOWER(?)

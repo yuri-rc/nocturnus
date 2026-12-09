@@ -8,8 +8,8 @@ export async function artistRoutes(app: FastifyInstance) {
     const db = getDb(),
       lim = Math.min(parseInt(limit) || 20, 100),
       off = parseInt(offset) || 0;
-    let sql = "SELECT * FROM artists WHERE origin = 'library'",
-      cs = "SELECT COUNT(*) as total FROM artists WHERE origin = 'library'",
+    let sql = "SELECT * FROM artists WHERE 1=1",
+      cs = "SELECT COUNT(*) as total FROM artists WHERE 1=1",
       p: any[] = [];
     if (search) {
       sql += " AND name LIKE ?";
@@ -35,7 +35,13 @@ export async function artistRoutes(app: FastifyInstance) {
     return {
       albums: getDb()
         .prepare(
-          "SELECT * FROM albums WHERE artist_id = ? AND origin = 'library' ORDER BY year DESC, title",
+          `SELECT al.*,
+                  (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
+                  (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NOT NULL) AS downloaded_tracks,
+                  MAX(1, (SELECT COUNT(DISTINCT COALESCE(t.disc_number, 1)) FROM tracks t WHERE t.album_id = al.id)) AS disc_count
+           FROM albums al
+           WHERE al.artist_id = ?
+           ORDER BY al.year DESC, al.title`,
         )
         .all(id),
     };
@@ -95,7 +101,7 @@ export async function artistRoutes(app: FastifyInstance) {
       return {
         query: q,
         results: db
-          .prepare("SELECT * FROM artists WHERE origin = 'library' AND name LIKE ? LIMIT 20")
+          .prepare("SELECT * FROM artists WHERE name LIKE ? LIMIT 20")
           .all(`%${q}%`),
         source: "local",
       };

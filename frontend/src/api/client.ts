@@ -326,7 +326,11 @@ export function mapTrack(
   return {
     id: t.id,
     title: t.title,
-    filePath: t.file_path || "",
+    filePath: t.file_path ?? null,
+    discNumber: Number(t.disc_number) >= 1 ? Number(t.disc_number) : 1,
+    isDownloaded: Boolean(t.file_path),
+    downloadStatus:
+      t.download_status || (t.file_path ? "completed" : "none"),
     trackNumber: t.track_number || 0,
     duration: t.duration || 0,
     fileSize: t.file_size ?? null,
@@ -1311,6 +1315,13 @@ export async function downloadReleaseTrack(
 ): Promise<any> {
   const { data } = await http.post(
     `/api/releases/${encodeURIComponent(releaseId)}/tracks/${encodeURIComponent(trackId)}/download`,
+  );
+  return data;
+}
+
+export async function downloadLibraryTrack(trackId: string): Promise<any> {
+  const { data } = await http.post(
+    `/api/tracks/${encodeURIComponent(trackId)}/download`,
   );
   return data;
 }

@@ -1018,6 +1018,8 @@ class PlaybackManager private constructor(
             .build()
     }
 
+    private fun canEnqueueTrack(t: Track): Boolean = isStubTrack(t) || t.isPlayable
+
     fun playTrack(
         track: Track,
         contextQueue: List<Track> = listOf(track),
@@ -1025,12 +1027,14 @@ class PlaybackManager private constructor(
         source: PlaybackSource? = null,
         preserveShuffleSnapshot: Boolean = false,
     ) {
+        if (!canEnqueueTrack(track)) return
         if (!preserveShuffleSnapshot) {
             originalQueueSnapshot = null
             _shuffleEnabled.value = false
         }
-        val list = if (contextQueue.isEmpty()) listOf(track) else contextQueue
-        val initialIndex = if (startIndex in list.indices) {
+        val filteredQueue = contextQueue.filter(::canEnqueueTrack)
+        val list = if (filteredQueue.isEmpty()) listOf(track) else filteredQueue
+        val initialIndex = if (startIndex in list.indices && list[startIndex].id == track.id) {
             startIndex
         } else {
             list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
@@ -1080,10 +1084,11 @@ class PlaybackManager private constructor(
     }
 
     fun playShuffle(tracks: List<Track>, source: PlaybackSource? = null) {
-        if (tracks.isEmpty()) return
-        originalQueueSnapshot = tracks
+        val playable = tracks.filter(::canEnqueueTrack)
+        if (playable.isEmpty()) return
+        originalQueueSnapshot = playable
         _shuffleEnabled.value = true
-        val shuffled = tracks.shuffled()
+        val shuffled = playable.shuffled()
         playTrack(
             track = shuffled.first(),
             contextQueue = shuffled,
@@ -1332,6 +1337,7 @@ class PlaybackManager private constructor(
     }
 
     fun addToQueue(track: Track) {
+        if (!canEnqueueTrack(track)) return
         val updated = _queue.value + track
         _queue.value = updated
         if (isController) {
@@ -1344,8 +1350,9 @@ class PlaybackManager private constructor(
     }
 
     fun addAllToQueue(tracks: List<Track>) {
-        if (tracks.isEmpty()) return
-        val updated = _queue.value + tracks
+        val playable = tracks.filter(::canEnqueueTrack)
+        if (playable.isEmpty()) return
+        val updated = _queue.value + playable
         _queue.value = updated
         if (isController) {
             wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to updated.map { it.id }))

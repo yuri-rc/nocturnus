@@ -160,6 +160,9 @@ class NocturnusRepository {
         val id = json.optString("id")
         val title = json.optString("title", "Faixa")
         val filePath = json.optNullableString("file_path")
+        val discNumber = (json.optNullableInt("disc_number") ?: 1).coerceAtLeast(1)
+        val downloadStatus = json.optNullableString("download_status")
+            ?: if (!filePath.isNullOrBlank()) "completed" else "none"
         val trackNumber = json.optNullableInt("track_number")
         val duration = json.optDouble("duration", 0.0)
         val fileSize = json.optNullableLong("file_size")
@@ -210,6 +213,8 @@ class NocturnusRepository {
             id = id,
             title = title,
             filePath = filePath,
+            discNumber = discNumber,
+            downloadStatus = downloadStatus,
             trackNumber = trackNumber,
             duration = duration,
             fileSize = fileSize,
@@ -315,6 +320,13 @@ class NocturnusRepository {
         if (!AppDependencies.isOfflineInitialized) return emptyList()
         return AppDependencies.offlineDb.getCollectionTracks(OfflineTargetType.ALBUM.name, albumId)
             .map { it.toTrack() }
+            .sortedWith(
+                compareBy<Track>(
+                    { it.discNumber.coerceAtLeast(1) },
+                    { it.trackNumber ?: 9999 },
+                    { it.title.lowercase() }
+                )
+            )
     }
 
     suspend fun getAlbumTracks(albumId: String): List<Track> = withContext(Dispatchers.IO) {
@@ -2251,6 +2263,19 @@ class NocturnusRepository {
             if (!isReachable()) return@withContext false
             try {
                 val res = api.downloadReleaseTrack(releaseId, trackId)
+                markSuccess()
+                res.isSuccessful
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
+                false
+            }
+        }
+
+    suspend fun downloadLibraryTrack(trackId: String): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!isReachable()) return@withContext false
+            try {
+                val res = api.downloadLibraryTrack(trackId)
                 markSuccess()
                 res.isSuccessful
             } catch (e: Exception) {

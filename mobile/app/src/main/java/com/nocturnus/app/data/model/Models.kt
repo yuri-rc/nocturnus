@@ -23,6 +23,8 @@ data class Track(
     @SerializedName("id") val id: String,
     @SerializedName("title") val title: String,
     @SerializedName("filePath") val filePath: String? = null,
+    @SerializedName("discNumber") val discNumber: Int = 1,
+    @SerializedName("downloadStatus") val downloadStatus: String? = null,
     @SerializedName("trackNumber") val trackNumber: Int? = null,
     @SerializedName("duration") val duration: Double? = null,
     @SerializedName("fileSize") val fileSize: Long? = null,
@@ -39,6 +41,9 @@ data class Track(
     @SerializedName("lyrics") val lyrics: String? = null,
     @SerializedName("lyricsSynced") val lyricsSynced: Boolean? = null
 ) {
+    val isPlayable: Boolean
+        get() = !filePath.isNullOrBlank()
+
     val displayArtist: String
         get() = artist?.name ?: album?.artist?.name ?: "Desconhecido"
 

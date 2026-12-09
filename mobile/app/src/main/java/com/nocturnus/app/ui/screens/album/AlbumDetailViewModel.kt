@@ -7,16 +7,40 @@ import com.nocturnus.app.data.model.Album
 import com.nocturnus.app.data.model.Track
 import com.nocturnus.app.data.repository.NocturnusRepository
 import com.nocturnus.app.ui.AppDependencies
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+data class DiscGroup(
+    val discNumber: Int,
+    val tracks: List<Track>,
+)
+
+fun groupTracksByDisc(tracks: List<Track>): List<DiscGroup> {
+    if (tracks.isEmpty()) return emptyList()
+    val grouped = linkedMapOf<Int, MutableList<Track>>()
+    for (track in tracks) {
+        val disc = track.discNumber.coerceAtLeast(1)
+        grouped.getOrPut(disc) { mutableListOf() }.add(track)
+    }
+    return grouped.entries
+        .sortedBy { it.key }
+        .map { (disc, list) -> DiscGroup(discNumber = disc, tracks = list) }
+}
+
+fun filterPlayableTracks(tracks: List<Track>): List<Track> =
+    tracks.filter { it.isPlayable }
 
 data class AlbumDetailUiState(
     val album: Album? = null,
     val tracks: List<Track> = emptyList(),
     val filterQuery: String = "",
     val isLoading: Boolean = true,
+    val submittingTrackIds: Set<String> = emptySet(),
 ) {
     val filteredTracks: List<Track>
         get() {
@@ -27,6 +51,24 @@ data class AlbumDetailUiState(
                     track.displayArtist.lowercase().contains(q)
             }
         }
+
+    val discGroups: List<DiscGroup>
+        get() = groupTracksByDisc(filteredTracks)
+
+    val hasMultipleDiscs: Boolean
+        get() = groupTracksByDisc(tracks).size > 1
+
+    val playableTracks: List<Track>
+        get() = filterPlayableTracks(tracks)
+
+    val hasActiveDownloads: Boolean
+        get() = tracks.any { track ->
+            !track.isPlayable && (
+                submittingTrackIds.contains(track.id) ||
+                    track.downloadStatus == "queued" ||
+                    track.downloadStatus == "downloading"
+                )
+        }
 }
 
 class AlbumDetailViewModel(
@@ -36,6 +78,7 @@ class AlbumDetailViewModel(
 
     private val _uiState = MutableStateFlow(AlbumDetailUiState())
     val uiState: StateFlow<AlbumDetailUiState> = _uiState.asStateFlow()
+    private var pollingJob: Job? = null
 
     init {
         load()
@@ -50,11 +93,66 @@ class AlbumDetailViewModel(
                 tracks = tracks,
                 isLoading = false,
             )
+            syncPolling()
+        }
+    }
+
+    fun refreshSilent() {
+        viewModelScope.launch {
+            val (album, tracks) = repository.getAlbumWithTracks(albumId)
+            _uiState.value = _uiState.value.copy(
+                album = album ?: _uiState.value.album,
+                tracks = tracks,
+            )
+            syncPolling()
+        }
+    }
+
+    fun downloadTrackOnServer(trackId: String, onFeedback: (String) -> Unit = {}) {
+        if (_uiState.value.submittingTrackIds.contains(trackId)) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                submittingTrackIds = _uiState.value.submittingTrackIds + trackId,
+            )
+            val ok = repository.downloadLibraryTrack(trackId)
+            _uiState.value = _uiState.value.copy(
+                submittingTrackIds = _uiState.value.submittingTrackIds - trackId,
+            )
+            if (ok) {
+                onFeedback("Faixa adicionada à fila do servidor")
+                refreshSilent()
+            } else {
+                onFeedback("Não foi possível enfileirar o download")
+            }
+        }
+    }
+
+    private fun syncPolling() {
+        if (_uiState.value.hasActiveDownloads) {
+            if (pollingJob?.isActive == true) return
+            pollingJob = viewModelScope.launch {
+                while (isActive && _uiState.value.hasActiveDownloads) {
+                    delay(5000L)
+                    val (album, tracks) = repository.getAlbumWithTracks(albumId)
+                    _uiState.value = _uiState.value.copy(
+                        album = album ?: _uiState.value.album,
+                        tracks = tracks,
+                    )
+                }
+            }
+        } else {
+            pollingJob?.cancel()
+            pollingJob = null
         }
     }
 
     fun onFilterChange(query: String) {
         _uiState.value = _uiState.value.copy(filterQuery = query)
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        pollingJob?.cancel()
     }
 
     companion object {
