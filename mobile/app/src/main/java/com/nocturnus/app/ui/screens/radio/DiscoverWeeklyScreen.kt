@@ -175,7 +175,8 @@ fun DiscoverWeeklyScreen(
                                         ContextMenuTarget.RadioTarget(
                                             title = "Descobertas da Semana",
                                             subtitle = "${tracks.size} músicas",
-                                            coverUrl = covers.firstOrNull(),
+                                            coverUrl = primarySrc ?: covers.firstOrNull(),
+                                            covers = covers,
                                             tracks = tracks,
                                             canRefresh = false,
                                             canSavePlaylist = isServerReachable && !state.isSavingPlaylist && tracks.isNotEmpty(),
