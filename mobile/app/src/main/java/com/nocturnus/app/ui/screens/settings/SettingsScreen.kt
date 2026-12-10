@@ -14,12 +14,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -27,52 +33,88 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
 import com.nocturnus.app.ui.theme.BrandPink
+import com.nocturnus.app.ui.theme.BrandPurple
 import com.nocturnus.app.ui.theme.NocturnusTypography
 import com.nocturnus.app.ui.theme.SurfaceElevated
 import com.nocturnus.app.ui.theme.TextPrimary
 import com.nocturnus.app.ui.theme.TextSecondary
+import kotlinx.coroutines.launch
 
 private enum class SettingsSection {
     RADIO,
+    SERVER,
 }
 
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    openServerSectionDirectly: Boolean = false,
+    onServerUrlChanged: (() -> Unit)? = null,
     viewModel: SettingsViewModel = viewModel(),
 ) {
-    ObserveScreenRevalidation(
-        domains = SettingsViewModel.DOMAINS,
-        onRevalidate = { viewModel.revalidateIfNeeded() },
-    )
+    if (!openServerSectionDirectly) {
+        ObserveScreenRevalidation(
+            domains = SettingsViewModel.DOMAINS,
+            onRevalidate = { viewModel.revalidateIfNeeded() },
+        )
+    }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var selectedSection by remember { mutableStateOf<SettingsSection?>(null) }
+    val currentBaseUrl by ApiClient.baseUrlFlow.collectAsStateWithLifecycle()
+    var selectedSection by remember(openServerSectionDirectly) {
+        mutableStateOf(if (openServerSectionDirectly) SettingsSection.SERVER else null)
+    }
+
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val serverFocusRequester = remember { FocusRequester() }
+    var serverDraft by remember(currentBaseUrl) { mutableStateOf(currentBaseUrl.trimEnd('/')) }
+    var isServerFocused by remember { mutableStateOf(false) }
+    var isTestingServer by remember { mutableStateOf(false) }
+    var isSavingServer by remember { mutableStateOf(false) }
+    var serverFeedback by remember { mutableStateOf("") }
+    var serverFeedbackOk by remember { mutableStateOf(false) }
 
     BackHandler(enabled = selectedSection != null) {
-        selectedSection = null
+        if (openServerSectionDirectly) {
+            onBack()
+        } else {
+            selectedSection = null
+        }
     }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundBase)
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -92,7 +134,7 @@ fun SettingsScreen(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {
-                                if (selectedSection != null) {
+                                if (selectedSection != null && !openServerSectionDirectly) {
                                     selectedSection = null
                                 } else {
                                     onBack()
@@ -111,6 +153,7 @@ fun SettingsScreen(
                 Text(
                     text = when (selectedSection) {
                         SettingsSection.RADIO -> "Rádio e recomendações"
+                        SettingsSection.SERVER -> "Servidor"
                         null -> "Configurações"
                     },
                     style = NocturnusTypography.headlineMedium,
@@ -171,6 +214,259 @@ fun SettingsScreen(
                             tint = TextSecondary,
                             modifier = Modifier.size(18.dp),
                         )
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    serverDraft = currentBaseUrl.trimEnd('/')
+                                    serverFeedback = ""
+                                    serverFeedbackOk = false
+                                    selectedSection = SettingsSection.SERVER
+                                },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.LinkBold),
+                            contentDescription = null,
+                            tint = BrandPink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Servidor",
+                                style = NocturnusTypography.titleMedium,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = currentBaseUrl.trimEnd('/'),
+                                style = NocturnusTypography.bodyMedium,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            painter = painterResource(NocturnusIcons.CaretRightBold),
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        } else if (selectedSection == SettingsSection.SERVER) {
+            item(key = "server_section_header") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Endereço do servidor",
+                        style = NocturnusTypography.titleLarge,
+                        color = TextPrimary,
+                    )
+                    Text(
+                        text = "Informe o IP ou domínio e a porta do seu servidor Nocturnus (LAN ou Tailscale).",
+                        style = NocturnusTypography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                }
+            }
+
+            item(key = "server_form_card") {
+                val normalizedDraft = ApiClient.normalizeBaseUrl(serverDraft)
+                val isServerBusy = isTestingServer || isSavingServer
+                val canSave = normalizedDraft != null && !isServerBusy
+                val canTest = serverDraft.isNotBlank() && !isServerBusy
+
+                fun testConnectionOnly() {
+                    if (!canTest) return
+                    focusManager.clearFocus()
+                    scope.launch {
+                        isTestingServer = true
+                        serverFeedback = ""
+                        serverFeedbackOk = false
+                        val result = ApiClient.testConnection(serverDraft)
+                        isTestingServer = false
+                        result.onSuccess { normalized ->
+                            serverDraft = normalized.trimEnd('/')
+                            serverFeedbackOk = true
+                            serverFeedback = "Servidor alcançável."
+                        }.onFailure { err ->
+                            serverFeedbackOk = false
+                            serverFeedback = if (err is IllegalArgumentException) {
+                                "Endereço inválido. Ex.: http://192.168.0.10:3000"
+                            } else {
+                                "Não foi possível conectar ao servidor."
+                            }
+                            serverFocusRequester.requestFocus()
+                        }
+                    }
+                }
+
+                fun saveAndConnect() {
+                    if (!canSave) return
+                    focusManager.clearFocus()
+                    scope.launch {
+                        isSavingServer = true
+                        serverFeedback = ""
+                        serverFeedbackOk = false
+                        val result = ApiClient.testConnection(serverDraft)
+                        isSavingServer = false
+                        result.onSuccess { normalized ->
+                            ApiClient.baseUrl = normalized
+                            serverDraft = normalized.trimEnd('/')
+                            serverFeedbackOk = true
+                            serverFeedback = "Servidor conectado."
+                            onServerUrlChanged?.invoke()
+                        }.onFailure { err ->
+                            serverFeedbackOk = false
+                            serverFeedback = if (err is IllegalArgumentException) {
+                                "Endereço inválido. Ex.: http://192.168.0.10:3000"
+                            } else {
+                                "Não foi possível conectar ao servidor."
+                            }
+                            serverFocusRequester.requestFocus()
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceElevated)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "URL do servidor",
+                            style = NocturnusTypography.labelMedium,
+                            color = TextSecondary,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(BackgroundBase)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isServerFocused) BrandPink else BorderSubtle,
+                                    shape = RoundedCornerShape(8.dp),
+                                )
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                painter = painterResource(NocturnusIcons.LinkBold),
+                                contentDescription = null,
+                                tint = if (isServerFocused) BrandPink else TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (serverDraft.isEmpty()) {
+                                    Text(
+                                        text = "http://localhost:3000",
+                                        style = NocturnusTypography.bodyMedium,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = serverDraft,
+                                    onValueChange = { input ->
+                                        serverDraft = input
+                                        if (serverFeedback.isNotEmpty()) {
+                                            serverFeedback = ""
+                                            serverFeedbackOk = false
+                                        }
+                                    },
+                                    singleLine = true,
+                                    textStyle = NocturnusTypography.bodyMedium.copy(color = TextPrimary),
+                                    cursorBrush = SolidColor(BrandPink),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Uri,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { saveAndConnect() },
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(serverFocusRequester)
+                                        .onFocusChanged { isServerFocused = it.isFocused },
+                                )
+                            }
+                        }
+
+                        if (serverFeedback.isNotEmpty()) {
+                            Text(
+                                text = serverFeedback,
+                                style = NocturnusTypography.labelSmall,
+                                color = if (serverFeedbackOk) BrandPink else TextSecondary,
+                                modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .alpha(if (canTest) 1f else 0.45f)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(SurfaceElevated)
+                                .border(1.dp, BorderSubtle, RoundedCornerShape(22.dp))
+                                .clickable(enabled = canTest) { testConnectionOnly() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (isTestingServer) "Testando..." else "Testar conexão",
+                                style = NocturnusTypography.bodyMedium,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .alpha(if (canSave) 1f else 0.45f)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Brush.horizontalGradient(listOf(BrandPink, BrandPurple)))
+                                .clickable(enabled = canSave) { saveAndConnect() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (isSavingServer) "Conectando..." else "Salvar e conectar",
+                                style = NocturnusTypography.bodyMedium,
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

@@ -61,7 +61,6 @@ import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.UserProfile
 import com.nocturnus.app.ui.components.ConfirmDeleteDialog
 import com.nocturnus.app.ui.components.ProfileAvatar
-import com.nocturnus.app.ui.components.ServerConfigSheet
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -78,19 +77,18 @@ fun ProfileSelectorScreen(
     activeProfileId: String?,
     onSelectProfile: (UserProfile) -> Unit,
     onDismiss: (() -> Unit)? = null,
-    onServerUrlChanged: (() -> Unit)? = null,
+    onOpenServerSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     viewModel: ProfileSelectorViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var isCreateSheetOpen by remember { mutableStateOf(false) }
-    var isServerSheetOpen by remember { mutableStateOf(false) }
     var isManaging by remember { mutableStateOf(false) }
     var pendingDeleteProfile by remember { mutableStateOf<UserProfile?>(null) }
     var newName by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        if (state.profiles.isNotEmpty()) {
+        if (state.profiles.isNotEmpty() || state.hasError) {
             viewModel.loadProfiles()
         }
     }
@@ -151,27 +149,6 @@ fun ProfileSelectorScreen(
                     contentScale = ContentScale.FillHeight,
                     modifier = Modifier.height(28.dp),
                 )
-
-                if (!isManaging) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterEnd)
-                            .size(44.dp)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { isServerSheetOpen = true },
-                            ),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        Icon(
-                            painter = painterResource(NocturnusIcons.LinkBold),
-                            contentDescription = "Configurar servidor",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
             }
 
             Spacer(modifier = Modifier.height(32.dp))
@@ -259,7 +236,7 @@ fun ProfileSelectorScreen(
                                 .height(44.dp)
                                 .clip(RoundedCornerShape(22.dp))
                                 .background(Brush.horizontalGradient(listOf(BrandPink, BrandPurple)))
-                                .clickable(onClick = { isServerSheetOpen = true })
+                                .clickable(onClick = { onOpenServerSettings?.invoke() })
                                 .padding(horizontal = 24.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -617,15 +594,5 @@ fun ProfileSelectorScreen(
                 }
             }
         }
-    }
-
-    if (isServerSheetOpen) {
-        ServerConfigSheet(
-            onDismiss = { isServerSheetOpen = false },
-            onSaved = {
-                onServerUrlChanged?.invoke()
-                viewModel.loadProfiles()
-            },
-        )
     }
 }

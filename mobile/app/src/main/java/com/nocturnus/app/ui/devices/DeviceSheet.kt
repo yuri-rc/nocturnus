@@ -46,9 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.ws.NocturnusWsClient
-import com.nocturnus.app.ui.components.ServerConfigSheet
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -66,8 +64,6 @@ import com.nocturnus.app.ui.theme.TextSecondary
 fun DeviceSheet(
     wsClient: NocturnusWsClient,
     onDismiss: () -> Unit,
-    isServerReachable: Boolean = true,
-    onServerUrlChanged: (() -> Unit)? = null,
 ) {
     val wsEnabled by wsClient.wsEnabled.collectAsStateWithLifecycle()
     val wsConnected by wsClient.isConnected.collectAsStateWithLifecycle()
@@ -76,13 +72,11 @@ fun DeviceSheet(
     val role by wsClient.role.collectAsStateWithLifecycle()
     val devices by wsClient.devices.collectAsStateWithLifecycle()
     val sessions by wsClient.sessions.collectAsStateWithLifecycle()
-    val currentBaseUrl by ApiClient.baseUrlFlow.collectAsStateWithLifecycle()
 
     var isEditingName by remember { mutableStateOf(false) }
     var draftName by remember(deviceName) { mutableStateOf(deviceName) }
     var currentSessionExpanded by remember { mutableStateOf(false) }
     var availableSessionsExpanded by remember { mutableStateOf(false) }
-    var isServerSheetOpen by remember { mutableStateOf(false) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
@@ -708,89 +702,8 @@ fun DeviceSheet(
                         }
                     }
                 }
-
-                HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(SurfaceElevated),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(NocturnusIcons.LinkBold),
-                            contentDescription = null,
-                            tint = if (isServerReachable) BrandPink else TextSecondary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Servidor",
-                            style = TextStyle(
-                                fontFamily = OutfitFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 14.sp,
-                                color = TextPrimary,
-                            ),
-                        )
-                        Text(
-                            text = currentBaseUrl.trimEnd('/'),
-                            style = TextStyle(
-                                fontFamily = OutfitFontFamily,
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 12.sp,
-                                color = TextSecondary,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(SurfaceElevated)
-                            .border(1.dp, BorderSubtle, RoundedCornerShape(999.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { isServerSheetOpen = true },
-                            )
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Alterar",
-                            style = TextStyle(
-                                fontFamily = OutfitFontFamily,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = TextPrimary,
-                            ),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(4.dp))
             }
         }
-    }
-
-    if (isServerSheetOpen) {
-        ServerConfigSheet(
-            onDismiss = { isServerSheetOpen = false },
-            onSaved = {
-                onServerUrlChanged?.invoke()
-            },
-        )
     }
 }
 

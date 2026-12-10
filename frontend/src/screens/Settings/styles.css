@@ -191,3 +191,91 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+.settings-server-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px;
+  border-radius: 12px;
+  background-color: #202020;
+  border: 1px solid #2a2a2a;
+}
+
+.settings-server-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-server-label {
+  font-family: "Outfit", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  color: #888888;
+}
+
+.settings-server-feedback {
+  margin: 2px 0 0 2px;
+  font-family: "Outfit", sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  color: #888888;
+}
+
+.settings-server-feedback.ok {
+  color: #fd59ca;
+}
+
+.settings-server-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.settings-server-primary-btn {
+  height: 44px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 22px;
+  background: linear-gradient(90deg, #fd59ca 0%, #9514d1 100%);
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.settings-server-primary-btn:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.settings-server-primary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.settings-server-secondary-btn {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 22px;
+  background-color: #202020;
+  border: 1px solid #2a2a2a;
+  color: #ffffff;
+  font-family: "Outfit", sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.settings-server-secondary-btn:hover:not(:disabled) {
+  background-color: #2a2a2a;
+}
+
+.settings-server-secondary-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
