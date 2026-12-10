@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useState } from "react";
 import * as Ph from "phosphor-react";
+import { useNavigate } from "react-router-dom";
 import logotype from "../../assets/nocturnus_logotype.svg";
 import {
   createUser,
@@ -11,16 +12,18 @@ import {
 import { ProfileContext } from "../../context/ProfileContext";
 import { ProfileAvatar } from "../../components/ProfileAvatar";
 import { Input } from "../../components/Input";
-import { ServerConfigModal } from "../../components/ServerConfigModal";
 import "./styles.css";
 
 export function ProfileSelector() {
+  const navigate = useNavigate();
   const {
     activeProfile,
     isSelectorOpen,
+    isConfiguringServer,
     selectProfile,
     clearActiveProfile,
     closeProfileSelector,
+    openServerSettingsFromSelector,
   } = useContext(ProfileContext);
 
   const [profiles, setProfiles] = useState<UserProfile[]>([]);
@@ -32,7 +35,6 @@ export function ProfileSelector() {
   const [newName, setNewName] = useState("");
   const [validationError, setValidationError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [isServerModalOpen, setIsServerModalOpen] = useState(false);
 
   const loadProfiles = async () => {
     if (profiles.length === 0) {
@@ -52,18 +54,18 @@ export function ProfileSelector() {
   };
 
   useEffect(() => {
-    if (isSelectorOpen) {
+    if (isSelectorOpen && !isConfiguringServer) {
       loadProfiles();
-    } else {
+    } else if (!isSelectorOpen) {
       setIsCreateOpen(false);
       setIsManaging(false);
       setNewName("");
       setValidationError("");
     }
-  }, [isSelectorOpen]);
+  }, [isSelectorOpen, isConfiguringServer]);
 
   useEffect(() => {
-    if (!isSelectorOpen) return;
+    if (!isSelectorOpen || isConfiguringServer) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (isCreateOpen) {
@@ -78,9 +80,9 @@ export function ProfileSelector() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isSelectorOpen, isCreateOpen, isManaging, activeProfile, closeProfileSelector]);
+  }, [isSelectorOpen, isConfiguringServer, isCreateOpen, isManaging, activeProfile, closeProfileSelector]);
 
-  if (!isSelectorOpen) return null;
+  if (!isSelectorOpen || isConfiguringServer) return null;
 
   const openCreateModal = () => {
     setNewName("");
@@ -174,7 +176,10 @@ export function ProfileSelector() {
               <button
                 type="button"
                 className="profile-server-primary-btn"
-                onClick={() => setIsServerModalOpen(true)}
+                onClick={() => {
+                  openServerSettingsFromSelector();
+                  navigate("/settings?section=server&from=profile");
+                }}
               >
                 Configurar servidor
               </button>
@@ -234,17 +239,6 @@ export function ProfileSelector() {
         )}
 
         <div className="profile-selector-footer-actions">
-          {!isManaging && (
-            <button
-              type="button"
-              className="profile-selector-secondary-btn profile-selector-server-btn"
-              title={getApiBase()}
-              onClick={() => setIsServerModalOpen(true)}
-            >
-              <Ph.Link size={15} weight="bold" />
-              <span>Servidor</span>
-            </button>
-          )}
           {!loading && !error && profiles.length > 0 && (
             <button
               type="button"
@@ -335,13 +329,6 @@ export function ProfileSelector() {
           </div>
         </div>
       )}
-      <ServerConfigModal
-        open={isServerModalOpen}
-        onClose={() => setIsServerModalOpen(false)}
-        onSaved={() => {
-          loadProfiles();
-        }}
-      />
     </div>
   );
 }

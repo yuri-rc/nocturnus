@@ -129,6 +129,7 @@ fun NocturnusMainScaffold(
 
     val activeProfile by ApiClient.activeProfile.collectAsStateWithLifecycle()
     var isProfileSelectorOpen by remember { mutableStateOf(false) }
+    var isServerSettingsFromProfileOpen by remember { mutableStateOf(false) }
     var activeRetrospectivePayload by remember { mutableStateOf<RetrospectivePayload?>(null) }
 
     fun showFeedback(message: String) {
@@ -186,19 +187,32 @@ fun NocturnusMainScaffold(
     }
 
     if (activeProfile == null) {
-        ProfileSelectorScreen(
-            activeProfileId = null,
-            onSelectProfile = { profile ->
-                ApiClient.setActiveProfile(profile)
-                repository.clearInMemoryCaches()
-                AppDependencies.dataInvalidationBus.invalidateAll()
-                isProfileSelectorOpen = false
-                playbackManager.refreshLikedTracks()
-            },
-            onDismiss = null,
-            onServerUrlChanged = { applyServerUrlChange() },
-            modifier = modifier,
-        )
+        if (isServerSettingsFromProfileOpen) {
+            SettingsScreen(
+                onBack = { isServerSettingsFromProfileOpen = false },
+                openServerSectionDirectly = true,
+                onServerUrlChanged = {
+                    applyServerUrlChange()
+                    isServerSettingsFromProfileOpen = false
+                },
+                modifier = modifier,
+            )
+        } else {
+            ProfileSelectorScreen(
+                activeProfileId = null,
+                onSelectProfile = { profile ->
+                    ApiClient.setActiveProfile(profile)
+                    repository.clearInMemoryCaches()
+                    AppDependencies.dataInvalidationBus.invalidateAll()
+                    isProfileSelectorOpen = false
+                    isServerSettingsFromProfileOpen = false
+                    playbackManager.refreshLikedTracks()
+                },
+                onDismiss = null,
+                onOpenServerSettings = { isServerSettingsFromProfileOpen = true },
+                modifier = modifier,
+            )
+        }
         return
     }
 
@@ -492,6 +506,7 @@ fun NocturnusMainScaffold(
                 composable(NocturnusRoutes.SETTINGS) { entry ->
                     SettingsScreen(
                         onBack = { navController.safePopBackStack(entry) },
+                        onServerUrlChanged = { applyServerUrlChange() },
                     )
                 }
 
@@ -1103,24 +1118,34 @@ fun NocturnusMainScaffold(
             DeviceSheet(
                 wsClient = playbackManager.wsClient,
                 onDismiss = { isDeviceSheetOpen = false },
-                isServerReachable = isServerReachable,
-                onServerUrlChanged = { applyServerUrlChange() },
             )
         }
 
         if (isProfileSelectorOpen) {
-            ProfileSelectorScreen(
-                activeProfileId = activeProfile?.id,
-                onSelectProfile = { profile ->
-                    ApiClient.setActiveProfile(profile)
-                    repository.clearInMemoryCaches()
-                    AppDependencies.dataInvalidationBus.invalidateAll()
-                    isProfileSelectorOpen = false
-                    playbackManager.refreshLikedTracks()
-                },
-                onDismiss = { isProfileSelectorOpen = false },
-                onServerUrlChanged = { applyServerUrlChange() },
-            )
+            if (isServerSettingsFromProfileOpen) {
+                SettingsScreen(
+                    onBack = { isServerSettingsFromProfileOpen = false },
+                    openServerSectionDirectly = true,
+                    onServerUrlChanged = {
+                        applyServerUrlChange()
+                        isServerSettingsFromProfileOpen = false
+                    },
+                )
+            } else {
+                ProfileSelectorScreen(
+                    activeProfileId = activeProfile?.id,
+                    onSelectProfile = { profile ->
+                        ApiClient.setActiveProfile(profile)
+                        repository.clearInMemoryCaches()
+                        AppDependencies.dataInvalidationBus.invalidateAll()
+                        isProfileSelectorOpen = false
+                        isServerSettingsFromProfileOpen = false
+                        playbackManager.refreshLikedTracks()
+                    },
+                    onDismiss = { isProfileSelectorOpen = false },
+                    onOpenServerSettings = { isServerSettingsFromProfileOpen = true },
+                )
+            }
         }
 
         val retroPayload = activeRetrospectivePayload

@@ -16,11 +16,14 @@ import { clearQueryCache } from "../data/queryCache";
 interface ProfileContextType {
   activeProfile: UserProfile | null;
   isSelectorOpen: boolean;
+  isConfiguringServer: boolean;
   profileVersion: number;
   selectProfile: (profile: UserProfile) => void;
   clearActiveProfile: () => void;
   openProfileSelector: () => void;
   closeProfileSelector: () => void;
+  openServerSettingsFromSelector: () => void;
+  returnFromServerSettings: () => void;
 }
 
 export const ProfileContext = createContext({} as ProfileContextType);
@@ -32,6 +35,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
   const [isSelectorOpen, setIsSelectorOpen] = useState<boolean>(
     () => !getStoredProfile(),
   );
+  const [isConfiguringServer, setIsConfiguringServer] = useState<boolean>(false);
   const [profileVersion, setProfileVersion] = useState<number>(0);
 
   useEffect(() => {
@@ -48,6 +52,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     clearQueryCache();
     setStoredProfile(profile);
     setActiveProfile(profile);
+    setIsConfiguringServer(false);
     setIsSelectorOpen(false);
     setProfileVersion((v) => v + 1);
   }, []);
@@ -56,17 +61,29 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     clearQueryCache();
     setStoredProfile(null);
     setActiveProfile(null);
+    setIsConfiguringServer(false);
     setIsSelectorOpen(true);
   }, []);
 
   const openProfileSelector = useCallback(() => {
+    setIsConfiguringServer(false);
     setIsSelectorOpen(true);
   }, []);
 
   const closeProfileSelector = useCallback(() => {
     if (getStoredProfile()) {
+      setIsConfiguringServer(false);
       setIsSelectorOpen(false);
     }
+  }, []);
+
+  const openServerSettingsFromSelector = useCallback(() => {
+    setIsConfiguringServer(true);
+  }, []);
+
+  const returnFromServerSettings = useCallback(() => {
+    setIsConfiguringServer(false);
+    setIsSelectorOpen(true);
   }, []);
 
   return (
@@ -74,11 +91,14 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
       value={{
         activeProfile,
         isSelectorOpen,
+        isConfiguringServer,
         profileVersion,
         selectProfile,
         clearActiveProfile,
         openProfileSelector,
         closeProfileSelector,
+        openServerSettingsFromSelector,
+        returnFromServerSettings,
       }}
     >
       {children}
