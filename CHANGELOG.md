@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Fixed
+- **Backend (`backend/`):** Added cross-script + artist + duration verification in `audioVerificationService.ts` for high-confidence AcoustID matches when MusicBrainz lacks ISRC aliases (e.g. English vs. Korean titles), and added `artist + title` fallback deduplication in `downloads.ts` `findActiveTrackJob`.
 - **Backend (`backend/`):** Added `deezerGetTrack` and `enrichDeezerTracksIsrc` in `providers/deezer.ts` and `providers/index.ts` so `getDeezerAlbumCatalog` populates track `isrc` (matching `spotifyGetAlbumTracks`), enabling MusicBrainz ISRC alias lookup (`mbLookupIsrcMetadata`) and ISRC deduplication on Deezer/fallback album downloads.
 - **Backend (`backend/`):** Added migration `014_tracks_shared_file_path` removing the `UNIQUE` constraint from `tracks.file_path` so cross-album audio linking works cleanly without duplicating files.
 ### Fixed

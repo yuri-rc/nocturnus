@@ -197,6 +197,42 @@ export async function extractAudioFingerprint(
   }
 }
 
+function isCrossScriptArtistMatch(
+  expected: AudioVerifyExpected,
+  expectedTitles: string[],
+  rec: { title: string; artists: string[] },
+  fpDuration: number,
+  score: number,
+): boolean {
+  if (score < 0.9) return false;
+  const candIsNonLatin = NON_LATIN_SCRIPT_RE.test(rec.title);
+  const expHasNonLatin = expectedTitles.some((t) =>
+    NON_LATIN_SCRIPT_RE.test(t),
+  );
+  if (candIsNonLatin === expHasNonLatin) return false;
+
+  const expectedArtists = [expected.artist, expected.trackArtist || ""].filter(
+    Boolean,
+  );
+  if (
+    expectedArtists.length > 0 &&
+    rec.artists.length > 0 &&
+    !isArtistCompatible(expectedArtists, rec.artists)
+  ) {
+    return false;
+  }
+
+  if (
+    typeof expected.duration === "number" &&
+    expected.duration > 0 &&
+    Math.abs(fpDuration - expected.duration) > 15
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 export async function verifyDownloadedAudio(
   filePath: string,
   expected: AudioVerifyExpected,
@@ -264,6 +300,24 @@ export async function verifyDownloadedAudio(
         return {
           verdict: "verified",
           reason: "title_match",
+          detectedTitle: rec.title,
+          detectedArtist: rec.artists.join(", ") || undefined,
+          score: result.score,
+        };
+      }
+      if (
+        rec.title &&
+        isCrossScriptArtistMatch(
+          expected,
+          expectedTitles,
+          { title: rec.title, artists: rec.artists },
+          fp.duration,
+          result.score,
+        )
+      ) {
+        return {
+          verdict: "verified",
+          reason: "cross_script_artist_match",
           detectedTitle: rec.title,
           detectedArtist: rec.artists.join(", ") || undefined,
           score: result.score,
