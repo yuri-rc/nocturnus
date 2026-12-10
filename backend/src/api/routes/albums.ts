@@ -2,21 +2,34 @@ import { FastifyInstance } from "fastify";
 import { getDb } from "../../infrastructure/database/client.js";
 import { deleteAlbum } from "../../core/services/libraryService.js";
 import { parseDiscNumber } from "../../core/services/discNumber.js";
+import {
+  getAlbumSavedStatus,
+  saveAlbumForUser,
+  unsaveAlbumForUser,
+} from "../../core/services/personalLibraryService.js";
 
 export async function albumRoutes(app: FastifyInstance) {
+  const uid = (req: any) => req.userId as string;
+
   app.get("/", async (req, rep) => {
     const { search, artistId, limit = "20", offset = "0" } = req.query as any;
     const db = getDb(),
+      userId = uid(req),
       lim = Math.min(parseInt(limit) || 20, 100),
       off = parseInt(offset) || 0;
     let sql = `SELECT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
+       1 AS is_saved, usa.created_at AS saved_at,
        (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
        (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NOT NULL) AS downloaded_tracks,
        MAX(1, (SELECT COUNT(DISTINCT COALESCE(t.disc_number, 1)) FROM tracks t WHERE t.album_id = al.id)) AS disc_count
-       FROM albums al LEFT JOIN artists ar ON ar.id = al.artist_id`;
-    let cs = "SELECT COUNT(*) as total FROM albums al";
+       FROM albums al
+       JOIN user_saved_albums usa ON usa.album_id = al.id AND usa.user_id = ?
+       LEFT JOIN artists ar ON ar.id = al.artist_id`;
+    let cs = `SELECT COUNT(*) as total
+       FROM albums al
+       JOIN user_saved_albums usa ON usa.album_id = al.id AND usa.user_id = ?`;
     const c: string[] = [],
-      p: any[] = [];
+      p: any[] = [userId];
     if (search) {
       c.push("al.title LIKE ?");
       p.push(`%${search}%`);
@@ -33,8 +46,12 @@ export async function albumRoutes(app: FastifyInstance) {
     sql += " ORDER BY al.year DESC, al.title LIMIT ? OFFSET ?";
     const cp = [...p];
     p.push(lim, off);
+    const rows = (db.prepare(sql).all(...p) as any[]).map((row) => ({
+      ...row,
+      is_saved: true,
+    }));
     return {
-      albums: db.prepare(sql).all(...p),
+      albums: rows,
       total: (db.prepare(cs).get(...cp) as any).total,
       limit: lim,
       offset: off,
@@ -43,7 +60,8 @@ export async function albumRoutes(app: FastifyInstance) {
 
   app.get("/:id", async (req, rep) => {
     const { id } = req.params as any;
-    const a = getDb()
+    const db = getDb();
+    const a = db
       .prepare(
         `SELECT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
                 (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
@@ -53,9 +71,27 @@ export async function albumRoutes(app: FastifyInstance) {
          LEFT JOIN artists ar ON ar.id = al.artist_id
          WHERE al.id = ?`,
       )
-      .get(id);
+      .get(id) as any;
     if (!a) return rep.code(404).send({ error: "Not Found" });
-    return a;
+    const saved = getAlbumSavedStatus(uid(req), id, db);
+    return {
+      ...a,
+      is_saved: saved.isSaved,
+      saved_at: saved.savedAt,
+    };
+  });
+
+  app.post("/:id/save", async (req, rep) => {
+    const { id } = req.params as any;
+    const result = saveAlbumForUser(uid(req), id);
+    if (!result) return rep.code(404).send({ error: "Album not found" });
+    return rep.code(200).send(result);
+  });
+
+  app.delete("/:id/save", async (req, rep) => {
+    const { id } = req.params as any;
+    unsaveAlbumForUser(uid(req), id);
+    return rep.code(204).send();
   });
 
   app.get("/:id/tracks", async (req, rep) => {

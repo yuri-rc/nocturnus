@@ -59,8 +59,6 @@ import coil.compose.AsyncImage
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.Album
 import com.nocturnus.app.data.model.Track
-import com.nocturnus.app.data.offline.OfflineCollectionMeta
-import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
@@ -69,10 +67,10 @@ import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.components.TrackFilterInput
 import com.nocturnus.app.ui.components.TrackRow
-import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
+import com.nocturnus.app.ui.theme.BrandAccentSurface
 import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.BrandPurple
 import com.nocturnus.app.ui.theme.OutfitFontFamily
@@ -422,21 +420,33 @@ fun AlbumDetailScreen(
                         )
                     }
 
-                    OfflineDownloadButton(
-                        targetType = OfflineTargetType.ALBUM,
-                        targetId = album.id,
-                        title = album.title,
-                        tracks = tracks.filter { it.isPlayable },
-                        collectionMeta = OfflineCollectionMeta(
-                            title = album.title,
-                            subtitle = album.artist?.name,
-                            artistId = album.artist?.id,
-                            artistName = album.artist?.name,
-                            artistCoverUrl = album.artist?.coverPath,
-                            year = album.year,
-                            remoteCoverUrl = ApiClient.coverUrl(album.coverPath, albumId = album.id),
-                        ),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (album.isSaved) BrandAccentSurface else SurfaceElevated)
+                            .border(1.dp, if (album.isSaved) BrandPink else BorderSubtle, CircleShape)
+                            .clickable(
+                                enabled = !state.isSavingLibrary,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    viewModel.toggleSaveAlbum(
+                                        onError = { msg -> showFeedback(msg) },
+                                    )
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (album.isSaved) NocturnusIcons.CheckBold else NocturnusIcons.PlusBold,
+                            ),
+                            contentDescription = if (album.isSaved) "Remover da biblioteca" else "Salvar na biblioteca",
+                            tint = if (album.isSaved) BrandPink else TextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -586,16 +596,14 @@ private fun AlbumBackBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .height(56.dp)
+            .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(SurfaceElevated)
-                .border(1.dp, BorderSubtle, CircleShape)
+                .size(44.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -607,7 +615,7 @@ private fun AlbumBackBar(
                 painter = painterResource(NocturnusIcons.CaretLeftBold),
                 contentDescription = "Voltar",
                 tint = TextPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(24.dp),
             )
         }
 

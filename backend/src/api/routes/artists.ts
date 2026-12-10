@@ -1,50 +1,99 @@
 import { FastifyInstance } from "fastify";
 import { getDb } from "../../infrastructure/database/client.js";
 import { searchArtist } from "../../infrastructure/providers/index.js";
+import {
+  followArtistForUser,
+  getArtistFollowedStatus,
+  unfollowArtistForUser,
+} from "../../core/services/personalLibraryService.js";
 
 export async function artistRoutes(app: FastifyInstance) {
+  const uid = (req: any) => req.userId as string;
+
   app.get("/", async (req, rep) => {
     const { search, limit = "20", offset = "0" } = req.query as any;
     const db = getDb(),
+      userId = uid(req),
       lim = Math.min(parseInt(limit) || 20, 100),
       off = parseInt(offset) || 0;
-    let sql = "SELECT * FROM artists WHERE 1=1",
-      cs = "SELECT COUNT(*) as total FROM artists WHERE 1=1",
-      p: any[] = [];
+    let sql = `SELECT ar.*, 1 AS is_followed, ufa.created_at AS followed_at
+       FROM artists ar
+       JOIN user_saved_artists ufa ON ufa.artist_id = ar.id AND ufa.user_id = ?`,
+      cs = `SELECT COUNT(*) as total
+       FROM artists ar
+       JOIN user_saved_artists ufa ON ufa.artist_id = ar.id AND ufa.user_id = ?`,
+      p: any[] = [userId];
     if (search) {
-      sql += " AND name LIKE ?";
-      cs += " AND name LIKE ?";
+      sql += " WHERE ar.name LIKE ?";
+      cs += " WHERE ar.name LIKE ?";
       p.push(`%${search}%`);
     }
-    sql += " ORDER BY name LIMIT ? OFFSET ?";
+    sql += " ORDER BY ar.name LIMIT ? OFFSET ?";
+    const cp = [...p];
     p.push(lim, off);
-    const rows = db.prepare(sql).all(...p);
-    const { total } = db.prepare(cs).get(...p.slice(0, p.length - 2)) as any;
+    const rows = (db.prepare(sql).all(...p) as any[]).map((row) => ({
+      ...row,
+      is_followed: true,
+    }));
+    const { total } = db.prepare(cs).get(...cp) as any;
     return { artists: rows, total, limit: lim, offset: off };
   });
 
   app.get("/:id", async (req, rep) => {
     const { id } = req.params as any;
-    const a = getDb().prepare("SELECT * FROM artists WHERE id = ?").get(id);
+    const db = getDb();
+    const a = db.prepare("SELECT * FROM artists WHERE id = ?").get(id) as any;
     if (!a) return rep.code(404).send({ error: "Not Found" });
-    return a;
+    const followed = getArtistFollowedStatus(uid(req), id, db);
+    return {
+      ...a,
+      is_followed: followed.isFollowed,
+      followed_at: followed.followedAt,
+    };
   });
 
   app.get("/:id/albums", async (req, rep) => {
     const { id } = req.params as any;
+    const userId = uid(req);
+    const rows = getDb()
+      .prepare(
+        `SELECT al.*,
+                ar.name AS artist_name,
+                ar.cover_path AS artist_cover,
+                CASE WHEN usa.album_id IS NOT NULL THEN 1 ELSE 0 END AS is_saved,
+                usa.created_at AS saved_at,
+                (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
+                (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NOT NULL) AS downloaded_tracks,
+                MAX(1, (SELECT COUNT(DISTINCT COALESCE(t.disc_number, 1)) FROM tracks t WHERE t.album_id = al.id)) AS disc_count
+         FROM albums al
+         JOIN artists ar ON ar.id = al.artist_id
+         LEFT JOIN user_saved_albums usa
+           ON usa.album_id = al.id AND usa.user_id = ?
+         WHERE al.artist_id = ?
+           AND EXISTS (SELECT 1 FROM tracks t WHERE t.album_id = al.id)
+         ORDER BY al.year DESC, al.title`,
+      )
+      .all(userId, id) as any[];
     return {
-      albums: getDb()
-        .prepare(
-          `SELECT al.*,
-                  (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
-                  (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NOT NULL) AS downloaded_tracks,
-                  MAX(1, (SELECT COUNT(DISTINCT COALESCE(t.disc_number, 1)) FROM tracks t WHERE t.album_id = al.id)) AS disc_count
-           FROM albums al
-           WHERE al.artist_id = ?
-           ORDER BY al.year DESC, al.title`,
-        )
-        .all(id),
+      albums: rows.map((row) => ({
+        ...row,
+        is_saved: Boolean(row.is_saved),
+        saved_at: row.saved_at ?? null,
+      })),
     };
+  });
+
+  app.post("/:id/follow", async (req, rep) => {
+    const { id } = req.params as any;
+    const result = followArtistForUser(uid(req), id);
+    if (!result) return rep.code(404).send({ error: "Artist not found" });
+    return rep.code(200).send(result);
+  });
+
+  app.delete("/:id/follow", async (req, rep) => {
+    const { id } = req.params as any;
+    unfollowArtistForUser(uid(req), id);
+    return rep.code(204).send();
   });
 
   app.get("/:id/favorites", async (req, rep) => {

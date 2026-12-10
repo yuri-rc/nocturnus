@@ -101,6 +101,7 @@ fun ContextMenuSheet(
     onAddToQueue: (List<Track>) -> Unit,
     onFilterTracks: (() -> Unit)? = null,
     onToggleOfflineDownload: ((ContextMenuTarget) -> Unit)? = null,
+    onToggleSaveAlbum: ((Album) -> Unit)? = null,
     onRemoveFromPlaylist: (playlistId: String, trackId: String) -> Unit,
     onRequestDeleteAlbum: (Album) -> Unit,
     onRequestDeletePlaylist: (Playlist) -> Unit,
@@ -206,6 +207,16 @@ fun ContextMenuSheet(
                 }
 
                 is ContextMenuTarget.AlbumTarget -> {
+                    if (onToggleSaveAlbum != null) {
+                        ContextMenuItemRow(
+                            iconRes = if (target.album.isSaved) NocturnusIcons.CheckCircleBold else NocturnusIcons.PlusBold,
+                            label = if (target.album.isSaved) "Remover da biblioteca" else "Salvar na biblioteca",
+                            onClick = {
+                                onDismiss()
+                                onToggleSaveAlbum(target.album)
+                            },
+                        )
+                    }
                     ContextMenuItemRow(
                         iconRes = NocturnusIcons.PlusBold,
                         label = "Adicionar à playlist",

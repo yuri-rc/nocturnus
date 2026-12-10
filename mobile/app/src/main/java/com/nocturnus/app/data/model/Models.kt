@@ -70,7 +70,8 @@ data class Album(
     @SerializedName("year") val year: Int? = null,
     @SerializedName("createdAt") val createdAt: String? = null,
     @SerializedName("artist") val artist: ArtistRef = ArtistRef(),
-    @SerializedName("tracks") val tracks: List<Track>? = null
+    @SerializedName("tracks") val tracks: List<Track>? = null,
+    @SerializedName("is_saved") val isSaved: Boolean = false
 )
 
 data class Artist(
@@ -78,7 +79,8 @@ data class Artist(
     @SerializedName("name") val name: String,
     @SerializedName("coverPath") val coverPath: String? = null,
     @SerializedName("createdAt") val createdAt: String? = null,
-    @SerializedName("albums") val albums: List<Album>? = null
+    @SerializedName("albums") val albums: List<Album>? = null,
+    @SerializedName("is_followed") val isFollowed: Boolean = false
 )
 
 data class UserProfile(
@@ -136,7 +138,8 @@ sealed class SearchItem {
         val spotifyId: String? = null,
         val name: String,
         val image: String?,
-        val local: Boolean
+        val local: Boolean,
+        val isFollowed: Boolean = false
     ) : SearchItem()
 
     data class AlbumItem(
@@ -151,7 +154,8 @@ sealed class SearchItem {
         val releaseDate: String? = null,
         val local: Boolean,
         val downloadStatus: String? = null,
-        val localAlbumId: String? = null
+        val localAlbumId: String? = null,
+        val isSaved: Boolean = false
     ) : SearchItem()
 
     data class TrackItem(

@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { Album, Artist } from "../Home";
 import "./styles.css";
 import * as Ph from "phosphor-react";
@@ -8,6 +8,8 @@ import {
   deleteAlbum,
   getAlbum,
   getAlbumTracks,
+  saveAlbum,
+  unsaveAlbum,
 } from "../../api/client";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
@@ -60,6 +62,9 @@ export function AlbumComponent() {
   const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
+  const [isSaved, setIsSaved] = useState(false);
+  const [togglingSave, setTogglingSave] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const { data: albumData } = useCachedQuery<{ album: Album; tracks: Track[] }>({
     key: `album:${albumId ?? ""}`,
@@ -77,6 +82,10 @@ export function AlbumComponent() {
 
   const album = albumData?.album;
   const tracks = albumData?.tracks ?? [];
+
+  useEffect(() => {
+    setIsSaved(Boolean(album?.isSaved));
+  }, [album?.isSaved, albumId]);
 
   const playableTracks = useMemo(
     () => tracks.filter((t) => Boolean(t.filePath)),
@@ -98,8 +107,32 @@ export function AlbumComponent() {
 
   const hasMultipleDiscs = discGroups.length > 1;
 
+  const handleToggleSaveAlbum = async () => {
+    if (!albumId || togglingSave) return;
+    const prev = isSaved;
+    setIsSaved(!prev);
+    setTogglingSave(true);
+    setSaveError(null);
+    try {
+      if (prev) {
+        await unsaveAlbum(albumId);
+      } else {
+        await saveAlbum(albumId);
+      }
+    } catch {
+      setIsSaved(prev);
+      setSaveError("Não foi possível atualizar a biblioteca.");
+    } finally {
+      setTogglingSave(false);
+    }
+  };
+
   const handleDeleteAlbum = async () => {
     if (!albumId) return;
+    const confirmed = window.confirm(
+      "Excluir este álbum fisicamente do servidor? Ele será removido para todos os perfis.",
+    );
+    if (!confirmed) return;
     try {
       await deleteAlbum(albumId);
       navigate("/albums");
@@ -201,6 +234,20 @@ export function AlbumComponent() {
             >
               <Ph.Shuffle size={24} weight="bold" />
             </button>
+            <button
+              type="button"
+              className={`album-icon-button ${isSaved ? "saved" : ""}`}
+              title={isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+              aria-label={isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+              disabled={togglingSave}
+              onClick={handleToggleSaveAlbum}
+            >
+              {isSaved ? (
+                <Ph.Check size={22} weight="bold" color="#fd59ca" />
+              ) : (
+                <Ph.Plus size={22} weight="bold" color="#ffffff" />
+              )}
+            </button>
 
             {/* 3 Pontos do Álbum */}
             <DropdownMenu>
@@ -210,6 +257,18 @@ export function AlbumComponent() {
                 </button>
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="left">
+                <DropdownMenu.Item
+                  icon={
+                    isSaved ? (
+                      <Ph.CheckCircle size={18} weight="fill" color="#fd59ca" />
+                    ) : (
+                      <Ph.PlusCircle size={18} weight="bold" />
+                    )
+                  }
+                  onClick={handleToggleSaveAlbum}
+                >
+                  {isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+                </DropdownMenu.Item>
                 {playableTracks.length > 0 && (
                   <>
                     <DropdownMenu.Item
@@ -235,6 +294,7 @@ export function AlbumComponent() {
               </DropdownMenu.Content>
             </DropdownMenu>
           </div>
+          {saveError && <p className="album-save-error">{saveError}</p>}
         </div>
       </div>
 

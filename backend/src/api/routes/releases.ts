@@ -122,7 +122,12 @@ export async function releaseRoutes(app: FastifyInstance) {
       "r.release_date >= ?",
       "r.status != 'downloaded'",
     ];
-    const params: any[] = [userId, windowCutoff];
+    const followJoin = artistId
+      ? ""
+      : "JOIN user_saved_artists usa ON usa.artist_id = r.artist_id AND usa.user_id = ?";
+    const params: any[] = artistId
+      ? [userId, windowCutoff]
+      : [userId, userId, windowCutoff];
 
     const showDismissed = String(includeDismissed) === "true";
     if (!showDismissed) {
@@ -144,6 +149,7 @@ export async function releaseRoutes(app: FastifyInstance) {
              urs.seen_at, urs.dismissed_at
       FROM releases r
       JOIN artists ar ON ar.id = r.artist_id
+      ${followJoin}
       LEFT JOIN user_release_states urs
         ON urs.release_id = r.id AND urs.user_id = ?
       WHERE ${conditions.join(" AND ")}
@@ -155,6 +161,8 @@ export async function releaseRoutes(app: FastifyInstance) {
       .prepare(
         `SELECT COUNT(*) AS cnt
          FROM releases r
+         JOIN user_saved_artists usa
+           ON usa.artist_id = r.artist_id AND usa.user_id = ?
          LEFT JOIN user_release_states urs
            ON urs.release_id = r.id AND urs.user_id = ?
          WHERE r.release_date >= ?
@@ -162,7 +170,7 @@ export async function releaseRoutes(app: FastifyInstance) {
            AND urs.seen_at IS NULL
            AND urs.dismissed_at IS NULL`,
       )
-      .get(userId, windowCutoff) as { cnt: number };
+      .get(userId, userId, windowCutoff) as { cnt: number };
 
     return {
       releases: rows.map(formatReleaseDto),
@@ -180,6 +188,8 @@ export async function releaseRoutes(app: FastifyInstance) {
       .prepare(
         `SELECT r.id
          FROM releases r
+         JOIN user_saved_artists usa
+           ON usa.artist_id = r.artist_id AND usa.user_id = ?
          LEFT JOIN user_release_states urs
            ON urs.release_id = r.id AND urs.user_id = ?
          WHERE r.release_date >= ?
@@ -187,7 +197,7 @@ export async function releaseRoutes(app: FastifyInstance) {
            AND urs.seen_at IS NULL
            AND urs.dismissed_at IS NULL`,
       )
-      .all(userId, windowCutoff) as Array<{ id: string }>;
+      .all(userId, userId, windowCutoff) as Array<{ id: string }>;
 
     const upsertStmt = db.prepare(
       `INSERT INTO user_release_states (user_id, release_id, seen_at, dismissed_at)

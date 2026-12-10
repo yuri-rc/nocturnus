@@ -40,6 +40,9 @@ export function isoDateDaysAgo(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+const RELEASE_ARTIST_COOLDOWN_MS = 2500;
+const RELEASE_REQUEST_COOLDOWN_MS = 1200;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -203,19 +206,12 @@ export async function syncReleases(
 
     const artists = db
       .prepare(
-        `SELECT a.id, a.name
+        `SELECT DISTINCT a.id, a.name
          FROM artists a
-         JOIN albums al ON al.artist_id = a.id
-         JOIN tracks t ON t.album_id = al.id
-         WHERE t.file_path IS NOT NULL
-           AND a.origin = 'library'
-           AND al.origin = 'library'
-           AND t.origin = 'library'
-         GROUP BY a.id
-         HAVING COUNT(t.id) >= ?
+         JOIN user_saved_artists usa ON usa.artist_id = a.id
          ORDER BY a.name ASC`,
       )
-      .all(config.releasesMinArtistTracks) as Array<{
+      .all() as Array<{
       id: string;
       name: string;
     }>;
@@ -314,7 +310,7 @@ export async function syncReleases(
         if (!externalArtistId) {
           const match = await provider.resolveArtist(artist.name);
           if (!match) {
-            await sleep(500);
+            await sleep(RELEASE_ARTIST_COOLDOWN_MS);
             continue;
           }
           externalArtistId = match.externalId;
@@ -325,7 +321,7 @@ export async function syncReleases(
             match.name,
             nowSeconds(),
           );
-          await sleep(400);
+          await sleep(RELEASE_REQUEST_COOLDOWN_MS);
         }
 
         const recent = await provider.getArtistRecentReleases(
@@ -352,7 +348,7 @@ export async function syncReleases(
             );
             if (alreadyOwned) continue;
 
-            await sleep(400);
+            await sleep(RELEASE_REQUEST_COOLDOWN_MS);
             const tracks = await provider.getReleaseTracks(rel.externalId);
             if (!tracks.length) continue;
 
@@ -373,13 +369,14 @@ export async function syncReleases(
         }
       } catch (err: any) {
         summary.errors++;
-        console.warn(
-          `[releases] Erro ao verificar artista "${artist.name}":`,
-          err?.message || err,
-        );
+        const msg = err?.message || String(err);
+        console.warn(`[releases] Erro ao verificar artista "${artist.name}":`, msg);
+        if (String(msg).includes("429")) {
+          break;
+        }
       }
 
-      await sleep(500);
+      await sleep(RELEASE_ARTIST_COOLDOWN_MS);
     }
 
     console.log("[releases] Sync concluído:", summary);

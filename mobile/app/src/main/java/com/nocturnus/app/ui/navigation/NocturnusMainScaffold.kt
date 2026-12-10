@@ -436,6 +436,7 @@ fun NocturnusMainScaffold(
                         onReleaseClick = { releaseId ->
                             navController.safeNavigate(entry, NocturnusRoutes.releaseDetail(releaseId))
                         },
+                        onShowFeedback = { msg -> showFeedback(msg) },
                     )
                 }
 
@@ -755,6 +756,23 @@ fun NocturnusMainScaffold(
                         pendingOfflineDownloadTarget = target
                     } else {
                         enqueueOfflineTarget(target)
+                    }
+                },
+                onToggleSaveAlbum = { album ->
+                    scope.launch {
+                        val nextSaved = !album.isSaved
+                        val ok = if (nextSaved) {
+                            repository.saveAlbum(album.id)
+                        } else {
+                            repository.unsaveAlbum(album.id)
+                        }
+                        if (ok) {
+                            showFeedback(
+                                if (nextSaved) "Álbum salvo na biblioteca" else "Álbum removido da biblioteca",
+                            )
+                        } else {
+                            showFeedback("Não foi possível atualizar a biblioteca")
+                        }
                     }
                 },
                 onFilterTracks = when (activeTarget) {
