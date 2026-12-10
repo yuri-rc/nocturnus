@@ -271,21 +271,11 @@ export function ArtistComponent() {
       <h2>Álbuns</h2>
       <div className="content-items">
         {albums.map((al) => (
-          <div key={al.id} className="artist-album-wrapper">
-            <AlbumCard
-              album={al}
-              onClick={() => navigate(`/albums/${al.id}`)}
-            />
-            {al.isSaved && (
-              <span
-                className="artist-album-saved-badge"
-                title="Salvo na biblioteca"
-                aria-label="Salvo na biblioteca"
-              >
-                <Ph.Check size={13} weight="bold" color="#fd59ca" />
-              </span>
-            )}
-          </div>
+          <AlbumCard
+            key={al.id}
+            album={al}
+            onClick={() => navigate(`/albums/${al.id}`)}
+          />
         ))}
       </div>
     </section>

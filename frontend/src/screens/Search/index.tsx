@@ -277,15 +277,6 @@ export function Search() {
             src={cover}
             alt={label}
           />
-          {item.local && item.kind === "album" && item.isSaved && (
-            <span
-              className="search-library-badge"
-              title="Salvo na biblioteca"
-              aria-label="Salvo na biblioteca"
-            >
-              <Ph.Check size={13} weight="bold" color="#fd59ca" />
-            </span>
-          )}
           {isExternalDownloadable && (
             <button
               type="button"

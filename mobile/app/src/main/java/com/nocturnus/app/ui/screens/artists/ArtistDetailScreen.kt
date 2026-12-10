@@ -479,35 +479,14 @@ fun ArtistDetailScreen(
                     ApiClient.coverUrl(album.coverPath, albumId = album.id)
                 }
                 val onClick = remember(album.id) { { onAlbumClick(album.id) } }
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    NocturnusCard(
-                        title = album.title,
-                        subtitle = album.year?.takeIf { it > 0 }?.toString() ?: "Álbum",
-                        src = coverUrl,
-                        shape = NocturnusCoverShape.Square,
-                        onClick = onClick,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (album.isSaved) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 12.dp, end = 12.dp)
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(BackgroundBase.copy(alpha = 0.85f))
-                                .border(1.dp, BorderSubtle, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(NocturnusIcons.CheckBold),
-                                contentDescription = "Salvo na biblioteca",
-                                tint = BrandPink,
-                                modifier = Modifier.size(12.dp),
-                            )
-                        }
-                    }
-                }
+                NocturnusCard(
+                    title = album.title,
+                    subtitle = album.year?.takeIf { it > 0 }?.toString() ?: "Álbum",
+                    src = coverUrl,
+                    shape = NocturnusCoverShape.Square,
+                    onClick = onClick,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }
