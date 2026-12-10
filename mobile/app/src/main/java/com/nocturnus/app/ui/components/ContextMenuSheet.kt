@@ -98,6 +98,7 @@ fun ContextMenuSheet(
     onDismiss: () -> Unit,
     onAddToPlaylist: (List<Track>) -> Unit,
     onToggleLike: (Track) -> Unit,
+    onPlayNext: (List<Track>) -> Unit,
     onAddToQueue: (List<Track>) -> Unit,
     onFilterTracks: (() -> Unit)? = null,
     onToggleOfflineDownload: ((ContextMenuTarget) -> Unit)? = null,
@@ -153,6 +154,14 @@ fun ContextMenuSheet(
                         },
                         onClick = {
                             onToggleLike(target.track)
+                            onDismiss()
+                        },
+                    )
+                    ContextMenuItemRow(
+                        iconRes = NocturnusIcons.SkipForwardFill,
+                        label = "Reproduzir a seguir",
+                        onClick = {
+                            onPlayNext(listOf(target.track))
                             onDismiss()
                         },
                     )
@@ -215,6 +224,14 @@ fun ContextMenuSheet(
                         },
                     )
                     ContextMenuItemRow(
+                        iconRes = NocturnusIcons.SkipForwardFill,
+                        label = "Reproduzir a seguir",
+                        onClick = {
+                            onPlayNext(target.tracks)
+                            onDismiss()
+                        },
+                    )
+                    ContextMenuItemRow(
                         iconRes = NocturnusIcons.QueueBold,
                         label = "Adicionar à fila",
                         onClick = {
@@ -256,6 +273,14 @@ fun ContextMenuSheet(
 
                 is ContextMenuTarget.FavoritesTarget -> {
                     ContextMenuItemRow(
+                        iconRes = NocturnusIcons.SkipForwardFill,
+                        label = "Reproduzir a seguir",
+                        onClick = {
+                            onPlayNext(target.tracks)
+                            onDismiss()
+                        },
+                    )
+                    ContextMenuItemRow(
                         iconRes = NocturnusIcons.QueueBold,
                         label = "Adicionar à fila",
                         onClick = {
@@ -286,6 +311,14 @@ fun ContextMenuSheet(
                 }
 
                 is ContextMenuTarget.ArtistFavoritesTarget -> {
+                    ContextMenuItemRow(
+                        iconRes = NocturnusIcons.SkipForwardFill,
+                        label = "Reproduzir a seguir",
+                        onClick = {
+                            onPlayNext(target.tracks)
+                            onDismiss()
+                        },
+                    )
                     ContextMenuItemRow(
                         iconRes = NocturnusIcons.QueueBold,
                         label = "Adicionar à fila",
@@ -319,6 +352,14 @@ fun ContextMenuSheet(
                 is ContextMenuTarget.RadioTarget -> {
                     if (target.tracks.isNotEmpty()) {
                         ContextMenuItemRow(
+                            iconRes = NocturnusIcons.SkipForwardFill,
+                            label = "Reproduzir a seguir",
+                            onClick = {
+                                onPlayNext(target.tracks)
+                                onDismiss()
+                            },
+                        )
+                        ContextMenuItemRow(
                             iconRes = NocturnusIcons.QueueBold,
                             label = "Adicionar à fila",
                             onClick = {
@@ -350,6 +391,14 @@ fun ContextMenuSheet(
                 }
 
                 is ContextMenuTarget.PlaylistTarget -> {
+                    ContextMenuItemRow(
+                        iconRes = NocturnusIcons.SkipForwardFill,
+                        label = "Reproduzir a seguir",
+                        onClick = {
+                            onPlayNext(target.tracks)
+                            onDismiss()
+                        },
+                    )
                     ContextMenuItemRow(
                         iconRes = NocturnusIcons.QueueBold,
                         label = "Adicionar à fila",

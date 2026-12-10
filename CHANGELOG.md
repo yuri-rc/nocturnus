@@ -6,12 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Added "Reproduzir a seguir" (Play Next) queue action above "Adicionar à fila" across track and collection context menus (`queuePlayback.ts`, `PlaylistContext.tsx`, `Album`, `Playlist`, `Favorites`, `ArtistFavorites`, `Radio`, `DiscoverWeekly`, `QueueWindowSync.kt`, `PlaybackManager.kt`, `ContextMenuSheet.kt`, `NocturnusMainScaffold.kt`), inserting tracks at `currentIndex + 1` without interrupting active playback, preserving order, supporting empty queue startup, deterministic Shuffle + snapshot consistency, SPEC-33/SPEC-12B playability/offline guards, WebSocket Jam sync (`player` and `controller`), and subtle toast/Snackbar feedback.
+
 ### Fixed
 - **Backend (`backend/`):** Added cross-script + artist + duration verification in `audioVerificationService.ts` for high-confidence AcoustID matches when MusicBrainz lacks ISRC aliases (e.g. English vs. Korean titles), and added `artist + title` fallback deduplication in `downloads.ts` `findActiveTrackJob`.
 - **Backend (`backend/`):** Added `deezerGetTrack` and `enrichDeezerTracksIsrc` in `providers/deezer.ts` and `providers/index.ts` so `getDeezerAlbumCatalog` populates track `isrc` (matching `spotifyGetAlbumTracks`), enabling MusicBrainz ISRC alias lookup (`mbLookupIsrcMetadata`) and ISRC deduplication on Deezer/fallback album downloads.
 - **Backend (`backend/`):** Added migration `014_tracks_shared_file_path` removing the `UNIQUE` constraint from `tracks.file_path` so cross-album audio linking works cleanly without duplicating files.
 ### Fixed
 - **Backend (`backend/`):** Added Deezer fallback for album year and cover lookup in `jobQueueService.ts`, populated missing `albums.year` during `hydrateAlbumTracklist` and `backfill_disc_number_v3`, matched external album tracks strictly by album title in `search.ts`, and reused existing audio `file_path` across albums with refcount-safe storage deletion in `libraryService.ts` and `radioGcService.ts`.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Adicionada a ação "Reproduzir a seguir" (Play Next) logo acima de "Adicionar à fila" nos menus de contexto de faixas e coleções (`queuePlayback.ts`, `PlaylistContext.tsx`, `Album`, `Playlist`, `Favorites`, `ArtistFavorites`, `Radio`, `DiscoverWeekly`, `QueueWindowSync.kt`, `PlaybackManager.kt`, `ContextMenuSheet.kt`, `NocturnusMainScaffold.kt`), inserindo faixas em `currentIndex + 1` sem interromper a reprodução atual, preservando ordem interna, iniciando fila quando vazia, mantendo compatibilidade com Shuffle determinístico e restauração de snapshot, travas SPEC-33/SPEC-12B (offline), sincronia WebSocket Jam (`player` e `controller`) e feedback discreto via toast/Snackbar.
+
+</details>
 
 ## [1.3.0] - 2026-12-09
 ### Added

@@ -722,6 +722,32 @@ fun NocturnusMainScaffold(
                 onDismiss = { contextMenuTarget = null },
                 onAddToPlaylist = { tracks -> openAddToPlaylist(tracks) },
                 onToggleLike = { track -> playbackManager.toggleLike(track) },
+                onPlayNext = { tracks ->
+                    fun handlePlayNext(items: List<Track>) {
+                        val inserted = playbackManager.playNext(items)
+                        when {
+                            inserted == 1 -> showFeedback("Tocará a seguir")
+                            inserted > 1 -> showFeedback("$inserted músicas tocarão a seguir")
+                            !isServerReachable -> showFeedback("Música indisponível no modo offline")
+                            items.size == 1 && items.first().id == currentTrack?.id ->
+                                showFeedback("Esta música já está tocando agora")
+                            else -> showFeedback("Nenhuma música disponível para reproduzir")
+                        }
+                    }
+                    if (tracks.isNotEmpty()) {
+                        handlePlayNext(tracks)
+                    } else if (activeTarget is ContextMenuTarget.PlaylistTarget) {
+                        scope.launch {
+                            val loaded = repository.getPlaylist(activeTarget.playlist.id)
+                            val playlistTracks = loaded?.tracks.orEmpty()
+                            if (playlistTracks.isNotEmpty()) {
+                                handlePlayNext(playlistTracks)
+                            } else {
+                                showFeedback("Esta playlist está vazia")
+                            }
+                        }
+                    }
+                },
                 onAddToQueue = { tracks ->
                     if (tracks.isNotEmpty()) {
                         playbackManager.addAllToQueue(tracks)
