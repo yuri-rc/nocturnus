@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Fixed
+- **Backend (`backend/`):** Added `deezerGetTrack` and `enrichDeezerTracksIsrc` in `providers/deezer.ts` and `providers/index.ts` so `getDeezerAlbumCatalog` populates track `isrc` (matching `spotifyGetAlbumTracks`), enabling MusicBrainz ISRC alias lookup (`mbLookupIsrcMetadata`) and ISRC deduplication on Deezer/fallback album downloads.
 - **Backend (`backend/`):** Added migration `014_tracks_shared_file_path` removing the `UNIQUE` constraint from `tracks.file_path` so cross-album audio linking works cleanly without duplicating files.
 ### Fixed
 - **Backend (`backend/`):** Added Deezer fallback for album year and cover lookup in `jobQueueService.ts`, populated missing `albums.year` during `hydrateAlbumTracklist` and `backfill_disc_number_v3`, matched external album tracks strictly by album title in `search.ts`, and reused existing audio `file_path` across albums with refcount-safe storage deletion in `libraryService.ts` and `radioGcService.ts`.
