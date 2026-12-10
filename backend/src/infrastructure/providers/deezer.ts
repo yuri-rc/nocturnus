@@ -85,6 +85,10 @@ export async function deezerGetAlbumDetail(albumId: string): Promise<any> {
   return deezerFetchJson(`${BASE}/album/${encodeURIComponent(albumId)}`);
 }
 
+export async function deezerGetTrack(trackId: string): Promise<any> {
+  return deezerFetchJson(`${BASE}/track/${encodeURIComponent(trackId)}`);
+}
+
 export async function deezerGetRelatedArtists(
   deezerArtistId: number,
   limit = 30,

@@ -27,6 +27,7 @@ import {
   deezerSearchTracks,
   deezerGetArtistAlbums,
   deezerGetAlbumDetail,
+  deezerGetTrack,
   deezerGetRelatedArtists,
   deezerGetArtistTopTracks,
 } from "./deezer.js";
@@ -674,6 +675,36 @@ export async function getExternalArtistCatalog(
   return result;
 }
 
+async function enrichDeezerTracksIsrc(rawTracks: any[]): Promise<any[]> {
+  const missing = rawTracks.filter((t: any) => !t?.isrc && t?.id);
+  if (missing.length === 0) return rawTracks;
+
+  const enrichedById = new Map<string, any>();
+  const batchSize = 5;
+  for (let i = 0; i < missing.length; i += batchSize) {
+    const batch = missing.slice(i, i + batchSize);
+    const details = await Promise.all(
+      batch.map((t: any) =>
+        deezerGetTrack(String(t.id)).catch(() => null),
+      ),
+    );
+    for (const detail of details) {
+      if (detail?.id) enrichedById.set(String(detail.id), detail);
+    }
+  }
+
+  return rawTracks.map((t: any) => {
+    const detail = t?.id ? enrichedById.get(String(t.id)) : null;
+    if (!detail) return t;
+    return {
+      ...t,
+      isrc: detail.isrc || t.isrc,
+      track_position: detail.track_position ?? t.track_position,
+      disk_number: detail.disk_number ?? t.disk_number,
+    };
+  });
+}
+
 async function getDeezerAlbumCatalog(
   dzId: string,
   originalExternalId: string,
@@ -683,9 +714,10 @@ async function getDeezerAlbumCatalog(
     ? String(dzAlbum.release_date)
     : undefined;
   const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : undefined;
-  const rawTracks = Array.isArray(dzAlbum?.tracks?.data)
+  const baseTracks = Array.isArray(dzAlbum?.tracks?.data)
     ? dzAlbum.tracks.data
     : [];
+  const rawTracks = await enrichDeezerTracksIsrc(baseTracks);
   const totalTracks =
     typeof dzAlbum?.nb_tracks === "number"
       ? dzAlbum.nb_tracks
