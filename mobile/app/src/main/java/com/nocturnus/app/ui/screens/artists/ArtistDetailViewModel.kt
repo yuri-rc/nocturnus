@@ -25,6 +25,7 @@ data class ArtistDetailUiState(
     val releases: List<ReleaseItem> = emptyList(),
     val radio: ArtistRadio? = null,
     val isLoading: Boolean = true,
+    val isTogglingFollow: Boolean = false,
     val error: String? = null,
 ) {
     val likedTracksCount: Int
@@ -77,6 +78,36 @@ class ArtistDetailViewModel(
         }
         if (tracker.shouldRevalidate(isOnline)) {
             load(silent = tracker.hasLoadedOnce)
+        }
+    }
+
+    fun toggleFollowArtist(
+        onSuccess: (() -> Unit)? = null,
+        onError: (String) -> Unit = {},
+    ) {
+        val current = _uiState.value.artist ?: return
+        if (_uiState.value.isTogglingFollow) return
+        val nextFollowed = !current.isFollowed
+        _uiState.value = _uiState.value.copy(
+            artist = current.copy(isFollowed = nextFollowed),
+            isTogglingFollow = true,
+        )
+        viewModelScope.launch {
+            val ok = if (nextFollowed) {
+                repository.followArtist(current.id)
+            } else {
+                repository.unfollowArtist(current.id)
+            }
+            if (ok) {
+                _uiState.value = _uiState.value.copy(isTogglingFollow = false)
+                onSuccess?.invoke()
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    artist = current,
+                    isTogglingFollow = false,
+                )
+                onError("Não foi possível atualizar a biblioteca")
+            }
         }
     }
 

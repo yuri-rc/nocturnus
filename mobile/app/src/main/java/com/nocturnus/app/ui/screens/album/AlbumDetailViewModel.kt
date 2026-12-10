@@ -42,6 +42,7 @@ data class AlbumDetailUiState(
     val tracks: List<Track> = emptyList(),
     val filterQuery: String = "",
     val isLoading: Boolean = true,
+    val isSavingLibrary: Boolean = false,
     val submittingTrackIds: Set<String> = emptySet(),
 ) {
     val filteredTracks: List<Track>
@@ -157,6 +158,36 @@ class AlbumDetailViewModel(
                 refreshSilent()
             } else {
                 onFeedback("Não foi possível enfileirar o download")
+            }
+        }
+    }
+
+    fun toggleSaveAlbum(
+        onSuccess: (() -> Unit)? = null,
+        onError: (String) -> Unit = {},
+    ) {
+        val current = _uiState.value.album ?: return
+        if (_uiState.value.isSavingLibrary) return
+        val nextSaved = !current.isSaved
+        _uiState.value = _uiState.value.copy(
+            album = current.copy(isSaved = nextSaved),
+            isSavingLibrary = true,
+        )
+        viewModelScope.launch {
+            val ok = if (nextSaved) {
+                repository.saveAlbum(current.id)
+            } else {
+                repository.unsaveAlbum(current.id)
+            }
+            if (ok) {
+                _uiState.value = _uiState.value.copy(isSavingLibrary = false)
+                onSuccess?.invoke()
+            } else {
+                _uiState.value = _uiState.value.copy(
+                    album = current,
+                    isSavingLibrary = false,
+                )
+                onError("Não foi possível atualizar a biblioteca")
             }
         }
     }

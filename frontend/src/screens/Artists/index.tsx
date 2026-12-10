@@ -10,25 +10,36 @@ import "./styles.css";
 export function ArtistsComponent() {
   const navigate = useNavigate();
   const { activeProfile } = useContext(ProfileContext);
-  const { data: artists = [] } = useCachedQuery<Artist[]>({
+  const { data: artists } = useCachedQuery<Artist[]>({
     key: `artists:${activeProfile?.id ?? "anon"}`,
     domains: ["library"],
     fetcher: getArtists,
     staleTimeMs: 45_000,
+    enabled: Boolean(activeProfile),
   });
+  const artistList = artists ?? [];
 
   return (
     <section className="artists">
       <h1>Artistas</h1>
-      <div className="content-items">
-        {artists.map((a) => (
-          <ArtistCard
-            key={a.id}
-            artist={a}
-            onClick={() => navigate(`/artists/${a.id}`)}
-          />
-        ))}
-      </div>
+      {artists !== undefined && artistList.length === 0 ? (
+        <div className="library-empty-state">
+          <p className="library-empty-title">Nenhum artista seguido ainda</p>
+          <p className="library-empty-subtitle">
+            Use a busca para encontrar e seguir artistas do servidor.
+          </p>
+        </div>
+      ) : (
+        <div className="content-items">
+          {artistList.map((a) => (
+            <ArtistCard
+              key={a.id}
+              artist={a}
+              onClick={() => navigate(`/artists/${a.id}`)}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 }

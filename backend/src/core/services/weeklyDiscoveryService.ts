@@ -169,17 +169,21 @@ export function hasMinimumActivityForWeeklyDiscovery(userId: string): boolean {
     return true;
   }
 
-  const libraryArtists = db
+  const personalLibraryArtists = db
     .prepare(
-      `SELECT COUNT(DISTINCT a.id) AS cnt
-       FROM artists a
-       JOIN albums al ON al.artist_id = a.id
-       JOIN tracks t ON t.album_id = al.id
-       WHERE a.origin = 'library' AND t.file_path IS NOT NULL`,
+      `SELECT COUNT(DISTINCT artist_id) AS cnt
+       FROM (
+         SELECT artist_id FROM user_saved_artists WHERE user_id = ?
+         UNION
+         SELECT al.artist_id
+         FROM user_saved_albums usa
+         JOIN albums al ON al.id = usa.album_id
+         WHERE usa.user_id = ?
+       )`,
     )
-    .get() as { cnt: number };
+    .get(userId, userId) as { cnt: number };
 
-  return (libraryArtists?.cnt || 0) >= MIN_LIBRARY_ARTISTS_FOR_ACTIVITY;
+  return (personalLibraryArtists?.cnt || 0) >= MIN_LIBRARY_ARTISTS_FOR_ACTIVITY;
 }
 
 function resolveUserSeedArtists(
@@ -292,25 +296,32 @@ function resolveUserSeedArtists(
     }
   }
 
-  // 3. Fallback final: biblioteca local (artistas com mais faixas)
+  // 3. Fallback final: artistas seguidos e álbuns salvos do perfil
   if (seeds.size < 5) {
     const libRows = db
       .prepare(
-        `SELECT a.id, a.name, a.mbid, a.deezer_id, COUNT(t.id) AS track_cnt
+        `SELECT a.id, a.name, a.mbid, a.deezer_id,
+                (
+                  CASE WHEN usa_ar.artist_id IS NOT NULL THEN 3 ELSE 0 END +
+                  COUNT(DISTINCT usa_al.album_id)
+                ) AS weight_cnt
          FROM artists a
-         JOIN albums al ON al.artist_id = a.id
-         JOIN tracks t ON t.album_id = al.id
-         WHERE a.origin = 'library' AND t.file_path IS NOT NULL
+         LEFT JOIN user_saved_artists usa_ar
+           ON usa_ar.artist_id = a.id AND usa_ar.user_id = ?
+         LEFT JOIN albums al ON al.artist_id = a.id
+         LEFT JOIN user_saved_albums usa_al
+           ON usa_al.album_id = al.id AND usa_al.user_id = ?
+         WHERE usa_ar.artist_id IS NOT NULL OR usa_al.album_id IS NOT NULL
          GROUP BY a.id
-         ORDER BY track_cnt DESC
+         ORDER BY weight_cnt DESC, a.name COLLATE NOCASE ASC
          LIMIT 15`,
       )
-      .all() as Array<{
+      .all(userId, userId) as Array<{
       id: string;
       name: string;
       mbid: string | null;
       deezer_id: number | null;
-      track_cnt: number;
+      weight_cnt: number;
     }>;
 
     for (const row of libRows) {
@@ -321,7 +332,7 @@ function resolveUserSeedArtists(
         id: row.id,
         name: row.name,
         norm,
-        weight: Math.max(1, Number(row.track_cnt) || 1),
+        weight: Math.max(1, Number(row.weight_cnt) || 1),
       });
       if (seeds.size >= 5) break;
     }

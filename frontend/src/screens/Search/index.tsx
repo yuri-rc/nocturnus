@@ -201,7 +201,12 @@ export function Search() {
   const renderCard = (item: SearchItem, key: number) => {
     const cover = item.kind === "artist" ? item.image : item.cover;
     const label = item.kind === "artist" ? item.name : item.title;
-    const sub = item.kind === "artist" ? "Artista" : item.artist;
+    const sub =
+      item.kind === "artist"
+        ? item.local && item.isFollowed
+          ? "Artista • Seguindo"
+          : "Artista"
+        : item.artist;
     const isArtist = item.kind === "artist";
     const isExternalDownloadable =
       !item.local && (item.kind === "album" || item.kind === "track");
@@ -225,12 +230,16 @@ export function Search() {
       }
       if (item.kind === "album" && item.id) {
         navigate(`/albums/${item.id}`);
+      } else if (item.kind === "artist" && item.id) {
+        navigate(`/artists/${item.id}`);
       }
     };
 
     const isCardClickable =
       (!item.local && Boolean(externalTargetId)) ||
-      (item.local && item.kind === "album" && Boolean(item.id));
+      (item.local &&
+        (item.kind === "album" || item.kind === "artist") &&
+        Boolean(item.id));
 
     const isDownloadDisabled =
       isSubmitting ||
@@ -246,7 +255,7 @@ export function Search() {
         : status === "queued"
           ? "Na fila de download"
           : status === "downloaded"
-            ? "Baixado no servidor"
+            ? "Já no servidor"
             : item.kind === "album"
               ? "Baixar álbum"
               : "Baixar faixa";

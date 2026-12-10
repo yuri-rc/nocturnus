@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added per-profile personal library (`015_personal_library`: `user_saved_albums` and `user_saved_artists`, zero backfill) decoupling the shared server catalog from each user's library, with explicit Save Album (`POST`/`DELETE /api/albums/:id/save`) and Follow Artist (`POST`/`DELETE /api/artists/:id/follow`) actions without cross-collection side effects, full-server local search with saved/followed badges, GC protection in `radioGcService`, Releases Radar scoped to followed artists, and Android offline cache (`OfflineDatabase` v4) + outbox coalescing (`PersonalLibraryOutboxCoalescer`).
+
 ### Fixed
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Restored white (`#ffffff` / `TextPrimary`) contrast on action icons (`Shuffle`, `Repeat`, `CaretRight`, `MicrophoneStage`/`Lyrics`, `Queue`) and on the `DiscoverWeekly` Home card subtitle/caret over gradient backgrounds, and removed the non-standard circular background/border from the `AlbumDetailScreen` back button.
 - **Backend (`backend/`):** Added cross-script + artist + duration verification in `audioVerificationService.ts` for high-confidence AcoustID matches when MusicBrainz lacks ISRC aliases (e.g. English vs. Korean titles), and added `artist + title` fallback deduplication in `downloads.ts` `findActiveTrackJob`.

@@ -9,14 +9,17 @@ let startupTimer: NodeJS.Timeout | null = null;
 let intervalTimer: NodeJS.Timeout | null = null;
 let isGcRunning = false;
 
-function hasWeeklyDiscoveryTracksTable(): boolean {
-  const db = getDb();
+function hasTable(db: ReturnType<typeof getDb>, tableName: string): boolean {
   const row = db
     .prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'weekly_discovery_tracks'",
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
     )
-    .get();
+    .get(tableName);
   return Boolean(row);
+}
+
+function hasWeeklyDiscoveryTracksTable(): boolean {
+  return hasTable(getDb(), "weekly_discovery_tracks");
 }
 
 export async function runRadioGarbageCollector(
@@ -34,9 +37,15 @@ export async function runRadioGarbageCollector(
   try {
     const db = getDb();
 
-    // Proteção opcional para SPEC-28 (weekly_discovery_tracks) caso já exista no banco
+    // Proteção opcional para SPEC-28 (weekly_discovery_tracks) e SPEC-37 (user_saved_albums / user_saved_artists)
     const weeklyClause = hasWeeklyDiscoveryTracksTable()
       ? "AND t.id NOT IN (SELECT track_id FROM weekly_discovery_tracks WHERE track_id IS NOT NULL)"
+      : "";
+    const savedAlbumsClause = hasTable(db, "user_saved_albums")
+      ? "AND (t.album_id IS NULL OR t.album_id NOT IN (SELECT album_id FROM user_saved_albums))"
+      : "";
+    const savedArtistsClause = hasTable(db, "user_saved_artists")
+      ? "AND (al.artist_id IS NULL OR al.artist_id NOT IN (SELECT artist_id FROM user_saved_artists))"
       : "";
 
     // 1. Identificar faixas com origin = 'radio' e áudio baixado sem vínculo ativo com NENHUM usuário
@@ -50,7 +59,9 @@ export async function runRadioGarbageCollector(
            AND t.id NOT IN (SELECT track_id FROM artist_radio_tracks WHERE track_id IS NOT NULL)
            AND t.id NOT IN (SELECT track_id FROM favorites)
            AND t.id NOT IN (SELECT track_id FROM playlist_tracks)
-           ${weeklyClause}`,
+           ${weeklyClause}
+           ${savedAlbumsClause}
+           ${savedArtistsClause}`,
       )
       .all() as Array<{
       id: string;
