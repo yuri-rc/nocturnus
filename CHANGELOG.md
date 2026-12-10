@@ -6,8 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.4.1] - 2026-12-10
 ### Changed
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Moved server URL configuration into the global **Settings → Server** section with a redesigned inline form (**Test connection** and **Save and connect** with equal-height buttons and plain inline feedback without pills), removed the server modal/sheet (`ServerConfigModal` / `ServerConfigSheet`) and the server shortcut from `DeviceModal` / `DeviceSheet`, and restricted `ProfileSelector` to redirecting to Settings → Server only when the server is unreachable.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Alterado
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Movida a configuração de URL do servidor para a seção global **Configurações → Servidor** com formulário inline redesenhado (**Testar conexão** e **Salvar e conectar** com botões de mesma altura e feedback inline simples), removidos o modal/sheet dedicados (`ServerConfigModal` / `ServerConfigSheet`) e o atalho de servidor em `DeviceModal` / `DeviceSheet`, e restringido o `ProfileSelector` a redirecionar para Configurações → Servidor apenas quando o servidor estiver inacessível.
+
+</details>
 
 ## [1.4.0] - 2026-12-10
 ### Added
