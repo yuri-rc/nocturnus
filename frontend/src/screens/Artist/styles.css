@@ -13,11 +13,55 @@
     gap: 24px;
     padding: 16px 0;
 
+    .artist-photo-follow {
+      position: relative;
+      width: 160px;
+      height: 160px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      border-radius: 50%;
+      cursor: pointer;
+      flex-shrink: 0;
+
+      &:disabled {
+        opacity: 0.7;
+        cursor: default;
+      }
+
+      &.following .artist-photo {
+        border-color: #fd59ca;
+      }
+
+      &.following .artist-follow-badge {
+        background-color: #521a41;
+        border-color: #fd59ca;
+      }
+    }
+
     .artist-photo {
       width: 160px;
       height: 160px;
       border-radius: 50%;
       object-fit: cover;
+      border: 2px solid #ffffff;
+      display: block;
+      transition: border-color 0.15s ease;
+    }
+
+    .artist-follow-badge {
+      position: absolute;
+      right: 4px;
+      bottom: 4px;
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background-color: #151515;
+      border: 2px solid #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
     }
 
     h1 {
@@ -172,42 +216,6 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-  }
-
-  .artist-header-meta {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 16px;
-  }
-
-  .artist-follow-btn {
-    padding: 8px 20px;
-    border-radius: 999px;
-    border: 1px solid #2a2a2a;
-    background-color: transparent;
-    color: #ffffff;
-    font-family: "Outfit", sans-serif;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease;
-
-    &:hover:not(:disabled) {
-      border-color: #888888;
-    }
-
-    &.following {
-      background-color: #521a41;
-      border-color: #fd59ca;
-      color: #ffffff;
-    }
-
-    &:disabled {
-      opacity: 0.6;
-      cursor: default;
-    }
   }
 
   .artist-album-wrapper {

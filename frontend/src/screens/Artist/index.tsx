@@ -144,18 +144,28 @@ export function ArtistComponent() {
   return (
     <section className="artist-detail">
       <header className="artist-header">
-        <img className="artist-photo" src={artist.coverPath || undefined} />
-        <div className="artist-header-meta">
-          <h1>{artist.name}</h1>
-          <button
-            type="button"
-            className={`artist-follow-btn ${isFollowed ? "following" : ""}`}
-            disabled={togglingFollow}
-            onClick={handleToggleFollow}
-          >
-            {isFollowed ? "Seguindo" : "Seguir"}
-          </button>
-        </div>
+        <button
+          type="button"
+          className={`artist-photo-follow ${isFollowed ? "following" : ""}`}
+          disabled={togglingFollow}
+          onClick={handleToggleFollow}
+          title={isFollowed ? "Deixar de seguir" : "Seguir"}
+          aria-label={isFollowed ? "Deixar de seguir" : "Seguir"}
+        >
+          <img
+            className="artist-photo"
+            src={artist.coverPath || undefined}
+            alt={artist.name}
+          />
+          <span className="artist-follow-badge" aria-hidden="true">
+            {isFollowed ? (
+              <Ph.Check size={16} weight="bold" color="#fd59ca" />
+            ) : (
+              <Ph.Plus size={16} weight="bold" color="#ffffff" />
+            )}
+          </span>
+        </button>
+        <h1>{artist.name}</h1>
       </header>
       {likedTracks.length > 0 && (
         <div

@@ -190,12 +190,62 @@ fun ArtistDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                 ) {
-                    NocturnusCardCover(
-                        src = artist.coverPath,
-                        contentDescription = artist.name,
-                        shape = NocturnusCoverShape.Circle,
-                        size = 180.dp,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(180.dp)
+                            .clickable(
+                                enabled = !state.isTogglingFollow,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    viewModel.toggleFollowArtist(
+                                        onError = { msg -> onShowFeedback?.invoke(msg) },
+                                    )
+                                },
+                            ),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(CircleShape)
+                                .border(
+                                    width = 2.dp,
+                                    color = if (artist.isFollowed) BrandPink else TextPrimary,
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            NocturnusCardCover(
+                                src = artist.coverPath,
+                                contentDescription = if (artist.isFollowed) "Deixar de seguir ${artist.name}" else "Seguir ${artist.name}",
+                                shape = NocturnusCoverShape.Circle,
+                                size = 180.dp,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(4.dp)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (artist.isFollowed) BrandAccentSurface else BackgroundBase)
+                                .border(
+                                    width = 2.dp,
+                                    color = if (artist.isFollowed) BrandPink else TextPrimary,
+                                    shape = CircleShape,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (artist.isFollowed) NocturnusIcons.CheckBold else NocturnusIcons.PlusBold,
+                                ),
+                                contentDescription = if (artist.isFollowed) "Seguindo" else "Seguir",
+                                tint = if (artist.isFollowed) BrandPink else TextPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -212,42 +262,11 @@ fun ArtistDetailScreen(
                     color = TextPrimary,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (albums.size == 1) "1 álbum" else "${albums.size} álbuns",
-                        style = NocturnusTypography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(CircleShape)
-                            .background(if (artist.isFollowed) BrandAccentSurface else BackgroundBase)
-                            .border(1.dp, if (artist.isFollowed) BrandPink else BorderSubtle, CircleShape)
-                            .clickable(
-                                enabled = !state.isTogglingFollow,
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = {
-                                    viewModel.toggleFollowArtist(
-                                        onError = { msg -> onShowFeedback?.invoke(msg) },
-                                    )
-                                },
-                            )
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (artist.isFollowed) "Seguindo" else "Seguir",
-                            style = NocturnusTypography.bodyMedium,
-                            color = TextPrimary,
-                        )
-                    }
-                }
+                Text(
+                    text = if (albums.size == 1) "1 álbum" else "${albums.size} álbuns",
+                    style = NocturnusTypography.bodyMedium,
+                    color = TextSecondary,
+                )
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
