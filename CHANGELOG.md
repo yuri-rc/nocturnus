@@ -7,11 +7,20 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Fixed
+- **Mobile (`mobile/`):** Disabled the default 700ms `NavHost` crossfade (`EnterTransition.None` / `ExitTransition.None`) and added `NavBackStackGuard` (`safePopBackStack` / `safeNavigate`) with unit tests (`NavBackStackGuardTest`) to eliminate ghost clicks on back navigation and prevent duplicate back pops or duplicate route pushes.
 - **Backend (`backend/`):** Added cross-script + artist + duration verification in `audioVerificationService.ts` for high-confidence AcoustID matches when MusicBrainz lacks ISRC aliases (e.g. English vs. Korean titles), and added `artist + title` fallback deduplication in `downloads.ts` `findActiveTrackJob`.
 - **Backend (`backend/`):** Added `deezerGetTrack` and `enrichDeezerTracksIsrc` in `providers/deezer.ts` and `providers/index.ts` so `getDeezerAlbumCatalog` populates track `isrc` (matching `spotifyGetAlbumTracks`), enabling MusicBrainz ISRC alias lookup (`mbLookupIsrcMetadata`) and ISRC deduplication on Deezer/fallback album downloads.
 - **Backend (`backend/`):** Added migration `014_tracks_shared_file_path` removing the `UNIQUE` constraint from `tracks.file_path` so cross-album audio linking works cleanly without duplicating files.
 ### Fixed
 - **Backend (`backend/`):** Added Deezer fallback for album year and cover lookup in `jobQueueService.ts`, populated missing `albums.year` during `hydrateAlbumTracklist` and `backfill_disc_number_v3`, matched external album tracks strictly by album title in `search.ts`, and reused existing audio `file_path` across albums with refcount-safe storage deletion in `libraryService.ts` and `radioGcService.ts`.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Corrigido
+- **Mobile (`mobile/`):** Desativado o crossfade padrão de 700ms do `NavHost` (`EnterTransition.None` / `ExitTransition.None`) e adicionado `NavBackStackGuard` (`safePopBackStack` / `safeNavigate`) com testes unitários (`NavBackStackGuardTest`) para eliminar ghost clicks ao voltar de tela e impedir pop duplo ou empilhamento duplicado de rotas.
+
+</details>
 
 ## [1.3.0] - 2026-12-09
 ### Added

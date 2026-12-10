@@ -1,5 +1,7 @@
 package com.nocturnus.app.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -257,27 +259,31 @@ fun NocturnusMainScaffold(
                 navController = navController,
                 startDestination = NocturnusRoutes.HOME,
                 modifier = Modifier.padding(innerPadding),
+                enterTransition = { EnterTransition.None },
+                exitTransition = { ExitTransition.None },
+                popEnterTransition = { EnterTransition.None },
+                popExitTransition = { ExitTransition.None },
             ) {
-                composable(NocturnusRoutes.HOME) {
+                composable(NocturnusRoutes.HOME) { entry ->
                     HomeScreen(
                         onItemClick = { item ->
                             when (item.type) {
-                                "album" -> navController.navigate(NocturnusRoutes.albumDetail(item.id))
-                                "playlist" -> navController.navigate(NocturnusRoutes.playlistDetail(item.id))
-                                "artist" -> navController.navigate(NocturnusRoutes.artistDetail(item.id))
-                                "favorites" -> navController.navigate(NocturnusRoutes.FAVORITES)
+                                "album" -> navController.safeNavigate(entry, NocturnusRoutes.albumDetail(item.id))
+                                "playlist" -> navController.safeNavigate(entry, NocturnusRoutes.playlistDetail(item.id))
+                                "artist" -> navController.safeNavigate(entry, NocturnusRoutes.artistDetail(item.id))
+                                "favorites" -> navController.safeNavigate(entry, NocturnusRoutes.FAVORITES)
                                 "track" -> {
                                     if (!item.albumId.isNullOrBlank()) {
-                                        navController.navigate(NocturnusRoutes.albumDetail(item.albumId))
+                                        navController.safeNavigate(entry, NocturnusRoutes.albumDetail(item.albumId))
                                     }
                                 }
                             }
                         },
                         onReleaseClick = { releaseId ->
-                            navController.navigate(NocturnusRoutes.releaseDetail(releaseId))
+                            navController.safeNavigate(entry, NocturnusRoutes.releaseDetail(releaseId))
                         },
                         onDiscoverWeeklyClick = {
-                            navController.navigate(NocturnusRoutes.DISCOVER_WEEKLY)
+                            navController.safeNavigate(entry, NocturnusRoutes.DISCOVER_WEEKLY)
                         },
                         onOpenRetrospective = { highlight ->
                             scope.launch {
@@ -294,63 +300,63 @@ fun NocturnusMainScaffold(
                                 }
                             }
                         },
-                        onOpenSettings = { navController.navigate(NocturnusRoutes.SETTINGS) },
+                        onOpenSettings = { navController.safeNavigate(entry, NocturnusRoutes.SETTINGS) },
                         activeProfile = activeProfile,
                         onOpenProfileSelector = { isProfileSelectorOpen = true },
                     )
                 }
 
-                composable(NocturnusRoutes.SEARCH) {
+                composable(NocturnusRoutes.SEARCH) { entry ->
                     SearchScreen(
                         playbackManager = playbackManager,
                         onAlbumClick = { albumId ->
-                            navController.navigate(NocturnusRoutes.albumDetail(albumId))
+                            navController.safeNavigate(entry, NocturnusRoutes.albumDetail(albumId))
                         },
                         onArtistClick = { artistId ->
-                            navController.navigate(NocturnusRoutes.artistDetail(artistId))
+                            navController.safeNavigate(entry, NocturnusRoutes.artistDetail(artistId))
                         },
                         onExternalArtistClick = { externalId ->
-                            navController.navigate(NocturnusRoutes.externalArtist(externalId))
+                            navController.safeNavigate(entry, NocturnusRoutes.externalArtist(externalId))
                         },
                         onExternalAlbumClick = { externalId ->
-                            navController.navigate(NocturnusRoutes.externalAlbum(externalId))
+                            navController.safeNavigate(entry, NocturnusRoutes.externalAlbum(externalId))
                         },
                         onTrackMoreClick = { track ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(track = track)
                         },
-                        onOpenDownloads = { navController.navigate(NocturnusRoutes.DOWNLOADS) },
+                        onOpenDownloads = { navController.safeNavigate(entry, NocturnusRoutes.DOWNLOADS) },
                     )
                 }
 
-                composable(NocturnusRoutes.LIBRARY) {
+                composable(NocturnusRoutes.LIBRARY) { entry ->
                     LibraryScreen(
                         onCreatePlaylistClick = {
                             pendingTracksForNewPlaylist = null
                             isCreatePlaylistOpen = true
                         },
-                        onRetrospectivesClick = { navController.navigate(NocturnusRoutes.RETROSPECTIVES) },
-                        onFavoritesClick = { navController.navigate(NocturnusRoutes.FAVORITES) },
+                        onRetrospectivesClick = { navController.safeNavigate(entry, NocturnusRoutes.RETROSPECTIVES) },
+                        onFavoritesClick = { navController.safeNavigate(entry, NocturnusRoutes.FAVORITES) },
                         onPlaylistClick = { playlistId ->
-                            navController.navigate(NocturnusRoutes.playlistDetail(playlistId))
+                            navController.safeNavigate(entry, NocturnusRoutes.playlistDetail(playlistId))
                         },
                         onPlaylistMoreClick = { playlist ->
                             contextMenuTarget = ContextMenuTarget.PlaylistTarget(playlist = playlist)
                         },
                         onAlbumClick = { albumId ->
-                            navController.navigate(NocturnusRoutes.albumDetail(albumId))
+                            navController.safeNavigate(entry, NocturnusRoutes.albumDetail(albumId))
                         },
                         onArtistClick = { artistId ->
-                            navController.navigate(NocturnusRoutes.artistDetail(artistId))
+                            navController.safeNavigate(entry, NocturnusRoutes.artistDetail(artistId))
                         },
                     )
                 }
 
-                composable(NocturnusRoutes.FAVORITES) {
+                composable(NocturnusRoutes.FAVORITES) { entry ->
                     FavoritesScreen(
                         playbackManager = playbackManager,
                         filterTrigger = favoritesFilterTrigger,
                         onFilterConsumed = { favoritesFilterTrigger = 0 },
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onOpenHeaderMenu = { tracks ->
                             contextMenuTarget = ContextMenuTarget.FavoritesTarget(tracks = tracks)
                         },
@@ -370,9 +376,9 @@ fun NocturnusMainScaffold(
                         playbackManager = playbackManager,
                         filterTrigger = albumFilterTrigger,
                         onFilterConsumed = { albumFilterTrigger = 0 },
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onArtistClick = { artistId ->
-                            navController.navigate(NocturnusRoutes.artistDetail(artistId))
+                            navController.safeNavigate(entry, NocturnusRoutes.artistDetail(artistId))
                         },
                         onOpenAlbumMenu = { album, tracks ->
                             contextMenuTarget = ContextMenuTarget.AlbumTarget(album = album, tracks = tracks)
@@ -393,7 +399,7 @@ fun NocturnusMainScaffold(
                         playbackManager = playbackManager,
                         filterTrigger = playlistFilterTrigger,
                         onFilterConsumed = { playlistFilterTrigger = 0 },
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onOpenHeaderMenu = { playlist, tracks ->
                             contextMenuTarget = ContextMenuTarget.PlaylistTarget(
                                 playlist = playlist,
@@ -416,19 +422,19 @@ fun NocturnusMainScaffold(
                     val artistId = entry.arguments?.getString("artistId").orEmpty()
                     ArtistDetailScreen(
                         artistId = artistId,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onAlbumClick = { albumId ->
-                            navController.navigate(NocturnusRoutes.albumDetail(albumId))
+                            navController.safeNavigate(entry, NocturnusRoutes.albumDetail(albumId))
                         },
                         likedTrackIds = likedTrackIds,
                         onArtistFavoritesClick = { id ->
-                            navController.navigate(NocturnusRoutes.artistFavorites(id))
+                            navController.safeNavigate(entry, NocturnusRoutes.artistFavorites(id))
                         },
                         onArtistRadioClick = { id ->
-                            navController.navigate(NocturnusRoutes.artistRadio(id))
+                            navController.safeNavigate(entry, NocturnusRoutes.artistRadio(id))
                         },
                         onReleaseClick = { releaseId ->
-                            navController.navigate(NocturnusRoutes.releaseDetail(releaseId))
+                            navController.safeNavigate(entry, NocturnusRoutes.releaseDetail(releaseId))
                         },
                     )
                 }
@@ -443,9 +449,9 @@ fun NocturnusMainScaffold(
                         playbackManager = playbackManager,
                         filterTrigger = artistFavoritesFilterTrigger,
                         onFilterConsumed = { artistFavoritesFilterTrigger = 0 },
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onArtistClick = { id ->
-                            navController.navigate(NocturnusRoutes.artistDetail(id))
+                            navController.safeNavigate(entry, NocturnusRoutes.artistDetail(id))
                         },
                         onOpenHeaderMenu = { artist, tracks ->
                             contextMenuTarget = ContextMenuTarget.ArtistFavoritesTarget(
@@ -467,7 +473,7 @@ fun NocturnusMainScaffold(
                     ArtistRadioScreen(
                         artistId = artistId,
                         playbackManager = playbackManager,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onOpenHeaderMenu = { target ->
                             contextMenuTarget = target
                         },
@@ -482,9 +488,9 @@ fun NocturnusMainScaffold(
                     )
                 }
 
-                composable(NocturnusRoutes.SETTINGS) {
+                composable(NocturnusRoutes.SETTINGS) { entry ->
                     SettingsScreen(
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                     )
                 }
 
@@ -495,9 +501,9 @@ fun NocturnusMainScaffold(
                     val externalId = android.net.Uri.decode(entry.arguments?.getString("externalId").orEmpty())
                     ExternalArtistScreen(
                         externalId = externalId,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onAlbumClick = { albumExternalId ->
-                            navController.navigate(NocturnusRoutes.externalAlbum(albumExternalId))
+                            navController.safeNavigate(entry, NocturnusRoutes.externalAlbum(albumExternalId))
                         },
                     )
                 }
@@ -509,9 +515,9 @@ fun NocturnusMainScaffold(
                     val externalId = android.net.Uri.decode(entry.arguments?.getString("externalId").orEmpty())
                     ExternalAlbumScreen(
                         externalId = externalId,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onArtistClick = { artistExternalId ->
-                            navController.navigate(NocturnusRoutes.externalArtist(artistExternalId))
+                            navController.safeNavigate(entry, NocturnusRoutes.externalArtist(artistExternalId))
                         },
                     )
                 }
@@ -523,47 +529,47 @@ fun NocturnusMainScaffold(
                     val releaseId = entry.arguments?.getString("releaseId").orEmpty()
                     ReleaseDetailScreen(
                         releaseId = releaseId,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onArtistClick = { artistId ->
-                            navController.navigate(NocturnusRoutes.artistDetail(artistId))
+                            navController.safeNavigate(entry, NocturnusRoutes.artistDetail(artistId))
                         },
                         onOpenDownloads = {
-                            navController.navigate(NocturnusRoutes.DOWNLOADS)
+                            navController.safeNavigate(entry, NocturnusRoutes.DOWNLOADS)
                         },
                         onOpenAlbum = { albumId ->
-                            navController.navigate(NocturnusRoutes.albumDetail(albumId))
+                            navController.safeNavigate(entry, NocturnusRoutes.albumDetail(albumId))
                         },
                         onMarkedSeen = {},
                         onDismissed = {
-                            navController.popBackStack()
+                            navController.safePopBackStack(entry)
                         },
                         onFeedback = { msg -> showFeedback(msg) },
                     )
                 }
 
-                composable(NocturnusRoutes.DOWNLOADS) {
+                composable(NocturnusRoutes.DOWNLOADS) { entry ->
                     DownloadsScreen(
                         viewModel = downloadsViewModel,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onSessionClick = { sessionId ->
-                            navController.navigate(NocturnusRoutes.downloadSessionDetail(sessionId))
+                            navController.safeNavigate(entry, NocturnusRoutes.downloadSessionDetail(sessionId))
                         },
                     )
                 }
 
-                composable(NocturnusRoutes.RETROSPECTIVES) {
+                composable(NocturnusRoutes.RETROSPECTIVES) { entry ->
                     RetrospectiveHistoryScreen(
-                        onBackClick = { navController.popBackStack() },
+                        onBackClick = { navController.safePopBackStack(entry) },
                         onOpenRetrospective = { payload, _ ->
                             activeRetrospectivePayload = payload
                         },
                     )
                 }
 
-                composable(NocturnusRoutes.DISCOVER_WEEKLY) {
+                composable(NocturnusRoutes.DISCOVER_WEEKLY) { entry ->
                     DiscoverWeeklyScreen(
                         playbackManager = playbackManager,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                         onOpenTrackMenu = { track ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(
                                 track = track,
@@ -587,7 +593,7 @@ fun NocturnusMainScaffold(
                     DownloadSessionDetailScreen(
                         sessionId = sessionId,
                         viewModel = downloadsViewModel,
-                        onBack = { navController.popBackStack() },
+                        onBack = { navController.safePopBackStack(entry) },
                     )
                 }
             }
@@ -867,7 +873,9 @@ fun NocturnusMainScaffold(
                         val deleted = repository.deleteAlbum(albumToDelete.id)
                         if (deleted) {
                             showFeedback("Álbum removido do servidor")
-                            navController.popBackStack()
+                            if (navController.previousBackStackEntry != null) {
+                                navController.popBackStack()
+                            }
                         }
                     }
                 },
@@ -887,7 +895,7 @@ fun NocturnusMainScaffold(
                         val deleted = repository.deletePlaylist(playlistToDelete.id)
                         if (deleted) {
                             showFeedback("Playlist excluída")
-                            if (currentRoute == NocturnusRoutes.PLAYLIST_DETAIL) {
+                            if (currentRoute == NocturnusRoutes.PLAYLIST_DETAIL && navController.previousBackStackEntry != null) {
                                 navController.popBackStack()
                             }
                         }
