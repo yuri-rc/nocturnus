@@ -139,6 +139,10 @@ class NocturnusRepository {
             ApiClient.coverUrl(albumId = id)
         }
 
+        val isSaved = json.optBoolean("is_saved", false) ||
+            json.optBoolean("isSaved", false) ||
+            json.optInt("is_saved", 0) == 1
+
         return Album(
             id = id,
             title = title,
@@ -150,7 +154,8 @@ class NocturnusRepository {
                 id = artistId,
                 name = artistName,
                 coverPath = artistCover
-            )
+            ),
+            isSaved = isSaved,
         )
     }
 
@@ -282,9 +287,13 @@ class NocturnusRepository {
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("albums") ?: return@withContext emptyList()
-                return@withContext array.mapNotNull {
+                val parsed = array.mapNotNull {
                     if (it.isJsonObject) parseAlbum(it.asJsonObject) else null
                 }
+                if (artistId == null && AppDependencies.isOfflineInitialized && ApiClient.userId.isNotBlank()) {
+                    AppDependencies.offlineDb.replaceSavedAlbumsCache(ApiClient.userId, parsed.map { it.id })
+                }
+                return@withContext parsed
             }
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -299,7 +308,8 @@ class NocturnusRepository {
         val col = AppDependencies.offlineDb.getCollection(OfflineTargetType.ALBUM.name, id) ?: return null
         val artistCover = col.artistId?.takeIf { it.isNotBlank() }
             ?.let { AppDependencies.offlineDownloadManager.localCoverUri(artistId = it) }
-        return col.toAlbum(artistCoverPath = artistCover)
+        val isSaved = AppDependencies.offlineDb.getSavedAlbumIds(ApiClient.userId).contains(id)
+        return col.toAlbum(artistCoverPath = artistCover).copy(isSaved = isSaved)
     }
 
     suspend fun getAlbum(id: String): Album? = withContext(Dispatchers.IO) {
@@ -495,7 +505,7 @@ class NocturnusRepository {
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("artists") ?: return@withContext emptyList()
-                return@withContext array.mapNotNull {
+                val parsed = array.mapNotNull {
                     if (it.isJsonObject) {
                         val obj = it.asJsonObject
                         val id = obj.optString("id")
@@ -503,14 +513,38 @@ class NocturnusRepository {
                         val rawCover = obj.optNullableString("cover_path")
                         cacheArtistMetadata(id, name, rawCover)
                         val cover = if (!rawCover.isNullOrBlank()) ApiClient.coverUrl(rawCover) else null
-                        Artist(id = id, name = name, coverPath = cover)
+                        val isFollowed = obj.optBoolean("is_followed", true) ||
+                            obj.optBoolean("isFollowed", true)
+                        Artist(id = id, name = name, coverPath = cover, isFollowed = isFollowed)
                     } else null
                 }
+                if (AppDependencies.isOfflineInitialized && ApiClient.userId.isNotBlank()) {
+                    AppDependencies.offlineDb.replaceFollowedArtistsCache(ApiClient.userId, parsed.map { it.id })
+                }
+                return@withContext parsed
             }
         } catch (e: Exception) {
             markFailureIfNetwork(e)
             e.printStackTrace()
             return@withContext getOfflineArtistsForProfile(ApiClient.userId)
+        }
+        emptyList()
+    }
+
+    suspend fun getArtistAlbums(artistId: String): List<Album> = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext getOfflineAlbums(artistId)
+        try {
+            val res = api.getArtistAlbums(artistId)
+            markSuccess()
+            if (res.isSuccessful && res.body() != null) {
+                val array = res.body()?.getAsJsonArray("albums") ?: return@withContext emptyList()
+                return@withContext array.mapNotNull {
+                    if (it.isJsonObject) parseAlbum(it.asJsonObject) else null
+                }
+            }
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            return@withContext getOfflineAlbums(artistId)
         }
         emptyList()
     }
@@ -526,8 +560,17 @@ class NocturnusRepository {
                 val rawCover = obj.optNullableString("cover_path")
                 cacheArtistMetadata(id, name, rawCover)
                 val cover = if (!rawCover.isNullOrBlank()) ApiClient.coverUrl(rawCover) else null
-                val albums = getAlbums(artistId = id)
-                return@withContext Artist(id = id, name = name, coverPath = cover, albums = albums)
+                val isFollowed = obj.optBoolean("is_followed", false) ||
+                    obj.optBoolean("isFollowed", false) ||
+                    obj.optInt("is_followed", 0) == 1
+                val albums = getArtistAlbums(id)
+                return@withContext Artist(
+                    id = id,
+                    name = name,
+                    coverPath = cover,
+                    albums = albums,
+                    isFollowed = isFollowed,
+                )
             }
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -633,19 +676,24 @@ class NocturnusRepository {
             }
         }
 
-        val offlineAlbums = albumsById.values.sortedWith(
-            compareByDescending<Album> { it.year ?: 0 }.thenBy { it.title.lowercase() }
-        )
+        val savedAlbumIds = db.getSavedAlbumIds(userId)
+        val offlineAlbums = albumsById.values
+            .map { it.copy(isSaved = savedAlbumIds.contains(it.id)) }
+            .sortedWith(
+                compareByDescending<Album> { it.year ?: 0 }.thenBy { it.title.lowercase() }
+            )
         val artistName = artistRecord?.name?.takeIf { it.isNotBlank() && it != "Desconhecido" }
             ?: matchingTracks.firstOrNull()?.artistName?.takeIf { it.isNotBlank() }
             ?: offlineAlbums.firstOrNull()?.artist?.name
             ?: return null
 
+        val isFollowed = db.getFollowedArtistIds(userId).contains(id)
         return Artist(
             id = id,
             name = artistName,
             coverPath = localCover,
             albums = offlineAlbums,
+            isFollowed = isFollowed,
         )
     }
 
@@ -1851,6 +1899,7 @@ class NocturnusRepository {
                 val name = a.optString("name")
                 val rawImg = a.optNullableString("cover_path") ?: a.optNullableString("image")
                 val img = if (!rawImg.isNullOrBlank()) ApiClient.coverUrl(rawImg) else null
+                val isFollowed = a.optBoolean("is_followed", false) || a.optBoolean("isFollowed", false)
                 items.add(
                     SearchItem.ArtistItem(
                         id = id,
@@ -1859,6 +1908,7 @@ class NocturnusRepository {
                         name = name,
                         image = img,
                         local = isLocal,
+                        isFollowed = isFollowed,
                     )
                 )
             }
@@ -1880,6 +1930,7 @@ class NocturnusRepository {
                 val releaseDate = al.optNullableString("releaseDate")
                 val downloadStatus = al.optNullableString("downloadStatus")
                 val localAlbumId = al.optNullableString("localAlbumId")
+                val isSaved = al.optBoolean("is_saved", false) || al.optBoolean("isSaved", false)
                 items.add(
                     SearchItem.AlbumItem(
                         id = id,
@@ -1893,7 +1944,8 @@ class NocturnusRepository {
                         releaseDate = releaseDate,
                         local = isLocal,
                         downloadStatus = downloadStatus,
-                        localAlbumId = localAlbumId
+                        localAlbumId = localAlbumId,
+                        isSaved = isSaved,
                     )
                 )
             }
@@ -2779,6 +2831,154 @@ class NocturnusRepository {
             }
             WeeklyDiscoveryResponse(null, emptyList())
         }
+
+    suspend fun saveAlbum(albumId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            AppDependencies.offlineDb.addSavedAlbumToCache(uid, albumId)
+        }
+        if (!isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueAlbumSave(uid, albumId, save = true)
+                invalidate(DataDomain.LIBRARY)
+                return@withContext true
+            }
+            return@withContext false
+        }
+        try {
+            val res = api.saveAlbum(albumId)
+            markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.LIBRARY)
+                return@withContext true
+            }
+            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueAlbumSave(uid, albumId, save = true)
+                invalidate(DataDomain.LIBRARY)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueAlbumSave(uid, albumId, save = true)
+                invalidate(DataDomain.LIBRARY)
+                return@withContext true
+            }
+            false
+        }
+    }
+
+    suspend fun unsaveAlbum(albumId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            AppDependencies.offlineDb.removeSavedAlbumFromCache(uid, albumId)
+        }
+        if (!isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueAlbumSave(uid, albumId, save = false)
+                invalidate(DataDomain.LIBRARY)
+                return@withContext true
+            }
+            return@withContext false
+        }
+        try {
+            val res = api.unsaveAlbum(albumId)
+            markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.LIBRARY)
+                return@withContext true
+            }
+            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueAlbumSave(uid, albumId, save = false)
+                invalidate(DataDomain.LIBRARY)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueAlbumSave(uid, albumId, save = false)
+                invalidate(DataDomain.LIBRARY)
+                return@withContext true
+            }
+            false
+        }
+    }
+
+    suspend fun followArtist(artistId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            AppDependencies.offlineDb.addFollowedArtistToCache(uid, artistId)
+        }
+        if (!isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = true)
+                invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
+                return@withContext true
+            }
+            return@withContext false
+        }
+        try {
+            val res = api.followArtist(artistId)
+            markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
+                return@withContext true
+            }
+            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = true)
+                invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = true)
+                invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
+                return@withContext true
+            }
+            false
+        }
+    }
+
+    suspend fun unfollowArtist(artistId: String): Boolean = withContext(Dispatchers.IO) {
+        val uid = ApiClient.userId
+        if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            AppDependencies.offlineDb.removeFollowedArtistFromCache(uid, artistId)
+        }
+        if (!isReachable()) {
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = false)
+                invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
+                return@withContext true
+            }
+            return@withContext false
+        }
+        try {
+            val res = api.unfollowArtist(artistId)
+            markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
+                return@withContext true
+            }
+            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = false)
+                invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
+                return@withContext true
+            }
+            false
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = false)
+                invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
+                return@withContext true
+            }
+            false
+        }
+    }
 
     companion object {
         fun parseLrc(lrcContent: String): List<ParsedLyricLine> {

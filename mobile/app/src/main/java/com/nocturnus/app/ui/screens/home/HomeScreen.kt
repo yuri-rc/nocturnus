@@ -687,7 +687,7 @@ private fun DiscoverWeeklyHomeCard(
             Text(
                 text = subtitle,
                 style = NocturnusTypography.labelMedium,
-                color = TextSecondary,
+                color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -696,7 +696,7 @@ private fun DiscoverWeeklyHomeCard(
         Icon(
             painter = painterResource(NocturnusIcons.CaretRightBold),
             contentDescription = null,
-            tint = TextSecondary,
+            tint = TextPrimary,
             modifier = Modifier.size(18.dp),
         )
     }

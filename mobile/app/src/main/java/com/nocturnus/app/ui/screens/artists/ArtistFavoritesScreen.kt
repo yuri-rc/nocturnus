@@ -416,7 +416,7 @@ fun ArtistFavoritesScreen(
                         Icon(
                             painter = painterResource(NocturnusIcons.ShuffleBold),
                             contentDescription = "Ordem aleatória",
-                            tint = if (shuffleEnabled) BrandPink else TextSecondary,
+                            tint = if (shuffleEnabled) BrandPink else TextPrimary,
                             modifier = Modifier.size(24.dp),
                         )
                     }

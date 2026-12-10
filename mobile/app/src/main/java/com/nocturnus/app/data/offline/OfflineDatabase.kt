@@ -165,7 +165,7 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
 ) {
     companion object {
         const val DB_NAME = "nocturnus_offline.db"
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
 
         const val STATUS_NOT_DOWNLOADED = "NOT_DOWNLOADED"
         const val STATUS_QUEUED = "QUEUED"
@@ -304,6 +304,27 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_pending_dedup ON pending_actions(user_id, dedup_key)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_collection_tracks_pos ON offline_collection_tracks(collection_type, collection_id, position)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_profile_downloads_user ON profile_downloads(user_id, target_type)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS profile_saved_albums_cache (
+                user_id TEXT NOT NULL,
+                album_id TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, album_id)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS profile_followed_artists_cache (
+                user_id TEXT NOT NULL,
+                artist_id TEXT NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, artist_id)
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -334,6 +355,28 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
             if (!hasDiscColumn) {
                 db.execSQL("ALTER TABLE offline_tracks ADD COLUMN disc_number INTEGER NOT NULL DEFAULT 1")
             }
+        }
+        if (oldVersion < 4) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS profile_saved_albums_cache (
+                    user_id TEXT NOT NULL,
+                    album_id TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (user_id, album_id)
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS profile_followed_artists_cache (
+                    user_id TEXT NOT NULL,
+                    artist_id TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (user_id, artist_id)
+                )
+                """.trimIndent()
+            )
         }
     }
 
@@ -1070,4 +1113,110 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
     private fun Cursor.getIntOrNull(idx: Int): Int? = if (isNull(idx)) null else getInt(idx)
     private fun Cursor.getLongOrNull(idx: Int): Long? = if (isNull(idx)) null else getLong(idx)
     private fun Cursor.getDoubleOrNull(idx: Int): Double? = if (isNull(idx)) null else getDouble(idx)
+
+    // region Personal Library Cache (SPEC-37)
+    fun replaceSavedAlbumsCache(userId: String, albumIds: List<String>) {
+        if (userId.isBlank()) return
+        val db = writableDatabase
+        val now = System.currentTimeMillis() / 1000L
+        db.beginTransaction()
+        try {
+            db.delete("profile_saved_albums_cache", "user_id = ?", arrayOf(userId))
+            albumIds.distinct().forEach { albumId ->
+                val cv = ContentValues().apply {
+                    put("user_id", userId)
+                    put("album_id", albumId)
+                    put("updated_at", now)
+                }
+                db.insertWithOnConflict("profile_saved_albums_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun addSavedAlbumToCache(userId: String, albumId: String) {
+        if (userId.isBlank() || albumId.isBlank()) return
+        val cv = ContentValues().apply {
+            put("user_id", userId)
+            put("album_id", albumId)
+            put("updated_at", System.currentTimeMillis() / 1000L)
+        }
+        writableDatabase.insertWithOnConflict("profile_saved_albums_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun removeSavedAlbumFromCache(userId: String, albumId: String) {
+        if (userId.isBlank() || albumId.isBlank()) return
+        writableDatabase.delete(
+            "profile_saved_albums_cache",
+            "user_id = ? AND album_id = ?",
+            arrayOf(userId, albumId),
+        )
+    }
+
+    fun getSavedAlbumIds(userId: String): Set<String> {
+        if (userId.isBlank()) return emptySet()
+        val ids = linkedSetOf<String>()
+        readableDatabase.rawQuery(
+            "SELECT album_id FROM profile_saved_albums_cache WHERE user_id = ? ORDER BY updated_at DESC",
+            arrayOf(userId),
+        ).use { c ->
+            while (c.moveToNext()) ids.add(c.getString(0))
+        }
+        return ids
+    }
+
+    fun replaceFollowedArtistsCache(userId: String, artistIds: List<String>) {
+        if (userId.isBlank()) return
+        val db = writableDatabase
+        val now = System.currentTimeMillis() / 1000L
+        db.beginTransaction()
+        try {
+            db.delete("profile_followed_artists_cache", "user_id = ?", arrayOf(userId))
+            artistIds.distinct().forEach { artistId ->
+                val cv = ContentValues().apply {
+                    put("user_id", userId)
+                    put("artist_id", artistId)
+                    put("updated_at", now)
+                }
+                db.insertWithOnConflict("profile_followed_artists_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun addFollowedArtistToCache(userId: String, artistId: String) {
+        if (userId.isBlank() || artistId.isBlank()) return
+        val cv = ContentValues().apply {
+            put("user_id", userId)
+            put("artist_id", artistId)
+            put("updated_at", System.currentTimeMillis() / 1000L)
+        }
+        writableDatabase.insertWithOnConflict("profile_followed_artists_cache", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun removeFollowedArtistFromCache(userId: String, artistId: String) {
+        if (userId.isBlank() || artistId.isBlank()) return
+        writableDatabase.delete(
+            "profile_followed_artists_cache",
+            "user_id = ? AND artist_id = ?",
+            arrayOf(userId, artistId),
+        )
+    }
+
+    fun getFollowedArtistIds(userId: String): Set<String> {
+        if (userId.isBlank()) return emptySet()
+        val ids = linkedSetOf<String>()
+        readableDatabase.rawQuery(
+            "SELECT artist_id FROM profile_followed_artists_cache WHERE user_id = ? ORDER BY updated_at DESC",
+            arrayOf(userId),
+        ).use { c ->
+            while (c.moveToNext()) ids.add(c.getString(0))
+        }
+        return ids
+    }
+    // endregion
 }

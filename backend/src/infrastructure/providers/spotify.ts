@@ -4,7 +4,7 @@ let tokenCache: { access_token: string; expires_at: number } | null = null;
 let spotifyCooldownUntil = 0;
 let spotifyLastRequestAt = 0;
 let spotifyQueue: Promise<void> = Promise.resolve();
-const MIN_SPOTIFY_INTERVAL_MS = 350;
+const MIN_SPOTIFY_INTERVAL_MS = 800;
 
 export function isSpotifyRateLimited(): boolean {
   return Date.now() < spotifyCooldownUntil;

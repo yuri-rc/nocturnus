@@ -335,16 +335,35 @@ fun LibraryScreen(
                                     .padding(vertical = 48.dp, horizontal = 24.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = when (state.selectedFilter) {
-                                        LibraryFilter.ALBUMS -> "Nenhum álbum encontrado"
-                                        LibraryFilter.ARTISTS -> "Nenhum artista encontrado"
-                                        else -> "Sua biblioteca está vazia"
-                                    },
-                                    style = NocturnusTypography.bodyMedium,
-                                    color = TextSecondary,
-                                    textAlign = TextAlign.Center,
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = when (state.selectedFilter) {
+                                            LibraryFilter.ALBUMS -> "Nenhum álbum salvo na sua biblioteca"
+                                            LibraryFilter.ARTISTS -> "Nenhum artista seguido ainda"
+                                            else -> "Sua biblioteca está vazia"
+                                        },
+                                        style = NocturnusTypography.titleMedium,
+                                        color = TextPrimary,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    if (state.selectedFilter == LibraryFilter.ALBUMS ||
+                                        state.selectedFilter == LibraryFilter.ARTISTS
+                                    ) {
+                                        Text(
+                                            text = if (state.selectedFilter == LibraryFilter.ALBUMS) {
+                                                "Use a busca para encontrar e salvar músicas do servidor."
+                                            } else {
+                                                "Use a busca para encontrar e seguir artistas do servidor."
+                                            },
+                                            style = NocturnusTypography.bodyMedium,
+                                            color = TextSecondary,
+                                            textAlign = TextAlign.Center,
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {

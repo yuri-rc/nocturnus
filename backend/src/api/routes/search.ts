@@ -294,73 +294,91 @@ export async function searchRoutes(app: FastifyInstance) {
     const trimmedQ = String(q).trim();
     if (!trimmedQ) return rep.code(400).send({ error: "q is required" });
     const db = getDb();
+    const userId = (req as any).userId as string;
     const lim = Math.min(parseInt(limit) || 20, 50);
     const pat = `%${trimmedQ}%`;
     const prefixPat = `${trimmedQ}%`;
 
     const local = {
-      artists: db
-        .prepare(
-          `SELECT DISTINCT ar.*,
-             CASE
-               WHEN LOWER(ar.name) = LOWER(?) THEN 0
-               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 1
-               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
-               WHEN EXISTS (
-                 SELECT 1 FROM albums al
-                 WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
-               ) THEN 3
-               ELSE 4
-             END AS priority
-           FROM artists ar
-           WHERE (
-               LOWER(ar.name) LIKE LOWER(?)
-               OR EXISTS (
-                 SELECT 1 FROM albums al
-                 WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
+      artists: (
+        db
+          .prepare(
+            `SELECT DISTINCT ar.*,
+               CASE WHEN ufa.artist_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
+               CASE
+                 WHEN LOWER(ar.name) = LOWER(?) THEN 0
+                 WHEN LOWER(ar.name) LIKE LOWER(?) THEN 1
+                 WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
+                 WHEN EXISTS (
+                   SELECT 1 FROM albums al
+                   WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
+                 ) THEN 3
+                 ELSE 4
+               END AS priority
+             FROM artists ar
+             LEFT JOIN user_saved_artists ufa
+               ON ufa.artist_id = ar.id AND ufa.user_id = ?
+             WHERE (
+                 LOWER(ar.name) LIKE LOWER(?)
+                 OR EXISTS (
+                   SELECT 1 FROM albums al
+                   WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
+                 )
+                 OR EXISTS (
+                   SELECT 1 FROM tracks t
+                   JOIN albums al ON al.id = t.album_id
+                   WHERE al.artist_id = ar.id
+                     AND t.file_path IS NOT NULL
+                     AND LOWER(t.title) LIKE LOWER(?)
+                 )
                )
-               OR EXISTS (
-                 SELECT 1 FROM tracks t
-                 JOIN albums al ON al.id = t.album_id
-                 WHERE al.artist_id = ar.id
-                   AND t.file_path IS NOT NULL
-                   AND LOWER(t.title) LIKE LOWER(?)
+             ORDER BY priority ASC, ar.name COLLATE NOCASE ASC
+             LIMIT ?`,
+          )
+          .all(trimmedQ, prefixPat, pat, pat, userId, pat, pat, pat, lim) as any[]
+      ).map((row) => ({
+        ...row,
+        is_followed: Boolean(row.is_followed),
+        isFollowed: Boolean(row.is_followed),
+      })),
+      albums: (
+        db
+          .prepare(
+            `SELECT DISTINCT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
+               CASE WHEN usa.album_id IS NOT NULL THEN 1 ELSE 0 END AS is_saved,
+               CASE
+                 WHEN LOWER(al.title) LIKE LOWER(?) THEN 0
+                 WHEN LOWER(al.title) LIKE LOWER(?) THEN 1
+                 WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
+                 ELSE 3
+               END AS priority
+             FROM albums al
+             JOIN artists ar ON ar.id = al.artist_id
+             LEFT JOIN user_saved_albums usa
+               ON usa.album_id = al.id AND usa.user_id = ?
+             WHERE EXISTS (
+                 SELECT 1 FROM tracks t2
+                 WHERE t2.album_id = al.id AND t2.file_path IS NOT NULL
                )
-             )
-           ORDER BY priority ASC, ar.name COLLATE NOCASE ASC
-           LIMIT ?`,
-        )
-        .all(trimmedQ, prefixPat, pat, pat, pat, pat, pat, lim),
-      albums: db
-        .prepare(
-          `SELECT DISTINCT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
-             CASE
-               WHEN LOWER(al.title) LIKE LOWER(?) THEN 0
-               WHEN LOWER(al.title) LIKE LOWER(?) THEN 1
-               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
-               ELSE 3
-             END AS priority
-           FROM albums al
-           JOIN artists ar ON ar.id = al.artist_id
-           WHERE EXISTS (
-               SELECT 1 FROM tracks t2
-               WHERE t2.album_id = al.id AND t2.file_path IS NOT NULL
-             )
-             AND (
-               LOWER(al.title) LIKE LOWER(?)
-               OR LOWER(ar.name) LIKE LOWER(?)
-               OR EXISTS (
-                 SELECT 1 FROM tracks t
-                 WHERE t.album_id = al.id
-                   AND t.file_path IS NOT NULL
-                   AND t.origin = 'library'
-                   AND LOWER(t.title) LIKE LOWER(?)
+               AND (
+                 LOWER(al.title) LIKE LOWER(?)
+                 OR LOWER(ar.name) LIKE LOWER(?)
+                 OR EXISTS (
+                   SELECT 1 FROM tracks t
+                   WHERE t.album_id = al.id
+                     AND t.file_path IS NOT NULL
+                     AND LOWER(t.title) LIKE LOWER(?)
+                 )
                )
-             )
-           ORDER BY priority ASC, al.year DESC, al.title COLLATE NOCASE ASC
-           LIMIT ?`,
-        )
-        .all(prefixPat, pat, pat, pat, pat, pat, lim),
+             ORDER BY priority ASC, al.year DESC, al.title COLLATE NOCASE ASC
+             LIMIT ?`,
+          )
+          .all(prefixPat, pat, pat, userId, pat, pat, pat, lim) as any[]
+      ).map((row) => ({
+        ...row,
+        is_saved: Boolean(row.is_saved),
+        isSaved: Boolean(row.is_saved),
+      })),
       tracks: db
         .prepare(
           `SELECT DISTINCT t.*, al.artist_id AS artist_id,

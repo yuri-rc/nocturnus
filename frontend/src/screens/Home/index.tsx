@@ -36,6 +36,8 @@ export type Artist = {
   name: string;
   coverPath: string;
   createdAt: string;
+  isFollowed?: boolean;
+  followedAt?: number | null;
 };
 
 export type Album = {
@@ -46,6 +48,8 @@ export type Album = {
   year: number;
   createdAt: string;
   artist: Artist;
+  isSaved?: boolean;
+  savedAt?: number | null;
 };
 
 type HomeQueryData = {
@@ -317,7 +321,7 @@ export function Home() {
           <Ph.CaretRight
             size={18}
             weight="bold"
-            color="#888888"
+            color="#ffffff"
             className="discover-weekly-home-caret"
           />
         </div>
