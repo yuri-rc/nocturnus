@@ -153,7 +153,7 @@ export function ArtistComponent() {
           <Ph.CaretRight
             size={20}
             weight="bold"
-            color="#888888"
+            color="#ffffff"
             className="artist-liked-caret"
           />
         </div>

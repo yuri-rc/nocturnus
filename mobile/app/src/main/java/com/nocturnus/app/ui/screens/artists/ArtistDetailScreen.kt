@@ -334,7 +334,7 @@ fun ArtistDetailScreen(
                     Icon(
                         painter = painterResource(NocturnusIcons.CaretRightBold),
                         contentDescription = null,
-                        tint = TextSecondary,
+                        tint = TextPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                 }

@@ -284,7 +284,7 @@ fun FullPlayerOverlay(
                     Icon(
                         painter = painterResource(NocturnusIcons.ShuffleBold),
                         contentDescription = "Ordem aleatória",
-                        tint = if (shuffleEnabled) BrandPink else TextSecondary,
+                        tint = if (shuffleEnabled) BrandPink else TextPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                 }
@@ -352,7 +352,7 @@ fun FullPlayerOverlay(
                     Icon(
                         painter = painterResource(NocturnusIcons.RepeatBold),
                         contentDescription = "Repetir",
-                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) BrandPink else TextSecondary,
+                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) BrandPink else TextPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                     if (repeatMode == Player.REPEAT_MODE_ONE) {

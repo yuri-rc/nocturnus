@@ -317,7 +317,7 @@ export function Home() {
           <Ph.CaretRight
             size={18}
             weight="bold"
-            color="#888888"
+            color="#ffffff"
             className="discover-weekly-home-caret"
           />
         </div>
