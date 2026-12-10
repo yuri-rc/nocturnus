@@ -14,36 +14,28 @@ import {
   spotifyGetArtist,
 } from "../../infrastructure/providers/index.js";
 
-function trackKey(query: any): {
-  isrc?: string;
-  artist?: string;
-  title?: string;
-} {
-  if (query?.isrc) return { isrc: String(query.isrc) };
-  return {
-    artist: String(query.artist || "")
-      .toLowerCase()
-      .trim(),
-    title: String(query.title || "")
-      .toLowerCase()
-      .trim(),
-  };
-}
-
 function findActiveTrackJob(db: any, userId: string, query: any): any {
-  const k = trackKey(query);
-  if (k.isrc) {
-    return db
+  const isrc = query?.isrc ? String(query.isrc).trim() : "";
+  if (isrc) {
+    const byIsrc = db
       .prepare(
         "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND json_extract(payload,'$.query.isrc') = ?",
       )
-      .get(userId, k.isrc);
+      .get(userId, isrc);
+    if (byIsrc) return byIsrc;
   }
+  const artist = String(query?.artist || "")
+    .toLowerCase()
+    .trim();
+  const title = String(query?.title || "")
+    .toLowerCase()
+    .trim();
+  if (!artist || !title) return undefined;
   return db
     .prepare(
       "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND lower(json_extract(payload,'$.query.artist')) = ? AND lower(json_extract(payload,'$.query.title')) = ?",
     )
-    .get(userId, k.artist, k.title);
+    .get(userId, artist, title);
 }
 
 export function upsertTrackJob(
