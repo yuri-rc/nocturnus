@@ -16,11 +16,13 @@ import {
   HomeItemType,
 } from "../api/client";
 import { ProfileContext } from "./ProfileContext";
+import { useWs } from "./WsContext";
 import {
   RepeatMode,
   nextRepeatMode,
   buildShuffledQueue,
   restoreUnshuffledQueue,
+  insertPlayNext,
 } from "../utils/queuePlayback";
 
 export interface PlaybackSource {
@@ -54,6 +56,7 @@ interface PlaylistContextType {
     source?: PlaybackSource,
   ) => void;
   addToQueue: (items: Track | Track[]) => void;
+  playNext: (items: Track | Track[]) => void;
   playing: Track | undefined;
   setPlaying: React.Dispatch<React.SetStateAction<Track | undefined>>;
   updateTrackLyrics: (id: string, lyrics: string | null) => void;
@@ -101,11 +104,33 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   const [recentlyPlayed, setRecentlyPlayed] = useState<Track[]>([]);
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   const { activeProfile, profileVersion } = useContext(ProfileContext);
+  const { sessionId, role, sendCommand } = useWs();
+  const [queueFeedback, setQueueFeedback] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
   const originalPlaylistRef = useRef<Track[] | null>(null);
   const playlistRef = useRef<Track[]>(playlist);
   playlistRef.current = playlist;
   const playingRef = useRef<Track | undefined>(playing);
   playingRef.current = playing;
+
+  const showQueueFeedback = (message: string) => {
+    setQueueFeedback(message);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setQueueFeedback(null);
+      feedbackTimerRef.current = null;
+    }, 2500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!activeProfile) {
@@ -285,6 +310,78 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     });
   };
 
+  const playNext = (items: Track | Track[]) => {
+    const trackList = (Array.isArray(items) ? items : [items]).filter((t) =>
+      Boolean(t.filePath),
+    );
+    if (trackList.length === 0) return;
+
+    const prev = playlistRef.current;
+    const currentPlaying = playingRef.current;
+    const isController = sessionId !== null && role === "controller";
+
+    if (prev.length === 0 || !currentPlaying) {
+      const { queue: started, insertedCount } = insertPlayNext([], -1, trackList);
+      if (insertedCount === 0) return;
+      setPlaylist(started);
+      setPlaying(started[0]);
+      if (isController) {
+        const first = started[0];
+        const ids = started.map((t) => t.id);
+        sendCommand("REORDER_QUEUE", { queue: ids });
+        sendCommand("PLAY", {
+          trackId: first.id,
+          title: first.title,
+          artist: first.artist?.name || "",
+          album: first.album?.title || "",
+          coverUrl: first.coverPath
+            ? first.coverPath.replace(/^http:\/\/(localhost|127\.0\.0\.1):3000/, "")
+            : undefined,
+          duration: first.duration || 0,
+          currentTime: 0,
+          queue: ids,
+        });
+      }
+      showQueueFeedback(
+        insertedCount === 1
+          ? "Tocará a seguir"
+          : `${insertedCount} músicas tocarão a seguir`,
+      );
+      return;
+    }
+
+    const currentIndex = prev.findIndex((t) => t.id === currentPlaying.id);
+    const { queue: updated, insertedCount } = insertPlayNext(
+      prev,
+      currentIndex,
+      trackList,
+    );
+    if (insertedCount === 0) {
+      showQueueFeedback("Esta música já está tocando agora");
+      return;
+    }
+
+    if (originalPlaylistRef.current !== null) {
+      const snap = originalPlaylistRef.current;
+      const snapIdx = snap.findIndex((t) => t.id === currentPlaying.id);
+      originalPlaylistRef.current = insertPlayNext(
+        snap,
+        snapIdx >= 0 ? snapIdx : 0,
+        trackList,
+      ).queue;
+    }
+
+    setPlaylist(updated);
+    if (isController) {
+      sendCommand("REORDER_QUEUE", { queue: updated.map((t) => t.id) });
+    }
+    showQueueFeedback(
+      insertedCount === 1
+        ? "Tocará a seguir"
+        : `${insertedCount} músicas tocarão a seguir`,
+    );
+  };
+
   const toggleFavorite = async (trackId: string) => {
     const isFav = favoriteIds.has(trackId);
     try {
@@ -325,6 +422,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
         playAlbum,
         playTrackInList,
         addToQueue,
+        playNext,
         playing,
         setPlaying,
         updateTrackLyrics,
@@ -347,6 +445,11 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
       }}
     >
       {children}
+      {queueFeedback && (
+        <div className="queue-feedback-toast" role="status" aria-live="polite">
+          {queueFeedback}
+        </div>
+      )}
     </PlaylistContext.Provider>
   );
 }

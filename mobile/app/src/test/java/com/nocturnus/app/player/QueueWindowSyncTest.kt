@@ -121,4 +121,82 @@ class QueueWindowSyncTest {
         assertEquals(listOf("a", "c", "d", "e"), restored.map { it.id })
         assertEquals(1, newIdx)
     }
+
+    @Test
+    fun insertPlayNext_insertsSingleAndMultiplePreservingOrder() {
+        val base = listOf(track("t1"), track("t2"), track("t3"))
+
+        val single = QueueWindowSync.insertPlayNext(base, currentIndex = 0, incoming = listOf(track("x1")))
+        assertEquals(listOf("t1", "x1", "t2", "t3"), single.queue.map { it.id })
+        assertEquals(0, single.currentIndex)
+        assertEquals(1, single.insertedCount)
+
+        val block = QueueWindowSync.insertPlayNext(
+            base,
+            currentIndex = 1,
+            incoming = listOf(track("a"), track("b"), track("a")),
+        )
+        assertEquals(listOf("t1", "t2", "a", "b", "t3"), block.queue.map { it.id })
+        assertEquals(1, block.currentIndex)
+        assertEquals(2, block.insertedCount)
+    }
+
+    @Test
+    fun insertPlayNext_consecutiveCallsPlaceLatestImmediatelyNext() {
+        val base = listOf(track("t1"), track("t2"), track("t3"))
+        val first = QueueWindowSync.insertPlayNext(base, currentIndex = 0, incoming = listOf(track("x1")))
+        val second = QueueWindowSync.insertPlayNext(first.queue, currentIndex = first.currentIndex, incoming = listOf(track("x2")))
+
+        assertEquals(listOf("t1", "x2", "x1", "t2", "t3"), second.queue.map { it.id })
+        assertEquals(0, second.currentIndex)
+    }
+
+    @Test
+    fun insertPlayNext_movesExistingLaterOrEarlierTrackAndAdjustsCurrentIndex() {
+        val base = listOf(track("t1"), track("t2"), track("t3"), track("t4"))
+
+        // Faixa já presente mais adiante na fila vai para currentIndex + 1 sem duplicar
+        val movedForward = QueueWindowSync.insertPlayNext(base, currentIndex = 0, incoming = listOf(track("t4")))
+        assertEquals(listOf("t1", "t4", "t2", "t3"), movedForward.queue.map { it.id })
+        assertEquals(0, movedForward.currentIndex)
+
+        // Faixa já tocada antes de currentIndex desloca currentIndex corretamente
+        val movedFromPast = QueueWindowSync.insertPlayNext(base, currentIndex = 2, incoming = listOf(track("t1")))
+        assertEquals(listOf("t2", "t3", "t1", "t4"), movedFromPast.queue.map { it.id })
+        assertEquals(1, movedFromPast.currentIndex)
+        assertEquals("t3", movedFromPast.queue[movedFromPast.currentIndex].id)
+    }
+
+    @Test
+    fun insertPlayNext_handlesEmptyQueueAndCurrentTrackNoOp() {
+        val fromEmpty = QueueWindowSync.insertPlayNext(emptyList(), currentIndex = 0, incoming = listOf(track("x1"), track("x2")))
+        assertEquals(listOf("x1", "x2"), fromEmpty.queue.map { it.id })
+        assertEquals(0, fromEmpty.currentIndex)
+        assertEquals(2, fromEmpty.insertedCount)
+
+        val base = listOf(track("t1"), track("t2"))
+        val sameCurrent = QueueWindowSync.insertPlayNext(base, currentIndex = 0, incoming = listOf(track("t1")))
+        assertEquals(listOf("t1", "t2"), sameCurrent.queue.map { it.id })
+        assertEquals(0, sameCurrent.insertedCount)
+    }
+
+    @Test
+    fun insertPlayNext_staysNextDuringShuffleAndAfterUnshuffle() {
+        val original = listOf(track("a"), track("b"), track("c"), track("d"))
+        val shuffled = QueueWindowSync.buildShuffledQueue(original, currentIndex = 2, random = Random(7))
+        assertEquals("c", shuffled.first().id)
+
+        val updatedShuffled = QueueWindowSync.insertPlayNext(shuffled, currentIndex = 0, incoming = listOf(track("x")))
+        assertEquals("x", updatedShuffled.queue[1].id)
+
+        val snapIdx = original.indexOfFirst { it.id == "c" }
+        val updatedSnapshot = QueueWindowSync.insertPlayNext(original, currentIndex = snapIdx, incoming = listOf(track("x"))).queue
+        val (restored, restoredIdx) = QueueWindowSync.restoreUnshuffledQueue(
+            originalSnapshot = updatedSnapshot,
+            currentQueue = updatedShuffled.queue,
+            currentTrackId = "c",
+        )
+        assertEquals("c", restored[restoredIdx].id)
+        assertEquals("x", restored[restoredIdx + 1].id)
+    }
 }

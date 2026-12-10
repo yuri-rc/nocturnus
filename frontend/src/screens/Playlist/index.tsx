@@ -25,6 +25,7 @@ export function PlaylistComponent() {
     playAlbum,
     playTrackInList,
     addToQueue,
+    playNext,
     playing,
     playbackSource,
     toggleFavorite,
@@ -239,6 +240,13 @@ export function PlaylistComponent() {
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="left">
                 <DropdownMenu.Item
+                  icon={<Ph.SkipForward size={18} weight="fill" />}
+                  onClick={() => playNext(tracks)}
+                  disabled={tracks.length === 0}
+                >
+                  Reproduzir a seguir
+                </DropdownMenu.Item>
+                <DropdownMenu.Item
                   icon={<Ph.Queue size={18} weight="bold" />}
                   onClick={() => addToQueue(tracks)}
                   disabled={tracks.length === 0}
@@ -366,6 +374,12 @@ export function PlaylistComponent() {
                         {isFav
                           ? "Remover das músicas favoritas"
                           : "Adicionar às músicas favoritas"}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        icon={<Ph.SkipForward size={18} weight="fill" />}
+                        onClick={() => playNext(item)}
+                      >
+                        Reproduzir a seguir
                       </DropdownMenu.Item>
                       <DropdownMenu.Item
                         icon={<Ph.Queue size={18} weight="bold" />}

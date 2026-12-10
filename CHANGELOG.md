@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Moved server URL configuration into the global **Settings → Server** section with a redesigned inline form (**Test connection** and **Save and connect** with equal-height buttons and plain inline feedback without pills), removed the server modal/sheet (`ServerConfigModal` / `ServerConfigSheet`) and the server shortcut from `DeviceModal` / `DeviceSheet`, and restricted `ProfileSelector` to redirecting to Settings → Server only when the server is unreachable.
 
 ### Added
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Added "Reproduzir a seguir" (Play Next) queue action above "Adicionar à fila" across track and collection context menus (`queuePlayback.ts`, `PlaylistContext.tsx`, `Album`, `Playlist`, `Favorites`, `ArtistFavorites`, `Radio`, `DiscoverWeekly`, `QueueWindowSync.kt`, `PlaybackManager.kt`, `ContextMenuSheet.kt`, `NocturnusMainScaffold.kt`), inserting tracks at `currentIndex + 1` without interrupting active playback, preserving order, supporting empty queue startup, deterministic Shuffle + snapshot consistency, SPEC-33/SPEC-12B playability/offline guards, WebSocket Jam sync (`player` and `controller`), and subtle toast/Snackbar feedback.
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added per-profile personal library (`015_personal_library`: `user_saved_albums` and `user_saved_artists`, zero backfill) decoupling the shared server catalog from each user's library, with explicit Save Album (`POST`/`DELETE /api/albums/:id/save`) and Follow Artist (`POST`/`DELETE /api/artists/:id/follow`) actions without cross-collection side effects, full-server local search with saved/followed badges, GC protection in `radioGcService`, Releases Radar scoped to followed artists, and Android offline cache (`OfflineDatabase` v4) + outbox coalescing (`PersonalLibraryOutboxCoalescer`).
 
 ### Fixed
@@ -24,6 +25,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 <details>
 <summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Desktop & Mobile (`frontend/`, `mobile/`):** Adicionada a ação "Reproduzir a seguir" (Play Next) logo acima de "Adicionar à fila" nos menus de contexto de faixas e coleções (`queuePlayback.ts`, `PlaylistContext.tsx`, `Album`, `Playlist`, `Favorites`, `ArtistFavorites`, `Radio`, `DiscoverWeekly`, `QueueWindowSync.kt`, `PlaybackManager.kt`, `ContextMenuSheet.kt`, `NocturnusMainScaffold.kt`), inserindo faixas em `currentIndex + 1` sem interromper a reprodução atual, preservando ordem interna, iniciando fila quando vazia, mantendo compatibilidade com Shuffle determinístico e restauração de snapshot, travas SPEC-33/SPEC-12B (offline), sincronia WebSocket Jam (`player` e `controller`) e feedback discreto via toast/Snackbar.
 
 ### Corrigido
 - **Mobile (`mobile/`):** Desativado o crossfade padrão de 700ms do `NavHost` (`EnterTransition.None` / `ExitTransition.None`) e adicionado `NavBackStackGuard` (`safePopBackStack` / `safeNavigate`) com testes unitários (`NavBackStackGuardTest`) para eliminar ghost clicks ao voltar de tela e impedir pop duplo ou empilhamento duplicado de rotas.
