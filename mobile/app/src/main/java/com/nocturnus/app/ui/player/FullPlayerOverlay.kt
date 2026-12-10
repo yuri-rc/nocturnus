@@ -409,7 +409,7 @@ fun FullPlayerOverlay(
                         contentDescription = "Letras",
                         tint = when {
                             isLyricsOpen -> BrandPink
-                            onOpenLyrics != null -> TextSecondary
+                            onOpenLyrics != null -> TextPrimary
                             else -> TextSecondary.copy(alpha = 0.4f)
                         },
                         modifier = Modifier.size(22.dp),
@@ -468,7 +468,7 @@ fun FullPlayerOverlay(
                         contentDescription = "Fila",
                         tint = when {
                             isQueueOpen -> BrandPink
-                            onOpenQueue != null -> TextSecondary
+                            onOpenQueue != null -> TextPrimary
                             else -> TextSecondary.copy(alpha = 0.4f)
                         },
                         modifier = Modifier.size(22.dp),
