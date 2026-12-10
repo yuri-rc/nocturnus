@@ -225,7 +225,7 @@ fun ArtistDetailScreen(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(4.dp)
+                                .padding(end = 9.dp, bottom = 9.dp)
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(if (artist.isFollowed) BrandAccentSurface else BackgroundBase)
