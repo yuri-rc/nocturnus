@@ -68,7 +68,7 @@ export function SettingsComponent() {
                     Artistas ocultos e preferências de mix
                   </span>
                 </span>
-                <Ph.CaretRight size={18} weight="bold" color="#888888" />
+                <Ph.CaretRight size={18} weight="bold" color="#ffffff" />
               </button>
             </div>
           </div>

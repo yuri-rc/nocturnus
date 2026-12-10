@@ -586,16 +586,14 @@ private fun AlbumBackBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .height(56.dp)
+            .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(SurfaceElevated)
-                .border(1.dp, BorderSubtle, CircleShape)
+                .size(44.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -607,7 +605,7 @@ private fun AlbumBackBar(
                 painter = painterResource(NocturnusIcons.CaretLeftBold),
                 contentDescription = "Voltar",
                 tint = TextPrimary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(24.dp),
             )
         }
 
