@@ -50,6 +50,7 @@ export function RadioComponent() {
     playAlbum,
     playTrackInList,
     addToQueue,
+    playNext,
     playing,
     toggleFavorite,
     isFavorite,
@@ -412,6 +413,12 @@ export function RadioComponent() {
                       {liked
                         ? "Remover dos favoritos"
                         : "Adicionar aos favoritos"}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      icon={<Ph.SkipForward size={16} weight="fill" />}
+                      onClick={() => playNext([track])}
+                    >
+                      Reproduzir a seguir
                     </DropdownMenu.Item>
                     <DropdownMenu.Item
                       icon={<Ph.Queue size={16} weight="bold" />}

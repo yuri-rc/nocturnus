@@ -53,6 +53,7 @@ export function AlbumComponent() {
     playAlbum,
     playTrackInList,
     addToQueue,
+    playNext,
     playing,
     playbackSource,
     toggleFavorite,
@@ -278,6 +279,12 @@ export function AlbumComponent() {
                       Adicionar à playlist
                     </DropdownMenu.Item>
                     <DropdownMenu.Item
+                      icon={<Ph.SkipForward size={18} weight="fill" />}
+                      onClick={() => playNext(playableTracks)}
+                    >
+                      Reproduzir a seguir
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
                       icon={<Ph.Queue size={18} weight="bold" />}
                       onClick={() => addToQueue(playableTracks)}
                     >
@@ -431,6 +438,12 @@ export function AlbumComponent() {
                               {isFav
                                 ? "Remover das músicas favoritas"
                                 : "Adicionar às músicas favoritas"}
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                              icon={<Ph.SkipForward size={18} weight="fill" />}
+                              onClick={() => playNext(item)}
+                            >
+                              Reproduzir a seguir
                             </DropdownMenu.Item>
                             <DropdownMenu.Item
                               icon={<Ph.Queue size={18} weight="bold" />}

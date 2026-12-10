@@ -41,6 +41,7 @@ export function ArtistFavorites() {
     playAlbum,
     playTrackInList,
     addToQueue,
+    playNext,
     playing,
     playbackSource,
     toggleFavorite,
@@ -226,6 +227,13 @@ export function ArtistFavorites() {
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content align="left">
                   <DropdownMenu.Item
+                    icon={<Ph.SkipForward size={18} weight="fill" />}
+                    onClick={() => playNext(filteredTracks)}
+                    disabled={filteredTracks.length === 0}
+                  >
+                    Reproduzir a seguir
+                  </DropdownMenu.Item>
+                  <DropdownMenu.Item
                     icon={<Ph.Queue size={18} weight="bold" />}
                     onClick={() => addToQueue(filteredTracks)}
                     disabled={filteredTracks.length === 0}
@@ -362,6 +370,12 @@ export function ArtistFavorites() {
                           onClick={() => handleUnfavorite(item.id)}
                         >
                           Remover das músicas favoritas
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                          icon={<Ph.SkipForward size={18} weight="fill" />}
+                          onClick={() => playNext(item)}
+                        >
+                          Reproduzir a seguir
                         </DropdownMenu.Item>
                         <DropdownMenu.Item
                           icon={<Ph.Queue size={18} weight="bold" />}

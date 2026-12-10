@@ -9,6 +9,12 @@ data class QueueWindow(
     val currentIndexInWindow: Int,
 )
 
+data class PlayNextResult(
+    val queue: List<Track>,
+    val currentIndex: Int,
+    val insertedCount: Int,
+)
+
 object QueueWindowSync {
     const val FULL_QUEUE_THRESHOLD = 50
     const val WINDOW_BEHIND = 10
@@ -103,5 +109,61 @@ object QueueWindowSync {
             restored.indexOfFirst { it.id == id }
         }?.takeIf { it >= 0 } ?: 0
         return Pair(restored, newCurrentIndex)
+    }
+
+    fun insertPlayNext(
+        queue: List<Track>,
+        currentIndex: Int,
+        incoming: List<Track>,
+    ): PlayNextResult {
+        if (incoming.isEmpty()) {
+            return PlayNextResult(queue = queue, currentIndex = currentIndex, insertedCount = 0)
+        }
+
+        val seenIncoming = HashSet<String>(incoming.size)
+        val uniqueIncoming = ArrayList<Track>(incoming.size)
+        for (track in incoming) {
+            if (seenIncoming.add(track.id)) {
+                uniqueIncoming.add(track)
+            }
+        }
+
+        if (queue.isEmpty() || currentIndex !in queue.indices) {
+            return PlayNextResult(
+                queue = uniqueIncoming,
+                currentIndex = 0,
+                insertedCount = uniqueIncoming.size,
+            )
+        }
+
+        val currentTrack = queue[currentIndex]
+        val toInsert = uniqueIncoming.filter { it.id != currentTrack.id }
+        if (toInsert.isEmpty()) {
+            return PlayNextResult(queue = queue, currentIndex = currentIndex, insertedCount = 0)
+        }
+
+        val insertIds = toInsert.mapTo(HashSet(toInsert.size)) { it.id }
+        val base = queue.filterIndexed { idx, track ->
+            idx == currentIndex || track.id !in insertIds
+        }
+        val anchorIndex = base.indexOfFirst { it.id == currentTrack.id }
+        if (anchorIndex < 0) {
+            return PlayNextResult(
+                queue = toInsert + base,
+                currentIndex = 0,
+                insertedCount = toInsert.size,
+            )
+        }
+
+        val updated = ArrayList<Track>(base.size + toInsert.size).apply {
+            addAll(base.subList(0, anchorIndex + 1))
+            addAll(toInsert)
+            addAll(base.subList(anchorIndex + 1, base.size))
+        }
+        return PlayNextResult(
+            queue = updated,
+            currentIndex = anchorIndex,
+            insertedCount = toInsert.size,
+        )
     }
 }

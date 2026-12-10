@@ -87,3 +87,60 @@ export function resolvePrevIndex(
   if (repeatMode === "all" && queueLength > 1) return queueLength - 1;
   return null;
 }
+
+export function insertPlayNext<T extends { id: string }>(
+  queue: T[],
+  currentIndex: number,
+  incoming: T[],
+): { queue: T[]; currentIndex: number; insertedCount: number } {
+  if (incoming.length === 0) {
+    return { queue, currentIndex, insertedCount: 0 };
+  }
+
+  const seenIncoming = new Set<string>();
+  const uniqueIncoming: T[] = [];
+  for (const item of incoming) {
+    if (!seenIncoming.has(item.id)) {
+      seenIncoming.add(item.id);
+      uniqueIncoming.push(item);
+    }
+  }
+
+  if (queue.length === 0 || currentIndex < 0 || currentIndex >= queue.length) {
+    return {
+      queue: uniqueIncoming,
+      currentIndex: 0,
+      insertedCount: uniqueIncoming.length,
+    };
+  }
+
+  const currentTrack = queue[currentIndex];
+  const toInsert = uniqueIncoming.filter((t) => t.id !== currentTrack.id);
+  if (toInsert.length === 0) {
+    return { queue, currentIndex, insertedCount: 0 };
+  }
+
+  const insertIds = new Set(toInsert.map((t) => t.id));
+  const base = queue.filter(
+    (t, idx) => idx === currentIndex || !insertIds.has(t.id),
+  );
+  const anchorIndex = base.findIndex((t) => t.id === currentTrack.id);
+  if (anchorIndex < 0) {
+    return {
+      queue: [...toInsert, ...base],
+      currentIndex: 0,
+      insertedCount: toInsert.length,
+    };
+  }
+
+  const updated = [
+    ...base.slice(0, anchorIndex + 1),
+    ...toInsert,
+    ...base.slice(anchorIndex + 1),
+  ];
+  return {
+    queue: updated,
+    currentIndex: anchorIndex,
+    insertedCount: toInsert.length,
+  };
+}

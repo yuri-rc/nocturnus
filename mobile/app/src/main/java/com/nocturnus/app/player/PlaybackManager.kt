@@ -1020,6 +1020,17 @@ class PlaybackManager private constructor(
 
     private fun canEnqueueTrack(t: Track): Boolean = isStubTrack(t) || t.isPlayable
 
+    private fun canEnqueueForCurrentMode(t: Track): Boolean {
+        if (!canEnqueueTrack(t)) return false
+        if (isController) return true
+        val isOffline = AppDependencies.isOfflineInitialized &&
+            !AppDependencies.reachabilityMonitor.isServerReachable.value
+        if (isOffline) {
+            return AppDependencies.offlineDownloadManager.localAudioUri(t.id) != null
+        }
+        return true
+    }
+
     fun playTrack(
         track: Track,
         contextQueue: List<Track> = listOf(track),
@@ -1361,6 +1372,52 @@ class PlaybackManager private constructor(
         syncExoPlayerQueuePreservingCurrent()
         syncQueueWithBackend(_currentIndex.value, updated)
         broadcastStateToWs()
+    }
+
+    fun playNext(track: Track): Int = playNext(listOf(track))
+
+    fun playNext(tracks: List<Track>): Int {
+        val playable = tracks.filter(::canEnqueueForCurrentMode)
+        if (playable.isEmpty()) return 0
+
+        playable.forEach { if (!isStubTrack(it)) trackMetadataCache[it.id] = it }
+
+        val currentQueue = _queue.value
+        val currentTrack = _currentTrack.value
+        if (currentQueue.isEmpty() || currentTrack == null) {
+            val started = QueueWindowSync.insertPlayNext(emptyList(), -1, playable)
+            if (started.insertedCount == 0) return 0
+            playTrack(
+                track = started.queue.first(),
+                contextQueue = started.queue,
+                startIndex = 0,
+            )
+            return started.insertedCount
+        }
+
+        val currIdx = _currentIndex.value.takeIf { it in currentQueue.indices }
+            ?: currentQueue.indexOfFirst { it.id == currentTrack.id }.coerceAtLeast(0)
+        val result = QueueWindowSync.insertPlayNext(currentQueue, currIdx, playable)
+        if (result.insertedCount == 0) return 0
+
+        _queue.value = result.queue
+        _currentIndex.value = result.currentIndex
+
+        if (_shuffleEnabled.value && originalQueueSnapshot != null) {
+            val snap = originalQueueSnapshot!!
+            val snapIdx = snap.indexOfFirst { it.id == currentTrack.id }.coerceAtLeast(0)
+            originalQueueSnapshot = QueueWindowSync.insertPlayNext(snap, snapIdx, playable).queue
+        }
+
+        if (isController) {
+            wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to result.queue.map { it.id }))
+            return result.insertedCount
+        }
+
+        syncExoPlayerQueuePreservingCurrent()
+        syncQueueWithBackend(result.currentIndex, result.queue)
+        broadcastStateToWs()
+        return result.insertedCount
     }
 
     fun playQueueIndex(index: Int, fromRemoteCommand: Boolean = false) {
