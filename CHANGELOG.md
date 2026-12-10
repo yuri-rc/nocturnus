@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Added per-profile personal library (`015_personal_library`: `user_saved_albums` and `user_saved_artists`, zero backfill) decoupling the shared server catalog from each user's library, with explicit Save Album (`POST`/`DELETE /api/albums/:id/save`) and Follow Artist (`POST`/`DELETE /api/artists/:id/follow`) actions without cross-collection side effects, full-server local search with saved/followed badges, GC protection in `radioGcService`, Releases Radar scoped to followed artists, and Android offline cache (`OfflineDatabase` v4) + outbox coalescing (`PersonalLibraryOutboxCoalescer`).
 
 ### Fixed
+- **Mobile (`mobile/`):** Disabled the default 700ms `NavHost` crossfade (`EnterTransition.None` / `ExitTransition.None`) and added `NavBackStackGuard` (`safePopBackStack` / `safeNavigate`) with unit tests (`NavBackStackGuardTest`) to eliminate ghost clicks on back navigation and prevent duplicate back pops or duplicate route pushes.
 - **Backend (`backend/`):** Increased `MIN_SPOTIFY_INTERVAL_MS` to `800ms` in `providers/spotify.ts`, paced background `releaseSyncService.ts` checks (`2.5s` between artists, `1.2s` between sub-requests, early break on `429`), and raised `deezerReleaseProvider.ts` artist album fetch limit to `100`.
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Restored white (`#ffffff` / `TextPrimary`) contrast on action icons (`Shuffle`, `Repeat`, `CaretRight`, `MicrophoneStage`/`Lyrics`, `Queue`) and on the `DiscoverWeekly` Home card subtitle/caret over gradient backgrounds, and removed the non-standard circular background/border from the `AlbumDetailScreen` back button.
 - **Backend (`backend/`):** Added cross-script + artist + duration verification in `audioVerificationService.ts` for high-confidence AcoustID matches when MusicBrainz lacks ISRC aliases (e.g. English vs. Korean titles), and added `artist + title` fallback deduplication in `downloads.ts` `findActiveTrackJob`.
@@ -27,6 +28,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ### Adicionado
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Adicionada a ação "Reproduzir a seguir" (Play Next) logo acima de "Adicionar à fila" nos menus de contexto de faixas e coleções (`queuePlayback.ts`, `PlaylistContext.tsx`, `Album`, `Playlist`, `Favorites`, `ArtistFavorites`, `Radio`, `DiscoverWeekly`, `QueueWindowSync.kt`, `PlaybackManager.kt`, `ContextMenuSheet.kt`, `NocturnusMainScaffold.kt`), inserindo faixas em `currentIndex + 1` sem interromper a reprodução atual, preservando ordem interna, iniciando fila quando vazia, mantendo compatibilidade com Shuffle determinístico e restauração de snapshot, travas SPEC-33/SPEC-12B (offline), sincronia WebSocket Jam (`player` e `controller`) e feedback discreto via toast/Snackbar.
+
+### Corrigido
+- **Mobile (`mobile/`):** Desativado o crossfade padrão de 700ms do `NavHost` (`EnterTransition.None` / `ExitTransition.None`) e adicionado `NavBackStackGuard` (`safePopBackStack` / `safeNavigate`) com testes unitários (`NavBackStackGuardTest`) para eliminar ghost clicks ao voltar de tela e impedir pop duplo ou empilhamento duplicado de rotas.
 
 </details>
 
