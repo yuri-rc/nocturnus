@@ -73,6 +73,7 @@ import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
+import com.nocturnus.app.ui.theme.BrandAccentSurface
 import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.BrandPurple
 import com.nocturnus.app.ui.theme.OutfitFontFamily
@@ -419,6 +420,34 @@ fun AlbumDetailScreen(
                             contentDescription = "Ordem aleatória",
                             tint = TextPrimary,
                             modifier = Modifier.size(22.dp),
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (album.isSaved) BrandAccentSurface else SurfaceElevated)
+                            .border(1.dp, if (album.isSaved) BrandPink else BorderSubtle, CircleShape)
+                            .clickable(
+                                enabled = !state.isSavingLibrary,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    viewModel.toggleSaveAlbum(
+                                        onError = { msg -> showFeedback(msg) },
+                                    )
+                                },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (album.isSaved) NocturnusIcons.HeartFill else NocturnusIcons.HeartBold,
+                            ),
+                            contentDescription = if (album.isSaved) "Remover da biblioteca" else "Salvar na biblioteca",
+                            tint = if (album.isSaved) BrandPink else TextPrimary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
 

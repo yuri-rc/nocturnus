@@ -60,6 +60,8 @@ data class LibraryUiState(
     val favoritesCount: Int = 0,
     val selectedFilter: LibraryFilter = LibraryFilter.ALL,
     val isOfflineMode: Boolean = false,
+    val offlineSavedAlbumIds: Set<String> = emptySet(),
+    val offlineFollowedArtistIds: Set<String> = emptySet(),
     val isLoading: Boolean = true,
     val error: String? = null,
 ) {
@@ -67,8 +69,20 @@ data class LibraryUiState(
         get() = when (selectedFilter) {
             LibraryFilter.ALL -> if (isOfflineMode) downloadedEntries else entries
             LibraryFilter.PLAYLISTS -> (if (isOfflineMode) downloadedEntries else entries).filterIsInstance<LibraryEntry.PlaylistEntry>()
-            LibraryFilter.ALBUMS -> (if (isOfflineMode) downloadedEntries else entries).filterIsInstance<LibraryEntry.AlbumEntry>()
-            LibraryFilter.ARTISTS -> (if (isOfflineMode) downloadedEntries else entries).filterIsInstance<LibraryEntry.ArtistEntry>()
+            LibraryFilter.ALBUMS -> if (isOfflineMode) {
+                downloadedEntries.filterIsInstance<LibraryEntry.AlbumEntry>().filter {
+                    offlineSavedAlbumIds.contains(it.album.id)
+                }
+            } else {
+                entries.filterIsInstance<LibraryEntry.AlbumEntry>()
+            }
+            LibraryFilter.ARTISTS -> if (isOfflineMode) {
+                downloadedEntries.filterIsInstance<LibraryEntry.ArtistEntry>().filter {
+                    offlineFollowedArtistIds.contains(it.artist.id)
+                }
+            } else {
+                entries.filterIsInstance<LibraryEntry.ArtistEntry>()
+            }
             LibraryFilter.DOWNLOADED -> downloadedEntries
         }
 }
@@ -156,6 +170,17 @@ class LibraryViewModel(
 
             if (!isReachable) {
                 val nextFilter = if (!prevOffline) LibraryFilter.DOWNLOADED else _uiState.value.selectedFilter
+                val uid = com.nocturnus.app.data.api.ApiClient.userId
+                val savedAlbums = if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                    AppDependencies.offlineDb.getSavedAlbumIds(uid)
+                } else {
+                    emptySet()
+                }
+                val followedArtists = if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+                    AppDependencies.offlineDb.getFollowedArtistIds(uid)
+                } else {
+                    emptySet()
+                }
                 _uiState.value = _uiState.value.copy(
                     entries = offlineSnapshot.entries,
                     downloadedEntries = offlineSnapshot.entries,
@@ -165,6 +190,8 @@ class LibraryViewModel(
                     favoritesCount = offlineSnapshot.favoritesCount ?: 0,
                     selectedFilter = nextFilter,
                     isOfflineMode = true,
+                    offlineSavedAlbumIds = savedAlbums,
+                    offlineFollowedArtistIds = followedArtists,
                     isLoading = false,
                     error = null,
                 )

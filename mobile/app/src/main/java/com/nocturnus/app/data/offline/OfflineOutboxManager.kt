@@ -33,6 +33,10 @@ class OfflineOutboxManager(
         const val ACTION_PLAYLIST_CREATE = "PLAYLIST_CREATE"
         const val ACTION_PLAYLIST_ADD_TRACK = "PLAYLIST_ADD_TRACK"
         const val ACTION_PLAYLIST_REMOVE_TRACK = "PLAYLIST_REMOVE_TRACK"
+        const val ACTION_SAVE_ALBUM = PersonalLibraryOutboxCoalescer.ACTION_SAVE_ALBUM
+        const val ACTION_UNSAVE_ALBUM = PersonalLibraryOutboxCoalescer.ACTION_UNSAVE_ALBUM
+        const val ACTION_FOLLOW_ARTIST = PersonalLibraryOutboxCoalescer.ACTION_FOLLOW_ARTIST
+        const val ACTION_UNFOLLOW_ARTIST = PersonalLibraryOutboxCoalescer.ACTION_UNFOLLOW_ARTIST
 
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
@@ -93,6 +97,46 @@ class OfflineOutboxManager(
         }
         db.insertPendingAction(userId, actionType, dedupKey, payload.toString())
         refreshCount()
+    }
+
+    fun enqueueAlbumSave(userId: String, albumId: String, save: Boolean) {
+        if (userId.isBlank() || albumId.isBlank()) return
+        val actionType = PersonalLibraryOutboxCoalescer.actionForAlbumSave(save)
+        val dedupKey = PersonalLibraryOutboxCoalescer.albumDedupKey(albumId)
+        val existing = db.findPendingByDedupKey(userId, dedupKey)
+        when (PersonalLibraryOutboxCoalescer.decide(existing?.actionType, actionType)) {
+            OutboxCoalesceDecision.KEEP_EXISTING -> return
+            OutboxCoalesceDecision.CANCEL_OPPOSITE -> {
+                if (existing != null) db.deletePendingAction(existing.id)
+                refreshCount()
+                return
+            }
+            OutboxCoalesceDecision.INSERT_NEW -> {
+                val payload = JsonObject().apply { addProperty("albumId", albumId) }
+                db.insertPendingAction(userId, actionType, dedupKey, payload.toString())
+                refreshCount()
+            }
+        }
+    }
+
+    fun enqueueArtistFollow(userId: String, artistId: String, follow: Boolean) {
+        if (userId.isBlank() || artistId.isBlank()) return
+        val actionType = PersonalLibraryOutboxCoalescer.actionForArtistFollow(follow)
+        val dedupKey = PersonalLibraryOutboxCoalescer.artistDedupKey(artistId)
+        val existing = db.findPendingByDedupKey(userId, dedupKey)
+        when (PersonalLibraryOutboxCoalescer.decide(existing?.actionType, actionType)) {
+            OutboxCoalesceDecision.KEEP_EXISTING -> return
+            OutboxCoalesceDecision.CANCEL_OPPOSITE -> {
+                if (existing != null) db.deletePendingAction(existing.id)
+                refreshCount()
+                return
+            }
+            OutboxCoalesceDecision.INSERT_NEW -> {
+                val payload = JsonObject().apply { addProperty("artistId", artistId) }
+                db.insertPendingAction(userId, actionType, dedupKey, payload.toString())
+                refreshCount()
+            }
+        }
     }
 
     fun enqueuePlayRecord(
@@ -244,7 +288,11 @@ class OfflineOutboxManager(
                     it.actionType == ACTION_FAVORITE_ADD ||
                         it.actionType == ACTION_FAVORITE_REMOVE ||
                         it.actionType == ACTION_PLAYLIST_ADD_TRACK ||
-                        it.actionType == ACTION_PLAYLIST_REMOVE_TRACK
+                        it.actionType == ACTION_PLAYLIST_REMOVE_TRACK ||
+                        it.actionType == ACTION_SAVE_ALBUM ||
+                        it.actionType == ACTION_UNSAVE_ALBUM ||
+                        it.actionType == ACTION_FOLLOW_ARTIST ||
+                        it.actionType == ACTION_UNFOLLOW_ARTIST
                 }
                 for (action in singleMutations) {
                     val ok = processSingleMutation(action)
@@ -364,6 +412,22 @@ class OfflineOutboxManager(
                 val playlistId = obj.get("playlistId")?.asString ?: ""
                 val trackId = obj.get("trackId")?.asString ?: ""
                 executeJsonRequest("DELETE", "/api/playlists/$playlistId/tracks/$trackId", action.userId, null)
+            }
+            ACTION_SAVE_ALBUM -> {
+                val albumId = obj.get("albumId")?.asString ?: ""
+                executeJsonRequest("POST", "/api/albums/$albumId/save", action.userId, null)
+            }
+            ACTION_UNSAVE_ALBUM -> {
+                val albumId = obj.get("albumId")?.asString ?: ""
+                executeJsonRequest("DELETE", "/api/albums/$albumId/save", action.userId, null)
+            }
+            ACTION_FOLLOW_ARTIST -> {
+                val artistId = obj.get("artistId")?.asString ?: ""
+                executeJsonRequest("POST", "/api/artists/$artistId/follow", action.userId, null)
+            }
+            ACTION_UNFOLLOW_ARTIST -> {
+                val artistId = obj.get("artistId")?.asString ?: ""
+                executeJsonRequest("DELETE", "/api/artists/$artistId/follow", action.userId, null)
             }
             else -> {
                 db.deletePendingAction(action.id)

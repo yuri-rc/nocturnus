@@ -203,19 +203,12 @@ export async function syncReleases(
 
     const artists = db
       .prepare(
-        `SELECT a.id, a.name
+        `SELECT DISTINCT a.id, a.name
          FROM artists a
-         JOIN albums al ON al.artist_id = a.id
-         JOIN tracks t ON t.album_id = al.id
-         WHERE t.file_path IS NOT NULL
-           AND a.origin = 'library'
-           AND al.origin = 'library'
-           AND t.origin = 'library'
-         GROUP BY a.id
-         HAVING COUNT(t.id) >= ?
+         JOIN user_saved_artists usa ON usa.artist_id = a.id
          ORDER BY a.name ASC`,
       )
-      .all(config.releasesMinArtistTracks) as Array<{
+      .all() as Array<{
       id: string;
       name: string;
     }>;

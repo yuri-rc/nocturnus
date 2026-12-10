@@ -63,6 +63,7 @@ fun ArtistDetailScreen(
     onArtistFavoritesClick: (String) -> Unit = {},
     onArtistRadioClick: (String) -> Unit = {},
     onReleaseClick: (String) -> Unit = {},
+    onShowFeedback: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
     viewModel: ArtistDetailViewModel = viewModel(
         key = "artist_$artistId",
@@ -216,6 +217,33 @@ fun ArtistDetailScreen(
                     style = NocturnusTypography.bodyMedium,
                     color = TextSecondary,
                 )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .clip(CircleShape)
+                        .background(if (artist.isFollowed) BrandAccentSurface else BackgroundBase)
+                        .border(1.dp, if (artist.isFollowed) BrandPink else BorderSubtle, CircleShape)
+                        .clickable(
+                            enabled = !state.isTogglingFollow,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                viewModel.toggleFollowArtist(
+                                    onError = { msg -> onShowFeedback?.invoke(msg) },
+                                )
+                            },
+                        )
+                        .padding(horizontal = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (artist.isFollowed) "Seguindo" else "Seguir",
+                        style = NocturnusTypography.bodyMedium,
+                        color = TextPrimary,
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
@@ -428,14 +456,35 @@ fun ArtistDetailScreen(
                     ApiClient.coverUrl(album.coverPath, albumId = album.id)
                 }
                 val onClick = remember(album.id) { { onAlbumClick(album.id) } }
-                NocturnusCard(
-                    title = album.title,
-                    subtitle = album.year?.takeIf { it > 0 }?.toString() ?: "Álbum",
-                    src = coverUrl,
-                    shape = NocturnusCoverShape.Square,
-                    onClick = onClick,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    NocturnusCard(
+                        title = album.title,
+                        subtitle = album.year?.takeIf { it > 0 }?.toString() ?: "Álbum",
+                        src = coverUrl,
+                        shape = NocturnusCoverShape.Square,
+                        onClick = onClick,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (album.isSaved) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 12.dp, end = 12.dp)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(BackgroundBase.copy(alpha = 0.85f))
+                                .border(1.dp, BorderSubtle, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(NocturnusIcons.HeartFill),
+                                contentDescription = "Salvo na biblioteca",
+                                tint = BrandPink,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -1,16 +1,18 @@
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import { Album, Artist } from "../Home";
 import { Track } from "../Album";
 import {
   ArtistRadio,
+  followArtist,
   getArtist,
   getArtistAlbums,
   getArtistFavorites,
   getArtistRadio,
   getArtistReleases,
   ReleaseItem,
+  unfollowArtist,
 } from "../../api/client";
 import { AlbumCard, Card } from "../../components/Card";
 import { PlaylistContext } from "../../context/PlaylistContext";
@@ -90,6 +92,37 @@ export function ArtistComponent() {
   const releases = detail?.releases ?? [];
   const radio = detail?.radio ?? null;
 
+  const [isFollowed, setIsFollowed] = useState(false);
+  const [togglingFollow, setTogglingFollow] = useState(false);
+
+  useEffect(() => {
+    setIsFollowed(Boolean(artist?.isFollowed));
+  }, [artist?.isFollowed, artistId]);
+
+  const handleToggleFollow = async () => {
+    if (!artistId || togglingFollow) return;
+    const prev = isFollowed;
+    setIsFollowed(!prev);
+    setTogglingFollow(true);
+    try {
+      if (prev) {
+        await unfollowArtist(artistId);
+      } else {
+        await followArtist(artistId);
+      }
+      patchQueryData<ArtistDetailData>(queryKey, (current) => ({
+        ...current,
+        artist: current.artist
+          ? { ...current.artist, isFollowed: !prev }
+          : current.artist,
+      }));
+    } catch {
+      setIsFollowed(prev);
+    } finally {
+      setTogglingFollow(false);
+    }
+  };
+
   if (!artist) return null;
 
   const radioSubtitle = (() => {
@@ -112,7 +145,17 @@ export function ArtistComponent() {
     <section className="artist-detail">
       <header className="artist-header">
         <img className="artist-photo" src={artist.coverPath || undefined} />
-        <h1>{artist.name}</h1>
+        <div className="artist-header-meta">
+          <h1>{artist.name}</h1>
+          <button
+            type="button"
+            className={`artist-follow-btn ${isFollowed ? "following" : ""}`}
+            disabled={togglingFollow}
+            onClick={handleToggleFollow}
+          >
+            {isFollowed ? "Seguindo" : "Seguir"}
+          </button>
+        </div>
       </header>
       {likedTracks.length > 0 && (
         <div
@@ -218,11 +261,21 @@ export function ArtistComponent() {
       <h2>Álbuns</h2>
       <div className="content-items">
         {albums.map((al) => (
-          <AlbumCard
-            key={al.id}
-            album={al}
-            onClick={() => navigate(`/albums/${al.id}`)}
-          />
+          <div key={al.id} className="artist-album-wrapper">
+            <AlbumCard
+              album={al}
+              onClick={() => navigate(`/albums/${al.id}`)}
+            />
+            {al.isSaved && (
+              <span
+                className="artist-album-saved-badge"
+                title="Salvo na biblioteca"
+                aria-label="Salvo na biblioteca"
+              >
+                <Ph.Heart size={13} weight="fill" color="#fd59ca" />
+              </span>
+            )}
+          </div>
         ))}
       </div>
     </section>

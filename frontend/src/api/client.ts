@@ -158,6 +158,8 @@ export function getStoredProfile(): UserProfile | null {
 }
 
 export function setStoredProfile(profile: UserProfile | null): void {
+  artistMap = null;
+  artistCoverMap = null;
   if (profile) {
     localStorage.setItem(
       ACTIVE_PROFILE_STORAGE_KEY,
@@ -307,6 +309,8 @@ export function mapAlbum(a: any, artistName?: string): AppAlbum {
       : `${getApiBase()}/covers/album/${encodeURIComponent(a.id)}`,
     year: a.year || 0,
     createdAt: a.created_at || "",
+    isSaved: Boolean(a.is_saved ?? a.isSaved ?? false),
+    savedAt: a.saved_at ?? a.savedAt ?? null,
     artist: {
       id: a.artist_id || "",
       name,
@@ -436,6 +440,8 @@ export async function getArtists(): Promise<AppArtist[]> {
     name: a.name,
     coverPath: a.cover_path ? coverUrl(a.cover_path) : "",
     createdAt: a.created_at || "",
+    isFollowed: Boolean(a.is_followed ?? a.isFollowed ?? true),
+    followedAt: a.followed_at ?? a.followedAt ?? null,
   }));
 }
 
@@ -446,15 +452,42 @@ export async function getArtist(id: string): Promise<AppArtist> {
     name: data.name,
     coverPath: data.cover_path ? coverUrl(data.cover_path) : "",
     createdAt: data.created_at || "",
+    isFollowed: Boolean(data.is_followed ?? data.isFollowed ?? false),
+    followedAt: data.followed_at ?? data.followedAt ?? null,
   };
 }
 
+// CRÍTICO: usar /api/artists/:id/albums (todo o catálogo do servidor daquele artista com is_saved)
+// em vez de /api/albums?artistId=... (que agora filtra apenas user_saved_albums do perfil)
 export async function getArtistAlbums(artistId: string): Promise<AppAlbum[]> {
-  await ensureArtists();
-  const { data } = await http.get("/api/albums", {
-    params: { artistId, limit: 1000 },
-  });
+  const { data } = await http.get(
+    `/api/artists/${encodeURIComponent(artistId)}/albums`,
+  );
   return (data.albums || []).map((a: any) => mapAlbum(a));
+}
+
+export async function saveAlbum(albumId: string): Promise<void> {
+  await http.post(`/api/albums/${encodeURIComponent(albumId)}/save`);
+  invalidateDomains("library");
+}
+
+export async function unsaveAlbum(albumId: string): Promise<void> {
+  await http.delete(`/api/albums/${encodeURIComponent(albumId)}/save`);
+  invalidateDomains("library");
+}
+
+export async function followArtist(artistId: string): Promise<void> {
+  await http.post(`/api/artists/${encodeURIComponent(artistId)}/follow`);
+  artistMap = null;
+  artistCoverMap = null;
+  invalidateDomains("library", "releases", "discover_weekly");
+}
+
+export async function unfollowArtist(artistId: string): Promise<void> {
+  await http.delete(`/api/artists/${encodeURIComponent(artistId)}/follow`);
+  artistMap = null;
+  artistCoverMap = null;
+  invalidateDomains("library", "releases", "discover_weekly");
 }
 
 export interface ArtistFavoritesResponse {
@@ -800,11 +833,13 @@ export type ExternalAlbumType = "album" | "ep" | "single";
 
 export interface SearchArtistItem {
   kind: "artist";
+  id?: string;
   name: string;
   externalId?: string;
   spotifyId?: string;
   image?: string;
   local: boolean;
+  isFollowed?: boolean;
 }
 export type ExternalDownloadStatus = "downloaded" | "downloading" | "queued";
 
@@ -822,6 +857,7 @@ export interface SearchAlbumItem {
   local: boolean;
   downloadStatus?: ExternalDownloadStatus;
   localAlbumId?: string;
+  isSaved?: boolean;
 }
 export interface SearchTrackItem {
   kind: "track";
@@ -881,11 +917,13 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
   for (const a of group?.artists || []) {
     items.push({
       kind: "artist",
+      id: a.id,
       name: a.name,
       externalId: a.externalId || a.spotifyId,
       spotifyId: a.spotifyId,
       image: coverUrl(a.cover_path || a.image),
       local,
+      isFollowed: Boolean(a.is_followed ?? a.isFollowed ?? false),
     });
   }
   for (const al of group?.albums || []) {
@@ -903,6 +941,7 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
       local,
       downloadStatus: al.downloadStatus,
       localAlbumId: al.localAlbumId,
+      isSaved: Boolean(al.is_saved ?? al.isSaved ?? false),
     });
   }
   for (const t of group?.tracks || []) {

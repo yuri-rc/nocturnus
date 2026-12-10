@@ -33,11 +33,26 @@ interface NocturnusApiService {
     @DELETE("api/albums/{id}")
     suspend fun deleteAlbum(@Path("id") id: String): Response<Unit>
 
+    @POST("api/albums/{id}/save")
+    suspend fun saveAlbum(@Path("id") albumId: String): Response<Unit>
+
+    @DELETE("api/albums/{id}/save")
+    suspend fun unsaveAlbum(@Path("id") albumId: String): Response<Unit>
+
     @GET("api/artists")
     suspend fun getArtists(@Query("limit") limit: Int = 1000): Response<JsonObject>
 
     @GET("api/artists/{id}")
     suspend fun getArtist(@Path("id") id: String): Response<JsonObject>
+
+    @GET("api/artists/{id}/albums")
+    suspend fun getArtistAlbums(@Path("id") artistId: String): Response<JsonObject>
+
+    @POST("api/artists/{id}/follow")
+    suspend fun followArtist(@Path("id") artistId: String): Response<Unit>
+
+    @DELETE("api/artists/{id}/follow")
+    suspend fun unfollowArtist(@Path("id") artistId: String): Response<Unit>
 
     @GET("api/artists/{id}/favorites")
     suspend fun getArtistFavorites(@Path("id") id: String): Response<JsonObject>

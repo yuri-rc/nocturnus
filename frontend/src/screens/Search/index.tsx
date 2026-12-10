@@ -225,12 +225,16 @@ export function Search() {
       }
       if (item.kind === "album" && item.id) {
         navigate(`/albums/${item.id}`);
+      } else if (item.kind === "artist" && item.id) {
+        navigate(`/artists/${item.id}`);
       }
     };
 
     const isCardClickable =
       (!item.local && Boolean(externalTargetId)) ||
-      (item.local && item.kind === "album" && Boolean(item.id));
+      (item.local &&
+        (item.kind === "album" || item.kind === "artist") &&
+        Boolean(item.id));
 
     const isDownloadDisabled =
       isSubmitting ||
@@ -246,7 +250,7 @@ export function Search() {
         : status === "queued"
           ? "Na fila de download"
           : status === "downloaded"
-            ? "Baixado no servidor"
+            ? "Já no servidor"
             : item.kind === "album"
               ? "Baixar álbum"
               : "Baixar faixa";
@@ -268,6 +272,18 @@ export function Search() {
             src={cover}
             alt={label}
           />
+          {item.local && item.kind === "album" && item.isSaved && (
+            <span
+              className="search-library-badge"
+              title="Salvo na biblioteca"
+              aria-label="Salvo na biblioteca"
+            >
+              <Ph.Heart size={13} weight="fill" color="#fd59ca" />
+            </span>
+          )}
+          {item.local && item.kind === "artist" && item.isFollowed && (
+            <span className="search-following-pill">Seguindo</span>
+          )}
           {isExternalDownloadable && (
             <button
               type="button"
