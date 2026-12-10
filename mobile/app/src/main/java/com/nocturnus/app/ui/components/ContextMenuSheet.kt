@@ -209,7 +209,7 @@ fun ContextMenuSheet(
                 is ContextMenuTarget.AlbumTarget -> {
                     if (onToggleSaveAlbum != null) {
                         ContextMenuItemRow(
-                            iconRes = if (target.album.isSaved) NocturnusIcons.HeartFill else NocturnusIcons.HeartBold,
+                            iconRes = if (target.album.isSaved) NocturnusIcons.CheckCircleBold else NocturnusIcons.PlusBold,
                             label = if (target.album.isSaved) "Remover da biblioteca" else "Salvar na biblioteca",
                             onClick = {
                                 onDismiss()

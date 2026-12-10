@@ -59,8 +59,6 @@ import coil.compose.AsyncImage
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.Album
 import com.nocturnus.app.data.model.Track
-import com.nocturnus.app.data.offline.OfflineCollectionMeta
-import com.nocturnus.app.data.offline.OfflineTargetType
 import com.nocturnus.app.player.PlaybackManager
 import com.nocturnus.app.player.PlaybackSource
 import com.nocturnus.app.ui.AppDependencies
@@ -69,7 +67,6 @@ import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.components.TrackFilterInput
 import com.nocturnus.app.ui.components.TrackRow
-import com.nocturnus.app.ui.components.offline.OfflineDownloadButton
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
@@ -443,29 +440,13 @@ fun AlbumDetailScreen(
                     ) {
                         Icon(
                             painter = painterResource(
-                                if (album.isSaved) NocturnusIcons.HeartFill else NocturnusIcons.HeartBold,
+                                if (album.isSaved) NocturnusIcons.CheckBold else NocturnusIcons.PlusBold,
                             ),
                             contentDescription = if (album.isSaved) "Remover da biblioteca" else "Salvar na biblioteca",
                             tint = if (album.isSaved) BrandPink else TextPrimary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
-
-                    OfflineDownloadButton(
-                        targetType = OfflineTargetType.ALBUM,
-                        targetId = album.id,
-                        title = album.title,
-                        tracks = tracks.filter { it.isPlayable },
-                        collectionMeta = OfflineCollectionMeta(
-                            title = album.title,
-                            subtitle = album.artist?.name,
-                            artistId = album.artist?.id,
-                            artistName = album.artist?.name,
-                            artistCoverUrl = album.artist?.coverPath,
-                            year = album.year,
-                            remoteCoverUrl = ApiClient.coverUrl(album.coverPath, albumId = album.id),
-                        ),
-                    )
                 }
 
                 Spacer(Modifier.height(16.dp))

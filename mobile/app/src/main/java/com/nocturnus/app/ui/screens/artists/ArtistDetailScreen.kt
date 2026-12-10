@@ -477,7 +477,7 @@ fun ArtistDetailScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(NocturnusIcons.HeartFill),
+                                painter = painterResource(NocturnusIcons.CheckBold),
                                 contentDescription = "Salvo na biblioteca",
                                 tint = BrandPink,
                                 modifier = Modifier.size(12.dp),

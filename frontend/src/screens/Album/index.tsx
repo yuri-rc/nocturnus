@@ -242,11 +242,11 @@ export function AlbumComponent() {
               disabled={togglingSave}
               onClick={handleToggleSaveAlbum}
             >
-              <Ph.Heart
-                size={22}
-                weight={isSaved ? "fill" : "regular"}
-                color={isSaved ? "#fd59ca" : "#ffffff"}
-              />
+              {isSaved ? (
+                <Ph.Check size={22} weight="bold" color="#fd59ca" />
+              ) : (
+                <Ph.Plus size={22} weight="bold" color="#ffffff" />
+              )}
             </button>
 
             {/* 3 Pontos do Álbum */}
@@ -258,7 +258,13 @@ export function AlbumComponent() {
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="left">
                 <DropdownMenu.Item
-                  icon={<Ph.Heart size={18} weight={isSaved ? "fill" : "bold"} />}
+                  icon={
+                    isSaved ? (
+                      <Ph.CheckCircle size={18} weight="fill" color="#fd59ca" />
+                    ) : (
+                      <Ph.PlusCircle size={18} weight="bold" />
+                    )
+                  }
                   onClick={handleToggleSaveAlbum}
                 >
                   {isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}

@@ -201,7 +201,12 @@ export function Search() {
   const renderCard = (item: SearchItem, key: number) => {
     const cover = item.kind === "artist" ? item.image : item.cover;
     const label = item.kind === "artist" ? item.name : item.title;
-    const sub = item.kind === "artist" ? "Artista" : item.artist;
+    const sub =
+      item.kind === "artist"
+        ? item.local && item.isFollowed
+          ? "Artista • Seguindo"
+          : "Artista"
+        : item.artist;
     const isArtist = item.kind === "artist";
     const isExternalDownloadable =
       !item.local && (item.kind === "album" || item.kind === "track");
@@ -278,11 +283,8 @@ export function Search() {
               title="Salvo na biblioteca"
               aria-label="Salvo na biblioteca"
             >
-              <Ph.Heart size={13} weight="fill" color="#fd59ca" />
+              <Ph.Check size={13} weight="bold" color="#fd59ca" />
             </span>
-          )}
-          {item.local && item.kind === "artist" && item.isFollowed && (
-            <span className="search-following-pill">Seguindo</span>
           )}
           {isExternalDownloadable && (
             <button

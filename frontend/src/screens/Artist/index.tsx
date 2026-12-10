@@ -272,7 +272,7 @@ export function ArtistComponent() {
                 title="Salvo na biblioteca"
                 aria-label="Salvo na biblioteca"
               >
-                <Ph.Heart size={13} weight="fill" color="#fd59ca" />
+                <Ph.Check size={13} weight="bold" color="#fd59ca" />
               </span>
             )}
           </div>
