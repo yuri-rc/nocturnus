@@ -66,7 +66,7 @@ export class DeezerReleaseProvider implements ReleaseProvider {
     externalArtistId: string,
     sinceDateIso: string,
   ): Promise<ExternalRelease[]> {
-    const albums = await deezerGetArtistAlbums(externalArtistId, 25);
+    const albums = await deezerGetArtistAlbums(externalArtistId, 100);
     const maxDate = maxAllowedReleaseDateIso();
     const results: ExternalRelease[] = [];
 
