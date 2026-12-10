@@ -212,37 +212,41 @@ fun ArtistDetailScreen(
                     color = TextPrimary,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (albums.size == 1) "1 álbum" else "${albums.size} álbuns",
-                    style = NocturnusTypography.bodyMedium,
-                    color = TextSecondary,
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Box(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(if (artist.isFollowed) BrandAccentSurface else BackgroundBase)
-                        .border(1.dp, if (artist.isFollowed) BrandPink else BorderSubtle, CircleShape)
-                        .clickable(
-                            enabled = !state.isTogglingFollow,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {
-                                viewModel.toggleFollowArtist(
-                                    onError = { msg -> onShowFeedback?.invoke(msg) },
-                                )
-                            },
-                        )
-                        .padding(horizontal = 18.dp),
-                    contentAlignment = Alignment.Center,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (artist.isFollowed) "Seguindo" else "Seguir",
+                        text = if (albums.size == 1) "1 álbum" else "${albums.size} álbuns",
                         style = NocturnusTypography.bodyMedium,
-                        color = TextPrimary,
+                        color = TextSecondary,
                     )
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(if (artist.isFollowed) BrandAccentSurface else BackgroundBase)
+                            .border(1.dp, if (artist.isFollowed) BrandPink else BorderSubtle, CircleShape)
+                            .clickable(
+                                enabled = !state.isTogglingFollow,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {
+                                    viewModel.toggleFollowArtist(
+                                        onError = { msg -> onShowFeedback?.invoke(msg) },
+                                    )
+                                },
+                            )
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (artist.isFollowed) "Seguindo" else "Seguir",
+                            style = NocturnusTypography.bodyMedium,
+                            color = TextPrimary,
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
