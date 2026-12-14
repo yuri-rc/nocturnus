@@ -8,7 +8,7 @@ Nocturnus is a self-hosted audio streaming server built with Fastify, TypeScript
 - **Multi-Device Synchronization:** WebSocket-based protocol supporting active player hosts, remote controllers, and shared listening sessions.
 - **Embedded Database:** SQLite database with automated migration runner via WAL mode.
 - **Sliding Window Stream Cache:** Proactive audio prefetching and dynamic cache management for low-latency streaming.
-- **Public Metadata Integration:** Built-in metadata providers for Spotify, MusicBrainz, Last.fm, Deezer, LRCLIB (synced lyrics), and AcoustID.
+- **Public Metadata Integration:** Built-in metadata providers for TIDAL v2, MusicBrainz, Last.fm, Deezer, LRCLIB (synced lyrics), and AcoustID.
 
 ## Architecture Overview
 
@@ -22,7 +22,7 @@ src/
 ├── infrastructure/              # Concrete implementations & external drivers
 │   ├── storage/                 # LocalStorageAdapter (default filesystem driver)
 │   ├── download/                # NullDownloadAdapter (default manual driver)
-│   ├── providers/               # Public metadata integrations (Spotify, LRCLIB, etc.)
+│   ├── providers/               # Public metadata integrations (TIDAL v2, Deezer, LRCLIB, etc.)
 │   └── database/                # SQLite client and migrations
 │
 └── api/                         # Presentation & transport layer
@@ -79,8 +79,8 @@ The REST API will be available at `http://localhost:3000` and the WebSocket endp
 | `CACHE_ENABLED`         | Enable sliding stream cache                     | `true`                       |
 | `CACHE_DIR`             | Cache directory for streaming chunks            | `./music/.cache`             |
 | `COVERS_CACHE_DIR`      | Directory for cached cover art                  | `./data/covers`              |
-| `SPOTIFY_CLIENT_ID`     | Spotify API Client ID (metadata catalog)        | _Optional_                   |
-| `SPOTIFY_CLIENT_SECRET` | Spotify API Client Secret                       | _Optional_                   |
+| `TIDAL_CLIENT_ID`       | TIDAL API v2 Client ID (metadata catalog)       | _Optional_                   |
+| `TIDAL_CLIENT_SECRET`   | TIDAL API v2 Client Secret                      | _Optional_                   |
 | `LASTFM_API_KEY`        | Last.fm API Key (scrobbling and metadata)       | _Optional_                   |
 | `ACOUST_ID_API_KEY`     | AcoustID API Key (audio fingerprinting)         | _Optional_                   |
 

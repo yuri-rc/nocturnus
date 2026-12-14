@@ -151,8 +151,8 @@ class SearchViewModel(
     }
 
     fun externalItemKey(item: SearchItem): String = when (item) {
-        is SearchItem.AlbumItem -> "album:${item.spotifyId ?: "${item.artist}::${item.title}"}"
-        is SearchItem.TrackItem -> "track:${item.isrc ?: item.spotifyId ?: "${item.artist}::${item.title}"}"
+        is SearchItem.AlbumItem -> "album:${item.externalId ?: "${item.artist}::${item.title}"}"
+        is SearchItem.TrackItem -> "track:${item.isrc ?: item.externalId ?: "${item.artist}::${item.title}"}"
         is SearchItem.ArtistItem -> "artist:${item.name}"
     }
 
@@ -224,8 +224,8 @@ class SearchViewModel(
                 is SearchItem.AlbumItem -> {
                     val fallbackQuery = "${item.artist} ${item.title}".trim()
                     repository.downloadAlbum(
-                        spotifyAlbumId = item.spotifyId,
                         query = fallbackQuery.ifBlank { null },
+                        externalId = item.externalId,
                     )
                 }
 

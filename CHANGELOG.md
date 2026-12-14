@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Migrated external catalog search/exploration and Releases Radar to **TIDAL API v2** (`tidal.ts`, `TidalReleaseProvider`, `td:<id>` prefix) with two-priority queue (`interactive > background`), `429`/`Retry-After` handling, automatic fallback to **Deezer**, and **complete removal of Spotify** (`spotify.ts`, `spotifyReleaseProvider.ts`, `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET`, and `spotifyId`/`spotifyAlbumId` fields across backend, Desktop, and Android). Added cursor-based pagination (`nextCursor`, `hasMore`) on `GET /api/search/external/artists/:externalId` with infinite scroll in Desktop and Android `ExternalArtist`, daily Releases Radar scheduling at `06:30 BRT` (`America/Sao_Paulo`) with idempotent boot catch-up and incremental `last_checked_at` (`016_artist_external_ids_last_checked`), and manual single-artist release sync (`POST /api/releases/sync/:artistId`) in **Settings → Releases Radar** and the **Artist** screen.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Migrada a busca/exploração de catálogo externo e o Radar de Lançamentos para a **TIDAL API v2** (`tidal.ts`, `TidalReleaseProvider`, prefixo `td:<id>`) com fila de duas prioridades (`interactive > background`), tratamento de `429`/`Retry-After`, fallback automático para **Deezer** e **remoção completa do Spotify** (`spotify.ts`, `spotifyReleaseProvider.ts`, `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET` e campos `spotifyId`/`spotifyAlbumId` no backend, Desktop e Android). Adicionada paginação por cursor (`nextCursor`, `hasMore`) em `GET /api/search/external/artists/:externalId` com scroll infinito em `ExternalArtist` no Desktop e Android, agendamento diário do Radar às `06:30 BRT` (`America/Sao_Paulo`) com catch-up idempotente e varredura incremental por `last_checked_at` (`016_artist_external_ids_last_checked`), além de verificação manual por artista (`POST /api/releases/sync/:artistId`) em **Configurações → Radar de Lançamentos** e na tela do **Artista**.
+
+</details>
 
 ## [1.4.1] - 2026-12-10
 ### Changed

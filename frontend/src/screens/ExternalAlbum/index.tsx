@@ -114,7 +114,7 @@ export function ExternalAlbumComponent() {
     setSubmittingAlbum(true);
     try {
       await downloadExternalAlbum({
-        spotifyId: data.album.spotifyId,
+        externalId: data.album.externalId,
         title: data.album.title,
         artist: data.album.artist,
       });

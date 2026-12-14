@@ -81,7 +81,6 @@ class ExternalAlbumViewModel(
         viewModelScope.launch {
             val fallbackQuery = "${detail.album.artist} ${detail.album.title}".trim().ifBlank { null }
             val ok = repository.downloadAlbum(
-                spotifyAlbumId = detail.album.spotifyId,
                 query = fallbackQuery,
                 externalId = detail.album.externalId,
             )

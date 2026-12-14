@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -21,15 +22,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,10 +59,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nocturnus.app.data.api.ApiClient
+import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.ObserveScreenRevalidation
 import com.nocturnus.app.ui.icons.NocturnusIcons
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.BorderSubtle
+import com.nocturnus.app.ui.theme.BrandAccentSurface
 import com.nocturnus.app.ui.theme.BrandPink
 import com.nocturnus.app.ui.theme.BrandPurple
 import com.nocturnus.app.ui.theme.NocturnusTypography
@@ -67,6 +75,7 @@ import kotlinx.coroutines.launch
 
 private enum class SettingsSection {
     RADIO,
+    RELEASES,
     SERVER,
 }
 
@@ -91,6 +100,14 @@ fun SettingsScreen(
     }
 
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val isServerReachable by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(true) }
+    }
+    var releaseSearch by remember { mutableStateOf("") }
+    var selectedReleaseArtistId by remember { mutableStateOf("") }
     val focusManager = LocalFocusManager.current
     val serverFocusRequester = remember { FocusRequester() }
     var serverDraft by remember(currentBaseUrl) { mutableStateOf(currentBaseUrl.trimEnd('/')) }
@@ -108,13 +125,19 @@ fun SettingsScreen(
         }
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(BackgroundBase)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
+    LaunchedEffect(selectedSection) {
+        if (selectedSection == SettingsSection.RELEASES && state.libraryArtists.isEmpty()) {
+            viewModel.loadLibraryArtists()
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize().background(BackgroundBase)) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -153,6 +176,7 @@ fun SettingsScreen(
                 Text(
                     text = when (selectedSection) {
                         SettingsSection.RADIO -> "Rádio e recomendações"
+                        SettingsSection.RELEASES -> "Radar de Lançamentos"
                         SettingsSection.SERVER -> "Servidor"
                         null -> "Configurações"
                     },
@@ -222,6 +246,49 @@ fun SettingsScreen(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
+                                onClick = { selectedSection = SettingsSection.RELEASES },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.ArrowCounterClockwiseBold),
+                            contentDescription = null,
+                            tint = BrandPink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Radar de Lançamentos",
+                                style = NocturnusTypography.titleMedium,
+                                color = TextPrimary,
+                            )
+                            Text(
+                                text = "Atualização automática diária às 06:30",
+                                style = NocturnusTypography.bodyMedium,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            painter = painterResource(NocturnusIcons.CaretRightBold),
+                            contentDescription = null,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
                                 onClick = {
                                     serverDraft = currentBaseUrl.trimEnd('/')
                                     serverFeedback = ""
@@ -261,6 +328,181 @@ fun SettingsScreen(
                             contentDescription = null,
                             tint = TextSecondary,
                             modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        } else if (selectedSection == SettingsSection.RELEASES) {
+            item(key = "releases_section_header") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Verificar artista",
+                        style = NocturnusTypography.titleLarge,
+                        color = TextPrimary,
+                    )
+                    Text(
+                        text = "Verificação automática diária às 06:30. Selecione um artista da biblioteca para atualizar agora.",
+                        style = NocturnusTypography.bodyMedium,
+                        color = TextSecondary,
+                    )
+                }
+            }
+
+            item(key = "releases_card") {
+                val filteredArtists = remember(state.libraryArtists, releaseSearch) {
+                    val q = releaseSearch.trim().lowercase()
+                    val list = if (q.isEmpty()) {
+                        state.libraryArtists
+                    } else {
+                        state.libraryArtists.filter { it.name.lowercase().contains(q) }
+                    }
+                    list.take(50)
+                }
+                val selectedArtist = remember(state.libraryArtists, selectedReleaseArtistId) {
+                    state.libraryArtists.firstOrNull { it.id == selectedReleaseArtistId }
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(SurfaceElevated)
+                        .border(1.dp, BorderSubtle, RoundedCornerShape(12.dp))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (!isServerReachable) {
+                        Text(
+                            text = "Conecte-se ao servidor para verificar lançamentos manualmente.",
+                            style = NocturnusTypography.bodyMedium,
+                            color = TextSecondary,
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BackgroundBase)
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.MagnifyingGlassBold),
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        BasicTextField(
+                            value = releaseSearch,
+                            onValueChange = { releaseSearch = it },
+                            singleLine = true,
+                            textStyle = NocturnusTypography.bodyMedium.copy(color = TextPrimary),
+                            cursorBrush = SolidColor(BrandPink),
+                            modifier = Modifier.weight(1f),
+                            decorationBox = { inner ->
+                                if (releaseSearch.isEmpty()) {
+                                    Text(
+                                        text = "Buscar artista na biblioteca...",
+                                        style = NocturnusTypography.bodyMedium,
+                                        color = TextSecondary,
+                                    )
+                                }
+                                inner()
+                            },
+                        )
+                    }
+
+                    when {
+                        state.isLoadingArtists -> {
+                            Text(
+                                text = "Carregando artistas...",
+                                style = NocturnusTypography.bodyMedium,
+                                color = TextSecondary,
+                            )
+                        }
+                        filteredArtists.isEmpty() -> {
+                            Text(
+                                text = "Nenhum artista encontrado na biblioteca.",
+                                style = NocturnusTypography.bodyMedium,
+                                color = TextSecondary,
+                            )
+                        }
+                        else -> {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(BackgroundBase)
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                filteredArtists.forEachIndexed { idx, artist ->
+                                    val isSelected = artist.id == selectedReleaseArtistId
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(if (isSelected) BrandAccentSurface else BackgroundBase)
+                                            .clickable { selectedReleaseArtistId = artist.id }
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            text = artist.name,
+                                            style = NocturnusTypography.bodyMedium,
+                                            color = TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (isSelected) {
+                                            Icon(
+                                                painter = painterResource(NocturnusIcons.CheckBold),
+                                                contentDescription = null,
+                                                tint = BrandPink,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                    if (idx < filteredArtists.lastIndex) {
+                                        HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val canSync = isServerReachable && selectedArtist != null && !state.isSyncingReleases
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(if (canSync) SurfaceElevated else BackgroundBase)
+                            .border(
+                                1.dp,
+                                if (canSync) BrandPink else BorderSubtle,
+                                RoundedCornerShape(22.dp),
+                            )
+                            .alpha(if (canSync) 1f else 0.45f)
+                            .clickable(enabled = canSync) {
+                                selectedArtist?.let { artist ->
+                                    viewModel.syncArtistReleases(artist.id) { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (state.isSyncingReleases) "Verificando..." else "Verificar lançamentos",
+                            style = NocturnusTypography.titleMedium,
+                            color = TextPrimary,
                         )
                     }
                 }
@@ -562,5 +804,13 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(16.dp),
+    )
     }
 }

@@ -33,7 +33,6 @@ export type Track = {
   duration: number;
   fileSize: number | null;
   bitrate: number | null;
-  spotifyId: string | null;
   deezerId: string | null;
   isrc: string | null;
   popularity: number | null;

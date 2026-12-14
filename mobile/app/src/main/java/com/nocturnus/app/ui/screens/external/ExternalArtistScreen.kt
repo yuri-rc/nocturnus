@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -105,6 +107,7 @@ fun ExternalArtistScreen(
 
         else -> {
             val detail = state.detail!!
+            val listState = rememberLazyListState()
             val filteredAlbums = remember(detail.albums, state.filter) {
                 when (state.filter) {
                     ExternalArtistFilter.ALL -> detail.albums
@@ -115,7 +118,22 @@ fun ExternalArtistScreen(
                 }
             }
 
+            val shouldLoadMore by remember {
+                derivedStateOf {
+                    val info = listState.layoutInfo
+                    val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+                    info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 3
+                }
+            }
+
+            LaunchedEffect(shouldLoadMore, state.hasMore, state.isLoadingMore) {
+                if (shouldLoadMore && state.hasMore && !state.isLoadingMore) {
+                    viewModel.loadNextPage()
+                }
+            }
+
             LazyColumn(
+                state = listState,
                 modifier = modifier
                     .fillMaxSize()
                     .background(BackgroundBase)
@@ -216,6 +234,49 @@ fun ExternalArtistScreen(
                             onRowClick = { onAlbumClick(album.externalId) },
                             onDownloadClick = { viewModel.downloadAlbum(album) },
                         )
+                    }
+                }
+
+                if (state.isLoadingMore) {
+                    item(key = "loading_more") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = BrandPink,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                } else if (state.hasMore) {
+                    item(key = "load_more_btn") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(SurfaceElevated)
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(999.dp))
+                                    .clickable { viewModel.loadNextPage() }
+                                    .padding(horizontal = 20.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Carregar mais",
+                                    style = NocturnusTypography.labelMedium,
+                                    color = TextPrimary,
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -10,8 +10,6 @@ import {
   searchAlbum,
   getAlbumTracks,
   getExternalAlbumCatalog,
-  spotifyGetAlbum,
-  spotifyGetArtist,
 } from "../../infrastructure/providers/index.js";
 
 function findActiveTrackJob(db: any, userId: string, query: any): any {
@@ -78,8 +76,6 @@ export async function downloadRoutes(app: FastifyInstance) {
     const db = getDb();
     const rawExternalId =
       typeof b?.externalId === "string" ? b.externalId.trim() : "";
-    const rawSpotifyAlbumId =
-      typeof b?.spotifyAlbumId === "string" ? b.spotifyAlbumId.trim() : "";
     const queryAlbum =
       typeof b?.query === "string"
         ? b.query.trim()
@@ -91,10 +87,10 @@ export async function downloadRoutes(app: FastifyInstance) {
         ? b.query.artist.trim()
         : undefined;
 
-    if (!rawExternalId && !rawSpotifyAlbumId && !queryAlbum) {
+    if (!rawExternalId && !queryAlbum) {
       return rep
         .code(400)
-        .send({ error: "externalId, spotifyAlbumId or query is required" });
+        .send({ error: "externalId or query is required" });
     }
 
     let albumTitle: string;
@@ -104,22 +100,21 @@ export async function downloadRoutes(app: FastifyInstance) {
       artist: string;
       duration?: number;
       isrc?: string;
-      spotifyId?: string;
+      externalId?: string;
       trackNumber?: number;
       discNumber?: number;
     }>;
-    let resolvedSpotifyAlbumId: string | undefined = rawSpotifyAlbumId || undefined;
+    let resolvedExternalAlbumId: string | undefined = rawExternalId || undefined;
     let year: number | undefined;
     let artistImageUrl: string | undefined;
     let albumCoverUrl: string | undefined;
 
     try {
-      const targetExtId = rawExternalId || rawSpotifyAlbumId;
-      if (targetExtId) {
-        const cat = await getExternalAlbumCatalog(targetExtId);
+      if (rawExternalId) {
+        const cat = await getExternalAlbumCatalog(rawExternalId);
         albumTitle = cat.album.title;
         artistName = cat.album.artist || queryArtist || "";
-        resolvedSpotifyAlbumId = cat.album.spotifyId || resolvedSpotifyAlbumId;
+        resolvedExternalAlbumId = cat.album.externalId || resolvedExternalAlbumId;
         year = cat.album.year;
         artistImageUrl = cat.album.artistImage;
         albumCoverUrl = cat.album.image;
@@ -128,22 +123,20 @@ export async function downloadRoutes(app: FastifyInstance) {
           artist: t.artist || artistName,
           duration: t.duration,
           isrc: t.isrc,
-          spotifyId: t.spotifyId,
+          externalId: t.externalId,
           trackNumber: t.trackNumber,
           discNumber: t.discNumber,
         }));
       } else {
         const found = await searchAlbum(queryAlbum, queryArtist);
-        const best = found.find((a) => a.spotifyId) || found[0];
-        if (!best || (!best.externalId && !best.spotifyId)) {
+        const best = found.find((a) => a.externalId) || found[0];
+        if (!best?.externalId) {
           return rep.code(404).send({ error: "Album not found in catalog" });
         }
-        const cat = await getExternalAlbumCatalog(
-          best.externalId || best.spotifyId!,
-        );
+        const cat = await getExternalAlbumCatalog(best.externalId);
         albumTitle = cat.album.title || best.title;
         artistName = cat.album.artist || best.artist;
-        resolvedSpotifyAlbumId = cat.album.spotifyId || best.spotifyId;
+        resolvedExternalAlbumId = cat.album.externalId || best.externalId;
         year = cat.album.year ?? best.year;
         artistImageUrl = cat.album.artistImage;
         albumCoverUrl = cat.album.image || best.image;
@@ -152,7 +145,7 @@ export async function downloadRoutes(app: FastifyInstance) {
           artist: t.artist || artistName,
           duration: t.duration,
           isrc: t.isrc,
-          spotifyId: t.spotifyId,
+          externalId: t.externalId,
           trackNumber: t.trackNumber,
           discNumber: t.discNumber,
         }));
@@ -209,8 +202,8 @@ export async function downloadRoutes(app: FastifyInstance) {
         title: t.title,
         album: albumTitle,
         isrc: t.isrc,
-        spotifyId: t.spotifyId,
-        spotifyAlbumId: resolvedSpotifyAlbumId,
+        externalId: t.externalId,
+        externalAlbumId: resolvedExternalAlbumId,
         duration: t.duration,
         trackNumber: t.trackNumber,
         discNumber: t.discNumber ?? 1,

@@ -23,13 +23,17 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nocturnus.app.data.api.ApiClient
+import com.nocturnus.app.ui.AppDependencies
 import com.nocturnus.app.ui.components.NocturnusCard
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
@@ -181,7 +186,20 @@ fun ArtistDetailScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "top_bar", span = { GridItemSpan(2) }) {
-            ArtistTopBar(onBack = onBack, horizontalPadding = 0.dp)
+            val isServerReachable by if (AppDependencies.isOfflineInitialized) {
+                AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
+            } else {
+                remember { mutableStateOf(true) }
+            }
+            ArtistTopBar(
+                onBack = onBack,
+                horizontalPadding = 0.dp,
+                showActions = isServerReachable,
+                isSyncingReleases = state.isSyncingReleases,
+                onSyncReleases = {
+                    viewModel.syncReleases { msg -> onShowFeedback?.invoke(msg) }
+                },
+            )
         }
 
         item(key = "header", span = { GridItemSpan(2) }) {
@@ -496,13 +514,18 @@ fun ArtistDetailScreen(
 private fun ArtistTopBar(
     onBack: () -> Unit,
     horizontalPadding: androidx.compose.ui.unit.Dp = 8.dp,
+    showActions: Boolean = false,
+    isSyncingReleases: Boolean = false,
+    onSyncReleases: (() -> Unit)? = null,
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(56.dp)
             .padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Box(
             modifier = Modifier
@@ -520,6 +543,55 @@ private fun ArtistTopBar(
                 tint = TextPrimary,
                 modifier = Modifier.size(24.dp),
             )
+        }
+        if (showActions && onSyncReleases != null) {
+            Box {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = { menuExpanded = true },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(NocturnusIcons.DotsThreeBold),
+                        contentDescription = "Mais opções",
+                        tint = TextPrimary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    modifier = Modifier.background(SurfaceElevated),
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isSyncingReleases) "Verificando..." else "Verificar lançamentos",
+                                style = NocturnusTypography.bodyMedium,
+                                color = TextPrimary,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(NocturnusIcons.ArrowCounterClockwiseBold),
+                                contentDescription = null,
+                                tint = TextPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        enabled = !isSyncingReleases,
+                        onClick = {
+                            menuExpanded = false
+                            onSyncReleases()
+                        },
+                    )
+                }
+            }
         }
     }
 }

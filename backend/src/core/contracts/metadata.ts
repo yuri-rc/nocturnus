@@ -10,7 +10,6 @@ export interface MetadataTrack {
 export interface MetadataAlbum {
   title: string;
   artist: string;
-  spotifyId?: string;
   releaseDate?: string;
   year?: number;
   coverUrl?: string;

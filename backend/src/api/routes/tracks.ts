@@ -284,7 +284,6 @@ export async function trackRoutes(app: FastifyInstance) {
         album: t.album_title || "Unknown",
         duration: t.duration ?? undefined,
         isrc: t.isrc ?? undefined,
-        spotifyId: t.spotify_id ?? undefined,
         trackNumber: t.track_number ?? undefined,
         discNumber: parseDiscNumber(t.disc_number),
         year: t.album_year ?? undefined,

@@ -2,6 +2,7 @@ package com.nocturnus.app.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.nocturnus.app.data.model.Artist
 import com.nocturnus.app.data.model.BlockedArtist
 import com.nocturnus.app.data.repository.NocturnusRepository
 import com.nocturnus.app.data.sync.DataDomain
@@ -17,6 +18,9 @@ data class SettingsUiState(
     val blockedArtists: List<BlockedArtist> = emptyList(),
     val isLoading: Boolean = true,
     val unblockingNorm: String? = null,
+    val libraryArtists: List<Artist> = emptyList(),
+    val isLoadingArtists: Boolean = false,
+    val isSyncingReleases: Boolean = false,
 )
 
 class SettingsViewModel(
@@ -69,12 +73,48 @@ class SettingsViewModel(
                 _uiState.value = _uiState.value.copy(isLoading = true)
             }
             val list = repository.getBlockedArtists()
-            _uiState.value = SettingsUiState(
+            _uiState.value = _uiState.value.copy(
                 blockedArtists = list,
                 isLoading = false,
                 unblockingNorm = null,
             )
             tracker.markFetchCompleted(capturedSnapshot)
+        }
+    }
+
+    fun loadLibraryArtists() {
+        if (_uiState.value.isLoadingArtists) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isLoadingArtists = true)
+            val artists = repository.getArtists()
+            _uiState.value = _uiState.value.copy(
+                libraryArtists = artists,
+                isLoadingArtists = false,
+            )
+        }
+    }
+
+    fun syncArtistReleases(
+        artistId: String,
+        onResult: (String) -> Unit,
+    ) {
+        if (_uiState.value.isSyncingReleases) return
+        _uiState.value = _uiState.value.copy(isSyncingReleases = true)
+        viewModelScope.launch {
+            repository.syncArtistReleases(artistId)
+                .onSuccess { res ->
+                    _uiState.value = _uiState.value.copy(isSyncingReleases = false)
+                    val msg = if (res.insertedReleases > 0) {
+                        "${res.insertedReleases} novo(s) lançamento(s) encontrado(s) para ${res.artistName}."
+                    } else {
+                        "Nenhum lançamento novo encontrado para ${res.artistName}."
+                    }
+                    onResult(msg)
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(isSyncingReleases = false)
+                    onResult(err.message ?: "Não foi possível verificar lançamentos agora.")
+                }
         }
     }
 

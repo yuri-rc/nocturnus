@@ -7,8 +7,7 @@ import { getDownloadAdapter } from "../../infrastructure/download/index.js";
 import { getStorageAdapter } from "../../infrastructure/storage/index.js";
 import {
   deezerGetArtistImage,
-  spotifySearchArtist,
-  spotifySearchAlbum,
+  searchAlbum,
   getAlbumTracks,
   lrclibGetLyrics,
   mbLookupIsrcMetadata,
@@ -17,7 +16,6 @@ import {
   deezerSearchAlbums,
   deezerGetAlbumDetail,
 } from "../../infrastructure/providers/deezer.js";
-import { isSpotifyRateLimited } from "../../infrastructure/providers/spotify.js";
 import { config } from "../../config/index.js";
 import { parseDiscNumber } from "./discNumber.js";
 import { reconcileReleaseAfterTrackDownload } from "./releaseSyncService.js";
@@ -312,29 +310,19 @@ async function processJob(job: Job): Promise<void> {
     const albumId = generateId();
     let albumYear = query.year ?? null;
     if (!albumYear && albumTitle && albumTitle !== "Unknown") {
-      if (!isSpotifyRateLimited()) {
-        try {
-          const sp = await spotifySearchAlbum(albumTitle, query.artist);
-          if (sp?.[0]?.release_date) {
-            albumYear = parseInt(sp[0].release_date.slice(0, 4), 10) || null;
+      try {
+        const dz = await deezerSearchAlbums(
+          `${albumTitle} ${query.artist || ""}`.trim(),
+          5,
+        );
+        if (dz?.[0]?.id) {
+          const detail = await deezerGetAlbumDetail(String(dz[0].id));
+          if (detail?.release_date) {
+            albumYear =
+              parseInt(String(detail.release_date).slice(0, 4), 10) || null;
           }
-        } catch {}
-      }
-      if (!albumYear) {
-        try {
-          const dz = await deezerSearchAlbums(
-            `${albumTitle} ${query.artist || ""}`.trim(),
-            5,
-          );
-          if (dz?.[0]?.id) {
-            const detail = await deezerGetAlbumDetail(String(dz[0].id));
-            if (detail?.release_date) {
-              albumYear =
-                parseInt(String(detail.release_date).slice(0, 4), 10) || null;
-            }
-          }
-        } catch {}
-      }
+        }
+      } catch {}
     }
 
     db.prepare(
@@ -370,27 +358,19 @@ async function processJob(job: Job): Promise<void> {
     // 1. Prioridade máxima: Capa oficial vinda do payload
     let imgUrl = query.albumCoverUrl || query.albumImage || query.coverUrl;
 
-    // 2. Se não veio no payload, busca capa oficial no Spotify -> fallback Deezer
+    // 2. Se não veio no payload, busca capa oficial no Deezer
     if (!imgUrl && albumTitle && albumTitle !== "Unknown") {
-      if (!isSpotifyRateLimited()) {
-        try {
-          const sp = await spotifySearchAlbum(albumTitle, query.artist);
-          imgUrl = sp?.[0]?.images?.[0]?.url;
-        } catch {}
-      }
-      if (!imgUrl) {
-        try {
-          const dz = await deezerSearchAlbums(
-            `${albumTitle} ${query.artist || ""}`.trim(),
-            5,
-          );
-          imgUrl =
-            dz?.[0]?.cover_xl ||
-            dz?.[0]?.cover_big ||
-            dz?.[0]?.cover_medium ||
-            undefined;
-        } catch {}
-      }
+      try {
+        const dz = await deezerSearchAlbums(
+          `${albumTitle} ${query.artist || ""}`.trim(),
+          5,
+        );
+        imgUrl =
+          dz?.[0]?.cover_xl ||
+          dz?.[0]?.cover_big ||
+          dz?.[0]?.cover_medium ||
+          undefined;
+      } catch {}
     }
 
     if (imgUrl) {
@@ -440,11 +420,7 @@ async function processJob(job: Job): Promise<void> {
     const artistCoverFileName = `artist__${artist.id}.jpg`;
     const artistCoverPath = path.join(config.coversCacheDir, artistCoverFileName);
     try {
-      let artistImgUrl = await deezerGetArtistImage(query.artist);
-      if (!artistImgUrl) {
-        const sp = await spotifySearchArtist(query.artist);
-        artistImgUrl = sp?.[0]?.images?.[0]?.url;
-      }
+      const artistImgUrl = await deezerGetArtistImage(query.artist);
       if (artistImgUrl) {
         const res = await fetch(artistImgUrl);
         if (res.ok) {
@@ -476,21 +452,14 @@ async function processJob(job: Job): Promise<void> {
       .prepare("SELECT id, origin, disc_number FROM tracks WHERE id = ?")
       .get(payload.targetTrackId.trim()) as any;
   }
-  if (!existingTrack && (query.spotifyId || query.isrc)) {
+  if (!existingTrack && query.isrc) {
     existingTrack = db
       .prepare(
         `SELECT id, origin, disc_number FROM tracks
-         WHERE album_id = ?
-           AND ((? IS NOT NULL AND spotify_id = ?) OR (? IS NOT NULL AND isrc = ?))
+         WHERE album_id = ? AND isrc = ?
          LIMIT 1`,
       )
-      .get(
-        album.id,
-        query.spotifyId || null,
-        query.spotifyId || null,
-        query.isrc || null,
-        query.isrc || null,
-      ) as any;
+      .get(album.id, query.isrc) as any;
   }
   if (!existingTrack && typeof query.trackNumber === "number" && query.trackNumber > 0) {
     existingTrack = db
@@ -524,20 +493,12 @@ async function processJob(job: Job): Promise<void> {
     linkedFilePath ||
     path.join(mountAlbumFolder, path.basename(file!.path));
 
-  const safeSpotifyId =
-    query.spotifyId &&
-    !db
-      .prepare("SELECT id FROM tracks WHERE spotify_id = ? AND id != ?")
-      .get(query.spotifyId, trackId || "")
-      ? query.spotifyId
-      : null;
-
   if (!existingTrack) {
     trackId = generateId();
     db.prepare(
       `
-      INSERT INTO tracks (id, album_id, title, file_path, disc_number, track_number, duration, isrc, spotify_id, cover_path, artist_name, origin, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tracks (id, album_id, title, file_path, disc_number, track_number, duration, isrc, cover_path, artist_name, origin, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       trackId,
@@ -548,7 +509,6 @@ async function processJob(job: Job): Promise<void> {
       query.trackNumber ?? null,
       query.duration ?? null,
       query.isrc ?? null,
-      safeSpotifyId,
       albumCoverUrl,
       trackArtistName,
       entityOrigin,
@@ -565,7 +525,6 @@ async function processJob(job: Job): Promise<void> {
            disc_number = ?,
            duration = COALESCE(?, duration),
            isrc = COALESCE(?, isrc),
-           spotify_id = COALESCE(spotify_id, ?),
            cover_path = COALESCE(?, cover_path),
            artist_name = COALESCE(?, artist_name)
        WHERE id = ?`,
@@ -574,7 +533,6 @@ async function processJob(job: Job): Promise<void> {
       preservedDisc,
       query.duration ?? null,
       query.isrc ?? null,
-      safeSpotifyId,
       albumCoverUrl,
       trackArtistName,
       trackId,
@@ -591,7 +549,7 @@ async function processJob(job: Job): Promise<void> {
         albumId: album.id,
         albumTitle,
         artistName: query.artist || artist.name,
-        spotifyAlbumId: query.spotifyAlbumId,
+        externalAlbumId: query.externalAlbumId,
         albumCoverUrl,
         entityOrigin,
       });
@@ -701,7 +659,6 @@ async function fetchDeezerAlbumTracksForHydration(
     artist: string;
     duration?: number;
     isrc?: string;
-    spotifyId?: string;
     trackNumber?: number;
     discNumber: number;
   }>;
@@ -749,7 +706,7 @@ export async function hydrateAlbumTracklist(
     albumId: string;
     albumTitle: string;
     artistName: string;
-    spotifyAlbumId?: string;
+    externalAlbumId?: string;
     albumCoverUrl?: string | null;
     entityOrigin?: "library" | "radio";
     preferDeezer?: boolean;
@@ -761,7 +718,6 @@ export async function hydrateAlbumTracklist(
     artist: string;
     duration?: number;
     isrc?: string;
-    spotifyId?: string;
     trackNumber?: number;
     discNumber?: number;
   }> = [];
@@ -777,31 +733,28 @@ export async function hydrateAlbumTracklist(
     } catch {}
   }
 
-  if (!extTracks.length && !isSpotifyRateLimited()) {
+  if (!extTracks.length) {
     try {
-      let spAlbumId = opts.spotifyAlbumId;
-      if (!spAlbumId) {
-        const candidates = await spotifySearchAlbum(
-          opts.albumTitle,
-          opts.artistName,
-        );
+      let extAlbumId = opts.externalAlbumId;
+      if (!extAlbumId) {
+        const candidates = await searchAlbum(opts.albumTitle, opts.artistName);
         const normTarget = normalizeSimpleTitle(opts.albumTitle);
         const best =
-          candidates.find((c: any) => normalizeSimpleTitle(c.name) === normTarget) ||
+          candidates.find((c) => normalizeSimpleTitle(c.title) === normTarget) ||
           candidates[0];
-        spAlbumId = best?.id;
-        if (best?.release_date) {
-          resolvedYear =
-            parseInt(String(best.release_date).slice(0, 4), 10) || null;
+        extAlbumId = best?.externalId;
+        if (best?.year && !resolvedYear) {
+          resolvedYear = best.year;
         }
       }
-      if (spAlbumId) {
-        extTracks = await getAlbumTracks(spAlbumId);
+      if (extAlbumId) {
+        extTracks = await getAlbumTracks(extAlbumId);
       }
     } catch (err: any) {
-      if (!String(err?.message || "").includes("429")) {
-        throw err;
-      }
+      console.warn(
+        `[hydrate] Falha ao buscar faixas no provedor primário para "${opts.albumTitle}", tentando Deezer:`,
+        err?.message || err,
+      );
     }
   }
 
@@ -832,14 +785,13 @@ export async function hydrateAlbumTracklist(
   const tx = db.transaction(() => {
     const existingRows = db
       .prepare(
-        "SELECT id, title, disc_number, track_number, spotify_id, isrc, file_path FROM tracks WHERE album_id = ?",
+        "SELECT id, title, disc_number, track_number, isrc, file_path FROM tracks WHERE album_id = ?",
       )
       .all(opts.albumId) as Array<{
       id: string;
       title: string;
       disc_number: number | null;
       track_number: number | null;
-      spotify_id: string | null;
       isrc: string | null;
       file_path: string | null;
     }>;
@@ -850,7 +802,6 @@ export async function hydrateAlbumTracklist(
 
       const match = existingRows.find(
         (r) =>
-          (ext.spotifyId && r.spotify_id === ext.spotifyId) ||
           (ext.isrc && r.isrc === ext.isrc) ||
           (ext.trackNumber &&
             r.track_number === ext.trackNumber &&
@@ -859,12 +810,6 @@ export async function hydrateAlbumTracklist(
             (r.disc_number ?? 1) === disc),
       );
 
-      const canUseSpotifyId =
-        Boolean(ext.spotifyId) &&
-        !db
-          .prepare("SELECT id FROM tracks WHERE spotify_id = ? AND id != ?")
-          .get(ext.spotifyId, match?.id || "");
-
       if (match) {
         const nextDisc =
           match.disc_number && match.disc_number > 1 ? match.disc_number : disc;
@@ -872,21 +817,18 @@ export async function hydrateAlbumTracklist(
         const needsUpdate =
           nextDisc !== (match.disc_number ?? 1) ||
           (!match.track_number && Boolean(ext.trackNumber)) ||
-          (!match.spotify_id && canUseSpotifyId) ||
           (!match.isrc && Boolean(ext.isrc));
         if (needsUpdate) {
           db.prepare(
             `UPDATE tracks
              SET disc_number = ?,
                  track_number = COALESCE(track_number, ?),
-                 spotify_id = COALESCE(spotify_id, ?),
                  isrc = COALESCE(isrc, ?),
                  duration = COALESCE(duration, ?)
              WHERE id = ?`,
           ).run(
             nextDisc,
             ext.trackNumber ?? null,
-            canUseSpotifyId ? ext.spotifyId : null,
             ext.isrc ?? null,
             ext.duration ?? null,
             match.id,
@@ -898,8 +840,8 @@ export async function hydrateAlbumTracklist(
       } else {
         const newId = generateId();
         db.prepare(
-          `INSERT INTO tracks (id, album_id, title, file_path, disc_number, track_number, duration, isrc, spotify_id, cover_path, artist_name, origin, created_at)
-           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO tracks (id, album_id, title, file_path, disc_number, track_number, duration, isrc, cover_path, artist_name, origin, created_at)
+           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run(
           newId,
           opts.albumId,
@@ -908,7 +850,6 @@ export async function hydrateAlbumTracklist(
           ext.trackNumber ?? null,
           ext.duration ?? null,
           ext.isrc ?? null,
-          canUseSpotifyId ? ext.spotifyId : null,
           opts.albumCoverUrl ?? null,
           ext.artist || opts.artistName,
           origin,
@@ -919,7 +860,6 @@ export async function hydrateAlbumTracklist(
           title: ext.title,
           disc_number: disc,
           track_number: ext.trackNumber ?? null,
-          spotify_id: canUseSpotifyId ? ext.spotifyId ?? null : null,
           isrc: ext.isrc ?? null,
           file_path: null,
         });

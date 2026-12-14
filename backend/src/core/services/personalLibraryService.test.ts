@@ -61,7 +61,7 @@ describe("personalLibraryService (SPEC-37)", () => {
     assert.equal(isArtistFollowed("user-b", "ar-1", db), false);
   });
 
-  it("enforces zero side effects between collections (Spotify model)", () => {
+  it("enforces zero side effects between collections (personal library model)", () => {
     const db = createTestDb();
     saveAlbumForUser("user-a", "al-1", db);
     assert.equal(isArtistFollowed("user-a", "ar-1", db), false);

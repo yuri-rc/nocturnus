@@ -143,7 +143,7 @@ export async function artistRoutes(app: FastifyInstance) {
       return {
         query: q,
         results: await searchArtist(q),
-        source: "lastfm+spotify",
+        source: "tidal+lastfm+deezer",
       };
     } catch (e) {
       const db = getDb();

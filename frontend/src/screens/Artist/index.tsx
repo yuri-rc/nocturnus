@@ -12,6 +12,7 @@ import {
   getArtistRadio,
   getArtistReleases,
   ReleaseItem,
+  syncArtistReleases,
   unfollowArtist,
 } from "../../api/client";
 import { AlbumCard, Card } from "../../components/Card";
@@ -94,10 +95,36 @@ export function ArtistComponent() {
 
   const [isFollowed, setIsFollowed] = useState(false);
   const [togglingFollow, setTogglingFollow] = useState(false);
+  const [syncingReleases, setSyncingReleases] = useState(false);
+  const [releaseSyncMessage, setReleaseSyncMessage] = useState("");
 
   useEffect(() => {
     setIsFollowed(Boolean(artist?.isFollowed));
+    setReleaseSyncMessage("");
   }, [artist?.isFollowed, artistId]);
+
+  const handleSyncReleases = async () => {
+    if (!artistId || syncingReleases) return;
+    setSyncingReleases(true);
+    setReleaseSyncMessage("");
+    try {
+      const res = await syncArtistReleases(artistId);
+      await refetch({ force: true });
+      setReleaseSyncMessage(
+        res.insertedReleases > 0
+          ? `${res.insertedReleases} novo(s) lançamento(s) encontrado(s).`
+          : "Nenhum lançamento novo encontrado.",
+      );
+    } catch (err: any) {
+      setReleaseSyncMessage(
+        err?.response?.status === 429
+          ? "Limite temporário da API atingido. Tente novamente em instantes."
+          : "Não foi possível verificar lançamentos agora.",
+      );
+    } finally {
+      setSyncingReleases(false);
+    }
+  };
 
   const handleToggleFollow = async () => {
     if (!artistId || togglingFollow) return;
@@ -165,7 +192,32 @@ export function ArtistComponent() {
             )}
           </span>
         </button>
-        <h1>{artist.name}</h1>
+        <div className="artist-header-texts">
+          <h1>{artist.name}</h1>
+          <div className="artist-header-actions">
+            <button
+              type="button"
+              className="artist-sync-releases-btn"
+              disabled={syncingReleases}
+              onClick={handleSyncReleases}
+            >
+              <Ph.ArrowsClockwise
+                size={16}
+                weight="bold"
+                color="#ffffff"
+                className={syncingReleases ? "spin" : ""}
+              />
+              <span>
+                {syncingReleases ? "Verificando..." : "Verificar lançamentos"}
+              </span>
+            </button>
+            {releaseSyncMessage && (
+              <span className="artist-sync-releases-feedback">
+                {releaseSyncMessage}
+              </span>
+            )}
+          </div>
+        </div>
       </header>
       {likedTracks.length > 0 && (
         <div

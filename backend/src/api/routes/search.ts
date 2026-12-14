@@ -146,29 +146,18 @@ function enrichExternalResults(
     }
   }
 
-  // Index local tracks matching external tracks (by isrc, spotify_id or title)
+  // Index local tracks matching external tracks (by isrc or title)
   const localTrackByIsrc = new Map<string, { id: string; albumId: string }>();
-  const localTrackBySpotifyId = new Map<
-    string,
-    { id: string; albumId: string }
-  >();
   const localTrackByKey = new Map<string, { id: string; albumId: string }>();
 
   const trackIsrcs = Array.from(
     new Set(externalTracks.map((t) => norm(t.isrc)).filter(Boolean)),
   );
-  const trackSpotifyIds = Array.from(
-    new Set(externalTracks.map((t) => String(t.spotifyId || "").trim()).filter(Boolean)),
-  );
   const trackTitles = Array.from(
     new Set(externalTracks.map((t) => norm(t.title)).filter(Boolean)),
   );
 
-  if (
-    trackIsrcs.length > 0 ||
-    trackSpotifyIds.length > 0 ||
-    trackTitles.length > 0
-  ) {
+  if (trackIsrcs.length > 0 || trackTitles.length > 0) {
     const conditions: string[] = [];
     const params: any[] = [];
 
@@ -177,12 +166,6 @@ function enrichExternalResults(
         `LOWER(TRIM(t.isrc)) IN (${trackIsrcs.map(() => "?").join(",")})`,
       );
       params.push(...trackIsrcs);
-    }
-    if (trackSpotifyIds.length > 0) {
-      conditions.push(
-        `t.spotify_id IN (${trackSpotifyIds.map(() => "?").join(",")})`,
-      );
-      params.push(...trackSpotifyIds);
     }
     if (trackTitles.length > 0) {
       conditions.push(
@@ -193,7 +176,7 @@ function enrichExternalResults(
 
     const localTracks = db
       .prepare(
-        `SELECT t.id, t.album_id, t.title, t.isrc, t.spotify_id,
+        `SELECT t.id, t.album_id, t.title, t.isrc,
                 al.title as album_title,
                 COALESCE(t.artist_name, ar.name) as artist_name
          FROM tracks t
@@ -207,7 +190,6 @@ function enrichExternalResults(
       album_id: string;
       title: string;
       isrc?: string | null;
-      spotify_id?: string | null;
       album_title: string;
       artist_name: string;
     }>;
@@ -222,7 +204,6 @@ function enrichExternalResults(
       }
       const ref = { id: row.id, albumId: row.album_id };
       if (row.isrc) localTrackByIsrc.set(norm(row.isrc), ref);
-      if (row.spotify_id) localTrackBySpotifyId.set(row.spotify_id, ref);
       localTrackByKey.set(`${norm(row.artist_name)}::${norm(row.title)}`, ref);
     }
   }
@@ -256,7 +237,6 @@ function enrichExternalResults(
 
   const tracks = externalTracks.map((t) => {
     const isrc = norm(t.isrc);
-    const spotifyId = String(t.spotifyId || "").trim();
     const key = `${norm(t.artist)}::${norm(t.title)}`;
 
     const activeStatus =
@@ -265,7 +245,6 @@ function enrichExternalResults(
 
     const localMatch =
       (isrc ? localTrackByIsrc.get(isrc) : undefined) ||
-      (spotifyId ? localTrackBySpotifyId.get(spotifyId) : undefined) ||
       localTrackByKey.get(key);
 
     let downloadStatus: ExternalDownloadStatus | undefined;
@@ -414,7 +393,7 @@ export async function searchRoutes(app: FastifyInstance) {
     ]);
     const rawArtists = (ar.status === "fulfilled" ? ar.value : []).map((a) => ({
       ...a,
-      externalId: a.externalId || a.spotifyId,
+      externalId: a.externalId,
     }));
     const rawAlbums = al.status === "fulfilled" ? al.value : [];
     const rawTracks = tr.status === "fulfilled" ? tr.value : [];
@@ -439,13 +418,21 @@ export async function searchRoutes(app: FastifyInstance) {
     const id = String(externalId || "").trim();
     if (!id) return rep.code(400).send({ error: "externalId is required" });
 
+    const rawCursor = (req.query as any)?.cursor;
+    const cursor =
+      typeof rawCursor === "string" && rawCursor.trim()
+        ? rawCursor.trim()
+        : undefined;
+
     try {
-      const catalog = await getExternalArtistCatalog(id);
+      const catalog = await getExternalArtistCatalog(id, { cursor });
       const db = getDb();
       const enriched = enrichExternalResults(db, catalog.albums, []);
       return {
         artist: catalog.artist,
         albums: enriched.albums,
+        nextCursor: catalog.nextCursor ?? null,
+        hasMore: Boolean(catalog.hasMore),
       };
     } catch (err: any) {
       return rep

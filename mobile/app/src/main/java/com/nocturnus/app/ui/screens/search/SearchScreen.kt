@@ -383,7 +383,7 @@ fun SearchScreen(
                                         contentType = { "ext_row" },
                                     ) { album ->
                                         val downloadState = viewModel.resolveDownloadState(album, state)
-                                        val extId = (album.externalId ?: album.spotifyId)?.takeIf { it.isNotBlank() }
+                                        val extId = album.externalId?.takeIf { it.isNotBlank() }
                                         val onRowClick = remember(extId) {
                                             extId?.let { id -> { onExternalAlbumClick(id) } }
                                         }
