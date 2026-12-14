@@ -2552,20 +2552,32 @@ class NocturnusRepository {
     }
 
     suspend fun getAutoplayTracks(
-        seedTrackId: String,
-        excludeIds: List<String>,
+        seedTrackIds: List<String>,
+        excludeIds: List<String> = emptyList(),
         limit: Int = 10,
-    ): List<Track> = withContext(Dispatchers.IO) {
+    ): List<Track>? = withContext(Dispatchers.IO) {
+        val cleanSeeds = seedTrackIds
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(100)
+        if (cleanSeeds.isEmpty() || !isReachable()) {
+            return@withContext null
+        }
+
+        val cleanExclude = excludeIds
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .takeLast(5000)
+
         try {
-            val excludeParam = excludeIds
-                .takeLast(50)
-                .filter { it.isNotBlank() }
-                .joinToString(",")
-                .ifBlank { null }
-            val res = api.getAutoplayTracks(
-                seedTrackId = seedTrackId,
-                exclude = excludeParam,
-                limit = limit,
+            val res = api.getAutoplayTracksPost(
+                com.nocturnus.app.data.api.AutoplayRequest(
+                    seedTrackIds = cleanSeeds,
+                    excludeIds = cleanExclude,
+                    limit = limit,
+                ),
             )
             val body = res.body()
             if (res.isSuccessful && body != null) {
@@ -2588,7 +2600,7 @@ class NocturnusRepository {
         } catch (e: Exception) {
             markFailureIfNetwork(e)
         }
-        emptyList()
+        null
     }
 
     suspend fun generateArtistRadio(artistId: String): Result<ArtistRadioResponse> =

@@ -48,7 +48,56 @@ export async function radioRoutes(app: FastifyInstance) {
 
     const tracks = getAutoplayTracks(
       uid(req),
-      seedTrackId.trim(),
+      [seedTrackId.trim()],
+      excludeIds,
+      parsedLimit,
+    );
+    return rep.send({ tracks });
+  });
+
+  // POST /api/radio/autoplay
+  app.post("/autoplay", async (req, rep) => {
+    const body =
+      (req.body as {
+        seedTrackIds?: unknown;
+        seedTrackId?: unknown;
+        excludeIds?: unknown;
+        limit?: unknown;
+      }) || {};
+
+    const rawSeeds: string[] = [];
+    if (Array.isArray(body.seedTrackIds)) {
+      for (const item of body.seedTrackIds) {
+        const s = String(item || "").trim();
+        if (s) rawSeeds.push(s);
+      }
+    }
+    if (typeof body.seedTrackId === "string" && body.seedTrackId.trim()) {
+      rawSeeds.push(body.seedTrackId.trim());
+    }
+
+    const seedTrackIds = Array.from(new Set(rawSeeds)).slice(0, 100);
+    if (seedTrackIds.length === 0) {
+      return rep.code(400).send({ error: "seedTrackIds is required" });
+    }
+
+    const rawExclude = Array.isArray(body.excludeIds) ? body.excludeIds : [];
+    const excludeIds = Array.from(
+      new Set(
+        rawExclude
+          .map((item) => String(item || "").trim())
+          .filter(Boolean),
+      ),
+    ).slice(0, 5000);
+
+    const parsedLimit = Math.max(
+      1,
+      Math.min(20, Math.floor(Number(body.limit) || 10)),
+    );
+
+    const tracks = getAutoplayTracks(
+      uid(req),
+      seedTrackIds,
       excludeIds,
       parsedLimit,
     );
