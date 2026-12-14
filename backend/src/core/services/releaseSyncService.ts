@@ -344,14 +344,15 @@ export async function syncReleases(
         | { external_artist_id: string }
         | undefined;
 
-      let externalArtistId = extRow?.external_artist_id;
+      let externalArtistId = extRow?.external_artist_id || "";
       if (!externalArtistId) {
         const match = await provider.resolveArtist(artist.name);
+        const ts = nowSeconds();
         if (!match) {
+          saveExtStmt.run(artist.id, provider.name, "", artist.name, ts, ts);
           return;
         }
         externalArtistId = match.externalId;
-        const ts = nowSeconds();
         saveExtStmt.run(
           artist.id,
           provider.name,

@@ -80,28 +80,38 @@ export class TidalReleaseProvider implements ReleaseProvider {
     sinceDateIso: string,
     priority: TidalPriority = this.defaultPriority,
   ): Promise<ExternalRelease[]> {
-    const page = await tidalGetArtistAlbumsPage(
-      externalArtistId,
-      undefined,
-      priority,
-    );
+    const maxPages = priority === "interactive" ? 5 : 3;
     const maxDate = maxAllowedReleaseDateIso();
     const results: ExternalRelease[] = [];
+    const seenIds = new Set<string>();
+    let cursor: string | undefined;
 
-    for (const al of page.albums) {
-      if (!al.id || !al.title) continue;
-      const dateStr = String(al.releaseDate || "").trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
-      if (dateStr < sinceDateIso || dateStr > maxDate) continue;
+    for (let p = 0; p < maxPages; p++) {
+      const page = await tidalGetArtistAlbumsPage(
+        externalArtistId,
+        cursor,
+        priority,
+      );
 
-      results.push({
-        externalId: al.id,
-        title: al.title,
-        releaseType: mapReleaseType(al.albumType, al.totalTracks),
-        releaseDate: dateStr,
-        coverUrl: al.image,
-        trackCount: al.totalTracks,
-      });
+      for (const al of page.albums) {
+        if (!al.id || !al.title || seenIds.has(al.id)) continue;
+        seenIds.add(al.id);
+        const dateStr = String(al.releaseDate || "").trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
+        if (dateStr < sinceDateIso || dateStr > maxDate) continue;
+
+        results.push({
+          externalId: al.id,
+          title: al.title,
+          releaseType: mapReleaseType(al.albumType, al.totalTracks),
+          releaseDate: dateStr,
+          coverUrl: al.image,
+          trackCount: al.totalTracks,
+        });
+      }
+
+      if (!page.hasMore || !page.nextCursor) break;
+      cursor = page.nextCursor;
     }
 
     return results;

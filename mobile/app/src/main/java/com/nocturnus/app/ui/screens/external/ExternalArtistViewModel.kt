@@ -62,13 +62,16 @@ class ExternalArtistViewModel(
                         } else {
                             detail
                         }
+                        val resolvedIds = detail.albums
+                            .filter { !it.downloadStatus.isNullOrBlank() }
+                            .mapTo(HashSet()) { it.externalId }
                         prev.copy(
                             isLoading = false,
                             error = null,
                             detail = mergedDetail,
                             nextCursor = if (silent) prev.nextCursor else detail.nextCursor,
                             hasMore = if (silent) prev.hasMore else detail.hasMore,
-                            queuedIds = emptySet(),
+                            queuedIds = if (silent) prev.queuedIds - resolvedIds else emptySet(),
                         )
                     }
                     syncPolling()

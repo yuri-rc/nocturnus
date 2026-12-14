@@ -751,9 +751,10 @@ export async function hydrateAlbumTracklist(
         extTracks = await getAlbumTracks(extAlbumId);
       }
     } catch (err: any) {
-      if (!String(err?.message || "").includes("429")) {
-        throw err;
-      }
+      console.warn(
+        `[hydrate] Falha ao buscar faixas no provedor primário para "${opts.albumTitle}", tentando Deezer:`,
+        err?.message || err,
+      );
     }
   }
 

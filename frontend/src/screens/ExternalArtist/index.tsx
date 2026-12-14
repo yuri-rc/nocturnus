@@ -52,8 +52,21 @@ export function ExternalArtistComponent() {
         if (!silent) {
           setNextCursor(res.nextCursor ?? null);
           setHasMore(Boolean(res.hasMore));
+          setQueuedIds({});
+        } else {
+          const resolvedIds = new Set(
+            res.albums
+              .filter((a) => Boolean(a.downloadStatus))
+              .map((a) => a.externalId),
+          );
+          setQueuedIds((prev) => {
+            const next = { ...prev };
+            for (const id of Object.keys(next)) {
+              if (resolvedIds.has(id)) delete next[id];
+            }
+            return next;
+          });
         }
-        setQueuedIds({});
       } catch {
         if (!silent) {
           setError("Artista não encontrado no catálogo externo.");

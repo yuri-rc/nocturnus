@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
@@ -436,9 +438,10 @@ fun SettingsScreen(
                                     .heightIn(max = 220.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(BackgroundBase)
-                                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp)),
+                                    .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                                    .verticalScroll(rememberScrollState()),
                             ) {
-                                filteredArtists.take(8).forEachIndexed { idx, artist ->
+                                filteredArtists.forEachIndexed { idx, artist ->
                                     val isSelected = artist.id == selectedReleaseArtistId
                                     Row(
                                         modifier = Modifier
@@ -466,7 +469,7 @@ fun SettingsScreen(
                                             )
                                         }
                                     }
-                                    if (idx < filteredArtists.take(8).lastIndex) {
+                                    if (idx < filteredArtists.lastIndex) {
                                         HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
                                     }
                                 }

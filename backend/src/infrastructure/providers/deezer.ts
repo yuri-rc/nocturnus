@@ -1,20 +1,55 @@
 const BASE = "https://api.deezer.com";
+const ARTIST_IMAGE_CACHE_TTL_MS = 30 * 60 * 1000;
+const artistImageCache = new Map<
+  string,
+  { expiresAt: number; url: string | undefined }
+>();
+
+function normalizeArtistNameForImage(raw: string): string {
+  return String(raw || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 export async function deezerGetArtistImage(
   name: string,
 ): Promise<string | undefined> {
+  const normTarget = normalizeArtistNameForImage(name);
+  if (!normTarget) return undefined;
+
+  const hit = artistImageCache.get(normTarget);
+  if (hit && hit.expiresAt > Date.now()) {
+    return hit.url;
+  }
+
   const res = await fetch(
-    `${BASE}/search/artist?q=${encodeURIComponent(name)}&limit=1`,
+    `${BASE}/search/artist?q=${encodeURIComponent(name)}&limit=3`,
   );
   if (!res.ok) return undefined;
   const data = (await res.json()) as any;
-  const artist = data.data?.[0];
-  return (
-    artist?.picture_big ||
-    artist?.picture_medium ||
-    artist?.picture ||
-    undefined
+  const candidates: any[] = Array.isArray(data?.data) ? data.data : [];
+  const matched = candidates.find(
+    (c) => normalizeArtistNameForImage(String(c?.name || "")) === normTarget,
   );
+  const url =
+    matched?.picture_big ||
+    matched?.picture_medium ||
+    matched?.picture ||
+    undefined;
+
+  if (artistImageCache.size >= 500) {
+    const first = artistImageCache.keys().next().value;
+    if (first) artistImageCache.delete(first);
+  }
+  artistImageCache.set(normTarget, {
+    expiresAt: Date.now() + ARTIST_IMAGE_CACHE_TTL_MS,
+    url,
+  });
+  return url;
 }
 
 async function deezerFetchJson(url: string): Promise<any> {

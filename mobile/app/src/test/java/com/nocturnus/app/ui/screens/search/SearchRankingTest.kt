@@ -35,7 +35,7 @@ class SearchRankingTest {
         val ranked = SearchRanking.rankOfflineResults(
             query = "In Rainbows",
             artists = listOf(SearchItem.ArtistItem(id = "1", name = "Radiohead", image = null, local = true)),
-            albums = listOf(SearchItem.AlbumItem(id = "a1", title = "In Rainbows", artist = "Radiohead", cover = null, spotifyId = null, local = true)),
+            albums = listOf(SearchItem.AlbumItem(id = "a1", title = "In Rainbows", artist = "Radiohead", cover = null, local = true)),
             tracks = listOf(SearchItem.TrackItem(id = "t1", title = "15 Step", artist = "Radiohead", album = "In Rainbows", cover = null, isrc = null, duration = 200.0, albumId = "a1", local = true)),
         )
         assertEquals(listOf(SearchSectionKey.ALBUMS, SearchSectionKey.TRACKS, SearchSectionKey.ARTISTS), ranked.sectionOrder)
