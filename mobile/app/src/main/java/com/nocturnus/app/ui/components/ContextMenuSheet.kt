@@ -103,6 +103,8 @@ fun ContextMenuSheet(
     onFilterTracks: (() -> Unit)? = null,
     onToggleOfflineDownload: ((ContextMenuTarget) -> Unit)? = null,
     onToggleSaveAlbum: ((Album) -> Unit)? = null,
+    onDownloadMissingServer: ((Album) -> Unit)? = null,
+    onRefreshAlbumCatalog: ((Album) -> Unit)? = null,
     onRemoveFromPlaylist: (playlistId: String, trackId: String) -> Unit,
     onRequestDeleteAlbum: (Album) -> Unit,
     onRequestDeletePlaylist: (Playlist) -> Unit,
@@ -216,7 +218,22 @@ fun ContextMenuSheet(
                 }
 
                 is ContextMenuTarget.AlbumTarget -> {
-                    if (onToggleSaveAlbum != null) {
+                    val isRemoteAlbum = target.album.availability == "remote" ||
+                        (target.album.localAlbumId == null &&
+                            (target.album.id.startsWith("td:") || target.album.id.startsWith("dz:")))
+                    val isPartialAlbum = target.album.availability == "partial"
+
+                    if (isServerReachable && isPartialAlbum && onDownloadMissingServer != null) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.CloudArrowDownBold,
+                            label = "Baixar músicas restantes no servidor",
+                            onClick = {
+                                onDismiss()
+                                onDownloadMissingServer(target.album)
+                            },
+                        )
+                    }
+                    if (!isRemoteAlbum && onToggleSaveAlbum != null) {
                         ContextMenuItemRow(
                             iconRes = if (target.album.isSaved) NocturnusIcons.CheckCircleBold else NocturnusIcons.PlusBold,
                             label = if (target.album.isSaved) "Remover da biblioteca" else "Salvar na biblioteca",
@@ -226,30 +243,32 @@ fun ContextMenuSheet(
                             },
                         )
                     }
-                    ContextMenuItemRow(
-                        iconRes = NocturnusIcons.PlusBold,
-                        label = "Adicionar à playlist",
-                        onClick = {
-                            onDismiss()
-                            onAddToPlaylist(target.tracks)
-                        },
-                    )
-                    ContextMenuItemRow(
-                        iconRes = NocturnusIcons.SkipForwardFill,
-                        label = "Reproduzir a seguir",
-                        onClick = {
-                            onPlayNext(target.tracks)
-                            onDismiss()
-                        },
-                    )
-                    ContextMenuItemRow(
-                        iconRes = NocturnusIcons.QueueBold,
-                        label = "Adicionar à fila",
-                        onClick = {
-                            onAddToQueue(target.tracks)
-                            onDismiss()
-                        },
-                    )
+                    if (target.tracks.isNotEmpty()) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.PlusBold,
+                            label = "Adicionar à playlist",
+                            onClick = {
+                                onDismiss()
+                                onAddToPlaylist(target.tracks)
+                            },
+                        )
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.SkipForwardFill,
+                            label = "Reproduzir a seguir",
+                            onClick = {
+                                onPlayNext(target.tracks)
+                                onDismiss()
+                            },
+                        )
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.QueueBold,
+                            label = "Adicionar à fila",
+                            onClick = {
+                                onAddToQueue(target.tracks)
+                                onDismiss()
+                            },
+                        )
+                    }
                     if (onFilterTracks != null) {
                         ContextMenuItemRow(
                             iconRes = NocturnusIcons.MagnifyingGlassBold,
@@ -260,7 +279,7 @@ fun ContextMenuSheet(
                             },
                         )
                     }
-                    if (onToggleOfflineDownload != null) {
+                    if (!isRemoteAlbum && onToggleOfflineDownload != null) {
                         ContextMenuItemRow(
                             iconRes = if (isOfflineDownloaded) NocturnusIcons.CheckCircleBold else NocturnusIcons.DownloadSimpleBold,
                             label = if (isOfflineDownloaded) "Remover download" else "Baixar no dispositivo",
@@ -270,7 +289,17 @@ fun ContextMenuSheet(
                             },
                         )
                     }
-                    if (isServerReachable) {
+                    if (isServerReachable && target.album.externalId != null && onRefreshAlbumCatalog != null) {
+                        ContextMenuItemRow(
+                            iconRes = NocturnusIcons.ArrowCounterClockwiseBold,
+                            label = "Atualizar catálogo",
+                            onClick = {
+                                onDismiss()
+                                onRefreshAlbumCatalog(target.album)
+                            },
+                        )
+                    }
+                    if (isServerReachable && !isRemoteAlbum) {
                         ContextMenuItemRow(
                             iconRes = NocturnusIcons.TrashBold,
                             label = "Remover do servidor",

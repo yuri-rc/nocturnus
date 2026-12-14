@@ -70,7 +70,16 @@ data class Album(
     @SerializedName("createdAt") val createdAt: String? = null,
     @SerializedName("artist") val artist: ArtistRef = ArtistRef(),
     @SerializedName("tracks") val tracks: List<Track>? = null,
-    @SerializedName("is_saved") val isSaved: Boolean = false
+    @SerializedName("is_saved") val isSaved: Boolean = false,
+    @SerializedName("externalId") val externalId: String? = null,
+    @SerializedName("localAlbumId") val localAlbumId: String? = null,
+    @SerializedName("albumType") val albumType: String? = null,
+    @SerializedName("availability") val availability: String? = null,
+    @SerializedName("downloadStatus") val downloadStatus: String? = null,
+    @SerializedName("missingTracksCount") val missingTracksCount: Int? = null,
+    @SerializedName("releaseDate") val releaseDate: String? = null,
+    @SerializedName("totalTracks") val totalTracks: Int? = null,
+    @SerializedName("downloadedTracks") val downloadedTracks: Int? = null,
 )
 
 data class Artist(
@@ -79,7 +88,17 @@ data class Artist(
     @SerializedName("coverPath") val coverPath: String? = null,
     @SerializedName("createdAt") val createdAt: String? = null,
     @SerializedName("albums") val albums: List<Album>? = null,
-    @SerializedName("is_followed") val isFollowed: Boolean = false
+    @SerializedName("is_followed") val isFollowed: Boolean = false,
+    @SerializedName("externalId") val externalId: String? = null,
+    @SerializedName("is_local") val isLocal: Boolean = true,
+    @SerializedName("nextCursor") val nextCursor: String? = null,
+    @SerializedName("hasMore") val hasMore: Boolean = false,
+)
+
+data class ArtistAlbumsPage(
+    val albums: List<Album>,
+    val nextCursor: String? = null,
+    val hasMore: Boolean = false,
 )
 
 data class UserProfile(
@@ -191,72 +210,12 @@ data class SearchResponsePayload(
     val external: SearchGroupPayload,
 )
 
-data class ExternalArtistInfo(
-    @SerializedName("externalId") val externalId: String,
-    @SerializedName("name") val name: String,
-    @SerializedName("image") val image: String? = null,
-)
-
-data class ExternalArtistAlbum(
-    @SerializedName("externalId") val externalId: String,
-    @SerializedName("title") val title: String,
-    @SerializedName("artist") val artist: String,
-    @SerializedName("artistExternalId") val artistExternalId: String? = null,
-    @SerializedName("albumType") val albumType: String = "album",
-    @SerializedName("year") val year: Int? = null,
-    @SerializedName("releaseDate") val releaseDate: String? = null,
-    @SerializedName("image") val image: String? = null,
-    @SerializedName("totalTracks") val totalTracks: Int? = null,
-    @SerializedName("downloadStatus") val downloadStatus: String? = null,
-    @SerializedName("localAlbumId") val localAlbumId: String? = null,
-)
-
-data class ExternalArtistDetail(
-    @SerializedName("artist") val artist: ExternalArtistInfo,
-    @SerializedName("albums") val albums: List<ExternalArtistAlbum> = emptyList(),
-    @SerializedName("nextCursor") val nextCursor: String? = null,
-    @SerializedName("hasMore") val hasMore: Boolean = false,
-)
-
 data class ArtistReleaseSyncResponse(
     @SerializedName("artistId") val artistId: String,
     @SerializedName("artistName") val artistName: String,
     @SerializedName("provider") val provider: String,
     @SerializedName("insertedReleases") val insertedReleases: Int,
     @SerializedName("checkedAt") val checkedAt: Long,
-)
-
-data class ExternalAlbumInfo(
-    @SerializedName("externalId") val externalId: String,
-    @SerializedName("title") val title: String,
-    @SerializedName("artist") val artist: String,
-    @SerializedName("artistExternalId") val artistExternalId: String? = null,
-    @SerializedName("artistImage") val artistImage: String? = null,
-    @SerializedName("albumType") val albumType: String = "album",
-    @SerializedName("year") val year: Int? = null,
-    @SerializedName("releaseDate") val releaseDate: String? = null,
-    @SerializedName("image") val image: String? = null,
-    @SerializedName("totalTracks") val totalTracks: Int? = null,
-    @SerializedName("downloadStatus") val downloadStatus: String? = null,
-    @SerializedName("localAlbumId") val localAlbumId: String? = null,
-)
-
-data class ExternalAlbumTrack(
-    @SerializedName("externalId") val externalId: String,
-    @SerializedName("title") val title: String,
-    @SerializedName("artist") val artist: String,
-    @SerializedName("duration") val duration: Double? = null,
-    @SerializedName("isrc") val isrc: String? = null,
-    @SerializedName("trackNumber") val trackNumber: Int? = null,
-    @SerializedName("discNumber") val discNumber: Int? = null,
-    @SerializedName("downloadStatus") val downloadStatus: String? = null,
-    @SerializedName("localAlbumId") val localAlbumId: String? = null,
-    @SerializedName("localTrackId") val localTrackId: String? = null,
-)
-
-data class ExternalAlbumDetail(
-    @SerializedName("album") val album: ExternalAlbumInfo,
-    @SerializedName("tracks") val tracks: List<ExternalAlbumTrack> = emptyList(),
 )
 
 data class DownloadWorkerStatus(

@@ -119,6 +119,20 @@ function canUseTidal(): boolean {
   return isTidalConfigured() && !isTidalRateLimited();
 }
 
+async function fetchDeezerArtistImageWithTimeout(
+  name: string,
+  timeoutMs: number,
+): Promise<string | undefined> {
+  try {
+    return await Promise.race([
+      deezerGetArtistImage(name).catch(() => undefined),
+      new Promise<undefined>((r) => setTimeout(() => r(undefined), timeoutMs)),
+    ]);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
   let primaryArtists: UnifiedArtist[] = [];
 
@@ -139,7 +153,6 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
     }
   }
 
-  const lastfm = await lastfmSearchArtist(q).catch(() => []);
   const map = new Map<string, UnifiedArtist>();
 
   for (const t of primaryArtists) {
@@ -148,30 +161,32 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
       map.set(k, t);
     }
   }
-  for (const l of lastfm) {
-    const k = l.name.toLowerCase();
-    const ex = map.get(k);
-    if (ex) {
-      ex.lastfmName = l.name;
-      if (!ex.image && l.image) {
-        const img = l.image.find((i: any) => i.size === "large");
-        ex.image = img?.["#text"] || l.image[0]?.["#text"];
+
+  if (primaryArtists.length === 0) {
+    const lastfm = await lastfmSearchArtist(q).catch(() => []);
+    for (const l of lastfm) {
+      const k = l.name.toLowerCase();
+      const ex = map.get(k);
+      if (ex) {
+        ex.lastfmName = l.name;
+        if (!ex.image && l.image) {
+          const img = l.image.find((i: any) => i.size === "large");
+          ex.image = img?.["#text"] || l.image[0]?.["#text"];
+        }
+      } else {
+        const img = l.image
+          ? l.image.find((i: any) => i.size === "large")?.["#text"]
+          : undefined;
+        map.set(k, { name: l.name, lastfmName: l.name, image: img });
       }
-    } else {
-      const img = l.image
-        ? l.image.find((i: any) => i.size === "large")?.["#text"]
-        : undefined;
-      map.set(k, { name: l.name, lastfmName: l.name, image: img });
     }
   }
+
   const topArtists = Array.from(map.values()).slice(0, 5);
   await Promise.allSettled(
     topArtists.map(async (a) => {
       try {
-        const dzImg = await Promise.race([
-          deezerGetArtistImage(a.name),
-          new Promise<undefined>((r) => setTimeout(() => r(undefined), 1000)),
-        ]);
+        const dzImg = await fetchDeezerArtistImageWithTimeout(a.name, 1200);
         if (dzImg) a.image = dzImg;
       } catch {}
     }),
@@ -609,15 +624,12 @@ async function getTidalArtistCatalogPage(
     artistInfo?.name || tidalArtistNameHint.get(originalExternalId) || "",
   );
 
-  if (!artistInfo) {
+  if (!artistInfo || !cursor) {
     const [tdArtist, page] = await Promise.all([
       tidalGetArtist(tdId, "interactive"),
       pagePromise,
     ]);
-    const dzImage = await Promise.race([
-      deezerGetArtistImage(tdArtist.name).catch(() => undefined),
-      new Promise<undefined>((r) => setTimeout(() => r(undefined), 1000)),
-    ]);
+    const dzImage = await fetchDeezerArtistImageWithTimeout(tdArtist.name, 1500);
     artistInfo = {
       externalId: originalExternalId,
       name: tdArtist.name,
@@ -681,12 +693,14 @@ async function getTidalArtistCatalogPage(
 
 export async function getExternalArtistCatalog(
   externalId: string,
-  options?: { cursor?: string },
+  options?: { cursor?: string; bypassMemoryCache?: boolean },
 ): Promise<ExternalArtistCatalogPage> {
   const cursor = options?.cursor?.trim() || undefined;
   const cacheKey = `artist:${externalId}:${cursor || "first"}`;
-  const cached = getCachedCatalog<ExternalArtistCatalogPage>(cacheKey);
-  if (cached) return cached;
+  if (!options?.bypassMemoryCache) {
+    const cached = getCachedCatalog<ExternalArtistCatalogPage>(cacheKey);
+    if (cached) return cached;
+  }
 
   if (externalId.startsWith("td:")) {
     try {
@@ -851,12 +865,22 @@ async function getTidalAlbumCatalog(
   };
 }
 
+export async function fetchFreshExternalArtistCatalog(
+  externalId: string,
+  cursor?: string,
+): Promise<ExternalArtistCatalogPage> {
+  return getExternalArtistCatalog(externalId, { cursor, bypassMemoryCache: true });
+}
+
 export async function getExternalAlbumCatalog(
   externalId: string,
+  options?: { bypassMemoryCache?: boolean },
 ): Promise<ExternalAlbumCatalog> {
   const cacheKey = `album:${externalId}`;
-  const cached = getCachedCatalog<ExternalAlbumCatalog>(cacheKey);
-  if (cached) return cached;
+  if (!options?.bypassMemoryCache) {
+    const cached = getCachedCatalog<ExternalAlbumCatalog>(cacheKey);
+    if (cached) return cached;
+  }
 
   if (externalId.startsWith("td:")) {
     try {
@@ -883,4 +907,10 @@ export async function getExternalAlbumCatalog(
   const result = await getDeezerAlbumCatalog(dzId, externalId);
   setCachedCatalog(cacheKey, result);
   return result;
+}
+
+export async function fetchFreshExternalAlbumCatalog(
+  externalId: string,
+): Promise<ExternalAlbumCatalog> {
+  return getExternalAlbumCatalog(externalId, { bypassMemoryCache: true });
 }

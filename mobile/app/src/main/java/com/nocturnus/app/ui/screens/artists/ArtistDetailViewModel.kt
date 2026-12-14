@@ -19,12 +19,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
+enum class ArtistDiscographyFilter {
+    ALL,
+    ALBUMS,
+    SINGLES_EPS,
+}
+
 data class ArtistDetailUiState(
     val artist: Artist? = null,
     val likedTrackIds: List<String> = emptyList(),
     val releases: List<ReleaseItem> = emptyList(),
     val radio: ArtistRadio? = null,
+    val filter: ArtistDiscographyFilter = ArtistDiscographyFilter.ALL,
     val isLoading: Boolean = true,
+    val isRefreshingCatalog: Boolean = false,
+    val isLoadingMore: Boolean = false,
     val isTogglingFollow: Boolean = false,
     val isSyncingReleases: Boolean = false,
     val error: String? = null,
@@ -82,6 +91,10 @@ class ArtistDetailViewModel(
         }
     }
 
+    fun setFilter(filter: ArtistDiscographyFilter) {
+        _uiState.value = _uiState.value.copy(filter = filter)
+    }
+
     fun toggleFollowArtist(
         onSuccess: (() -> Unit)? = null,
         onError: (String) -> Unit = {},
@@ -94,20 +107,41 @@ class ArtistDetailViewModel(
             isTogglingFollow = true,
         )
         viewModelScope.launch {
-            val ok = if (nextFollowed) {
-                repository.followArtist(current.id)
-            } else {
-                repository.unfollowArtist(current.id)
-            }
-            if (ok) {
-                _uiState.value = _uiState.value.copy(isTogglingFollow = false)
-                onSuccess?.invoke()
-            } else {
-                _uiState.value = _uiState.value.copy(
-                    artist = current,
-                    isTogglingFollow = false,
+            if (nextFollowed) {
+                val resolvedId = repository.followArtistResolvingId(
+                    artistId = current.id,
+                    name = current.name,
+                    image = current.coverPath,
                 )
-                onError("Não foi possível atualizar a biblioteca")
+                if (resolvedId != null) {
+                    _uiState.value = _uiState.value.copy(
+                        artist = current.copy(
+                            id = resolvedId,
+                            isFollowed = true,
+                            isLocal = true,
+                        ),
+                        isTogglingFollow = false,
+                    )
+                    onSuccess?.invoke()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        artist = current,
+                        isTogglingFollow = false,
+                    )
+                    onError("Não foi possível atualizar a biblioteca")
+                }
+            } else {
+                val ok = repository.unfollowArtist(current.id)
+                if (ok) {
+                    _uiState.value = _uiState.value.copy(isTogglingFollow = false)
+                    onSuccess?.invoke()
+                } else {
+                    _uiState.value = _uiState.value.copy(
+                        artist = current,
+                        isTogglingFollow = false,
+                    )
+                    onError("Não foi possível atualizar a biblioteca")
+                }
             }
         }
     }
@@ -134,10 +168,13 @@ class ArtistDetailViewModel(
         }
     }
 
-    fun load(silent: Boolean = false) {
+    fun load(silent: Boolean = false, forceRefresh: Boolean = false) {
         val currentEpoch = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
-        if (activeLoadJob?.isActive == true) {
+        if (!forceRefresh && activeLoadJob?.isActive == true) {
             if (activeEpoch == currentEpoch) return
+            activeLoadJob?.cancel()
+        }
+        if (forceRefresh) {
             activeLoadJob?.cancel()
         }
         activeEpoch = currentEpoch
@@ -145,32 +182,39 @@ class ArtistDetailViewModel(
 
         activeLoadJob = viewModelScope.launch {
             val hasContent = _uiState.value.artist != null
-            if (!silent && !hasContent) {
+            if (forceRefresh) {
+                _uiState.value = _uiState.value.copy(isRefreshingCatalog = true, error = null)
+            } else if (!silent && !hasContent) {
                 _uiState.value = _uiState.value.copy(isLoading = true, error = null)
             }
             try {
-                val (artist, likedTracks, releases, radio) = coroutineScope {
-                    val artistDeferred = async { repository.getArtist(artistId) }
-                    val favoritesDeferred = async { repository.getArtistFavorites(artistId) }
-                    val releasesDeferred = async {
-                        repository.getReleases(scope = "all", artistId = artistId)
+                val artist = repository.getArtist(artistId, refresh = forceRefresh)
+                val isLocal = artist?.isLocal ?: (!artistId.startsWith("td:") && !artistId.startsWith("dz:"))
+                val (likedTracks, releases, radio) = if (isLocal) {
+                    coroutineScope {
+                        val favoritesDeferred = async { repository.getArtistFavorites(artistId) }
+                        val releasesDeferred = async {
+                            repository.getReleases(scope = "all", artistId = artistId)
+                        }
+                        val radioDeferred = async {
+                            runCatching { repository.getArtistRadio(artistId).radio }.getOrNull()
+                        }
+                        Triple(
+                            favoritesDeferred.await().second,
+                            releasesDeferred.await(),
+                            radioDeferred.await(),
+                        )
                     }
-                    val radioDeferred = async {
-                        runCatching { repository.getArtistRadio(artistId).radio }.getOrNull()
-                    }
-                    Quadruple(
-                        artistDeferred.await(),
-                        favoritesDeferred.await().second,
-                        releasesDeferred.await(),
-                        radioDeferred.await(),
-                    )
+                } else {
+                    Triple(emptyList(), emptyList(), null)
                 }
-                _uiState.value = ArtistDetailUiState(
+                _uiState.value = _uiState.value.copy(
                     artist = artist,
                     likedTrackIds = likedTracks.map { it.id },
                     releases = releases,
                     radio = radio,
                     isLoading = false,
+                    isRefreshingCatalog = false,
                     error = if (artist == null) "Artista não encontrado" else null,
                 )
                 tracker.markFetchCompleted(capturedSnapshot)
@@ -178,9 +222,38 @@ class ArtistDetailViewModel(
                 if (!silent || !hasContent) {
                     _uiState.value = _uiState.value.copy(
                         isLoading = false,
+                        isRefreshingCatalog = false,
                         error = e.message ?: "Erro ao carregar artista",
                     )
+                } else {
+                    _uiState.value = _uiState.value.copy(isRefreshingCatalog = false)
                 }
+            }
+        }
+    }
+
+    fun loadMoreAlbums() {
+        val currentArtist = _uiState.value.artist ?: return
+        val cursor = currentArtist.nextCursor?.takeIf { it.isNotBlank() } ?: return
+        if (!currentArtist.hasMore || _uiState.value.isLoadingMore) return
+
+        _uiState.value = _uiState.value.copy(isLoadingMore = true)
+        viewModelScope.launch {
+            try {
+                val page = repository.getArtistAlbumsPage(currentArtist.id, cursor = cursor)
+                val existing = currentArtist.albums.orEmpty()
+                val existingIds = existing.map { it.id }.toSet()
+                val appended = page.albums.filter { it.id !in existingIds }
+                _uiState.value = _uiState.value.copy(
+                    artist = currentArtist.copy(
+                        albums = existing + appended,
+                        nextCursor = page.nextCursor,
+                        hasMore = page.hasMore,
+                    ),
+                    isLoadingMore = false,
+                )
+            } catch (_: Exception) {
+                _uiState.value = _uiState.value.copy(isLoadingMore = false)
             }
         }
     }

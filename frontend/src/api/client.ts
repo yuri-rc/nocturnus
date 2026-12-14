@@ -300,21 +300,41 @@ export function mapAlbum(a: any, artistName?: string): AppAlbum {
       ? rawCover
       : coverUrl(rawCover)
     : "";
+  const resolvedCover = a.cover_path
+    ? coverUrl(a.cover_path)
+    : a.image
+      ? a.image
+      : a.localAlbumId || (a.id && !String(a.id).startsWith("td:") && !String(a.id).startsWith("dz:"))
+        ? `${getApiBase()}/covers/album/${encodeURIComponent(a.localAlbumId || a.id)}`
+        : "";
   return {
     id: a.id,
     title: a.title,
     folderPath: a.folder_path || "",
-    coverPath: a.cover_path
-      ? coverUrl(a.cover_path)
-      : `${getApiBase()}/covers/album/${encodeURIComponent(a.id)}`,
+    coverPath: resolvedCover,
     year: a.year || 0,
     createdAt: a.created_at || "",
     isSaved: Boolean(a.is_saved ?? a.isSaved ?? false),
     savedAt: a.saved_at ?? a.savedAt ?? null,
+    externalId: a.external_id ?? a.externalId ?? null,
+    localAlbumId: a.local_album_id ?? a.localAlbumId ?? null,
+    albumType: a.album_type ?? a.albumType ?? undefined,
+    availability: a.availability ?? undefined,
+    downloadStatus: a.downloadStatus ?? undefined,
+    missingTracksCount:
+      typeof a.missing_tracks_count === "number"
+        ? a.missing_tracks_count
+        : undefined,
+    releaseDate: a.release_date ?? a.releaseDate ?? null,
+    totalTracks:
+      typeof a.total_tracks === "number" ? a.total_tracks : undefined,
+    downloadedTracks:
+      typeof a.downloaded_tracks === "number" ? a.downloaded_tracks : undefined,
+    discCount: typeof a.disc_count === "number" ? a.disc_count : undefined,
     artist: {
       id: a.artist_id || "",
       name,
-      coverPath: artistCover,
+      coverPath: artistCover || a.artist_image || "",
       createdAt: "",
     },
   };
@@ -379,15 +399,25 @@ export async function getAlbums(): Promise<AppAlbum[]> {
   return (data.albums || []).map((a: any) => mapAlbum(a));
 }
 
-export async function getAlbum(id: string): Promise<AppAlbum> {
+export async function getAlbum(
+  id: string,
+  opts?: { refresh?: boolean },
+): Promise<AppAlbum> {
   await ensureArtists();
-  const { data } = await http.get(`/api/albums/${id}`);
+  const { data } = await http.get(`/api/albums/${encodeURIComponent(id)}`, {
+    params: opts?.refresh ? { refresh: "true" } : undefined,
+  });
   return mapAlbum(data);
 }
 
-export async function getAlbumTracks(id: string): Promise<AppTrack[]> {
-  const album = await getAlbum(id);
-  const { data } = await http.get(`/api/albums/${id}/tracks`);
+export async function getAlbumTracks(
+  id: string,
+  opts?: { refresh?: boolean },
+): Promise<AppTrack[]> {
+  const album = await getAlbum(id, opts);
+  const { data } = await http.get(`/api/albums/${encodeURIComponent(id)}/tracks`, {
+    params: opts?.refresh ? { refresh: "true" } : undefined,
+  });
   return (data.tracks || []).map((t: any) =>
     mapTrack(t, {
       artistName: album.artist.name,
@@ -444,25 +474,54 @@ export async function getArtists(): Promise<AppArtist[]> {
   }));
 }
 
-export async function getArtist(id: string): Promise<AppArtist> {
-  const { data } = await http.get(`/api/artists/${id}`);
+export async function getArtist(
+  id: string,
+  opts?: { refresh?: boolean },
+): Promise<AppArtist> {
+  const { data } = await http.get(`/api/artists/${encodeURIComponent(id)}`, {
+    params: opts?.refresh ? { refresh: "true" } : undefined,
+  });
   return {
     id: data.id,
     name: data.name,
-    coverPath: data.cover_path ? coverUrl(data.cover_path) : "",
+    coverPath: data.image
+      ? data.image
+      : data.cover_path
+        ? coverUrl(data.cover_path)
+        : "",
     createdAt: data.created_at || "",
     isFollowed: Boolean(data.is_followed ?? data.isFollowed ?? false),
     followedAt: data.followed_at ?? data.followedAt ?? null,
+    externalId: data.externalId ?? null,
+    isLocal: Boolean(data.is_local ?? true),
+    nextCursor: data.nextCursor ?? null,
+    hasMore: Boolean(data.hasMore),
+  };
+}
+
+export async function getArtistAlbumsPage(
+  artistId: string,
+  opts?: { refresh?: boolean; cursor?: string },
+): Promise<{ albums: AppAlbum[]; nextCursor: string | null; hasMore: boolean }> {
+  const params: Record<string, string> = {};
+  if (opts?.refresh) params.refresh = "true";
+  if (opts?.cursor) params.cursor = opts.cursor;
+  const { data } = await http.get(
+    `/api/artists/${encodeURIComponent(artistId)}/albums`,
+    { params: Object.keys(params).length ? params : undefined },
+  );
+  return {
+    albums: (data.albums || []).map((a: any) => mapAlbum(a)),
+    nextCursor: data.nextCursor ?? null,
+    hasMore: Boolean(data.hasMore),
   };
 }
 
 // CRÍTICO: usar /api/artists/:id/albums (todo o catálogo do servidor daquele artista com is_saved)
 // em vez de /api/albums?artistId=... (que agora filtra apenas user_saved_albums do perfil)
 export async function getArtistAlbums(artistId: string): Promise<AppAlbum[]> {
-  const { data } = await http.get(
-    `/api/artists/${encodeURIComponent(artistId)}/albums`,
-  );
-  return (data.albums || []).map((a: any) => mapAlbum(a));
+  const page = await getArtistAlbumsPage(artistId);
+  return page.albums;
 }
 
 export async function saveAlbum(albumId: string): Promise<void> {
@@ -475,11 +534,18 @@ export async function unsaveAlbum(albumId: string): Promise<void> {
   invalidateDomains("library");
 }
 
-export async function followArtist(artistId: string): Promise<void> {
-  await http.post(`/api/artists/${encodeURIComponent(artistId)}/follow`);
+export async function followArtist(
+  artistId: string,
+  meta?: { name?: string; image?: string },
+): Promise<{ artistId: string; is_followed: boolean; followed_at: number }> {
+  const { data } = await http.post(
+    `/api/artists/${encodeURIComponent(artistId)}/follow`,
+    meta,
+  );
   artistMap = null;
   artistCoverMap = null;
   invalidateDomains("library", "releases", "discover_weekly");
+  return data;
 }
 
 export async function unfollowArtist(artistId: string): Promise<void> {
@@ -893,6 +959,40 @@ function normalizeSectionOrder(raw: unknown): SearchSectionKey[] {
   return valid;
 }
 
+export async function searchLocal(
+  q: string,
+  signal?: AbortSignal,
+): Promise<{
+  local: SearchItem[];
+  localSectionOrder: SearchSectionKey[];
+}> {
+  const { data } = await http.get("/api/search/local", {
+    params: { q },
+    signal,
+  });
+  return {
+    local: mapSearchResults(data.local, true),
+    localSectionOrder: normalizeSectionOrder(data?.local?.sectionOrder),
+  };
+}
+
+export async function searchExternal(
+  q: string,
+  signal?: AbortSignal,
+): Promise<{
+  external: SearchItem[];
+  externalSectionOrder: SearchSectionKey[];
+}> {
+  const { data } = await http.get("/api/search/external", {
+    params: { q },
+    signal,
+  });
+  return {
+    external: mapSearchResults(data.external, false),
+    externalSectionOrder: normalizeSectionOrder(data?.external?.sectionOrder),
+  };
+}
+
 export async function getSearch(q: string): Promise<{
   local: SearchItem[];
   external: SearchItem[];
@@ -916,7 +1016,7 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
       id: a.id,
       name: a.name,
       externalId: a.externalId,
-      image: coverUrl(a.cover_path || a.image),
+      image: coverUrl(a.image || a.cover_path),
       local,
       isFollowed: Boolean(a.is_followed ?? a.isFollowed ?? false),
     });
@@ -961,83 +1061,15 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
   return items;
 }
 
-export interface ExternalArtistDetail {
-  artist: {
-    externalId: string;
-    name: string;
-    image?: string;
-    genres?: string[];
-  };
-  albums: Array<{
-    externalId: string;
-    title: string;
-    artist: string;
-    artistExternalId?: string;
-    albumType: ExternalAlbumType;
-    year?: number;
-    releaseDate?: string;
-    image?: string;
-    totalTracks?: number;
-    downloadStatus?: ExternalDownloadStatus;
-    localAlbumId?: string;
-  }>;
-  nextCursor?: string | null;
-  hasMore?: boolean;
-}
-
-export interface ExternalAlbumTrack {
-  externalId: string;
-  title: string;
-  artist: string;
-  duration?: number;
-  isrc?: string;
-  trackNumber?: number;
-  discNumber?: number;
-  downloadStatus?: ExternalDownloadStatus;
-  localAlbumId?: string;
-  localTrackId?: string;
-}
-
-export interface ExternalAlbumDetail {
-  album: {
-    externalId: string;
-    title: string;
-    artist: string;
-    artistExternalId?: string;
-    artistImage?: string;
-    albumType: ExternalAlbumType;
-    year?: number;
-    releaseDate?: string;
-    image?: string;
-    totalTracks?: number;
-    downloadStatus?: ExternalDownloadStatus;
-    localAlbumId?: string;
-  };
-  tracks: ExternalAlbumTrack[];
-}
-
-export async function getExternalArtist(
-  externalId: string,
-  cursor?: string,
-): Promise<ExternalArtistDetail> {
-  const { data } = await http.get(
-    `/api/search/external/artists/${encodeURIComponent(externalId)}`,
-    { params: cursor ? { cursor } : undefined },
-  );
-  return data;
-}
-
-export async function getExternalAlbum(
-  externalId: string,
-): Promise<ExternalAlbumDetail> {
-  const { data } = await http.get(
-    `/api/search/external/albums/${encodeURIComponent(externalId)}`,
-  );
-  return data;
-}
-
 export async function downloadAlbum(externalId: string) {
   const { data } = await http.post("/api/downloads/album", { externalId });
+  return data;
+}
+
+export async function downloadMissingAlbumTracks(idOrExternalId: string) {
+  const { data } = await http.post(
+    `/api/albums/${encodeURIComponent(idOrExternalId)}/download-missing`,
+  );
   return data;
 }
 

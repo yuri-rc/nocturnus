@@ -81,8 +81,6 @@ fun SearchScreen(
     playbackManager: PlaybackManager,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
-    onExternalArtistClick: (String) -> Unit = {},
-    onExternalAlbumClick: (String) -> Unit = {},
     onTrackMoreClick: ((com.nocturnus.app.data.model.Track) -> Unit)? = null,
     onOpenDownloads: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -100,22 +98,64 @@ fun SearchScreen(
 
     var wasOffline by remember { mutableStateOf(!isServerReachable) }
     LaunchedEffect(isServerReachable) {
-        if (!isServerReachable && state.externalEnabled) {
-            viewModel.setExternalEnabled(false)
-        }
         if (wasOffline && isServerReachable && state.query.isNotBlank()) {
-            viewModel.submitSearch()
+            viewModel.submitSearch(isServerReachable = true)
         }
         wasOffline = !isServerReachable
     }
 
-    val hasLocalResults = state.localAlbums.isNotEmpty() ||
-        state.localTracks.isNotEmpty() ||
-        state.localArtists.isNotEmpty()
-    val hasExternalResults = state.externalArtists.isNotEmpty() ||
-        state.externalAlbums.isNotEmpty() ||
-        state.externalTracks.isNotEmpty()
-    val hasAnyResults = if (state.externalEnabled) hasExternalResults else hasLocalResults
+    val mergedResults = remember(
+        state.localArtists,
+        state.localAlbums,
+        state.localTracks,
+        state.externalArtists,
+        state.externalAlbums,
+        state.externalTracks,
+        state.localSectionOrder,
+        state.externalSectionOrder,
+    ) {
+        val localArtistNames = state.localArtists.map { it.name.trim().lowercase() }.toSet()
+        val dedupedExtArtists = state.externalArtists.filter { ext ->
+            ext.name.trim().lowercase() !in localArtistNames
+        }
+
+        val localAlbumIds = state.localAlbums.mapNotNull { it.id }.toSet()
+        val localAlbumKeys = state.localAlbums.map {
+            "${it.artist.trim().lowercase()}::${it.title.trim().lowercase()}"
+        }.toSet()
+        val dedupedExtAlbums = state.externalAlbums.filter { ext ->
+            (ext.localAlbumId == null || ext.localAlbumId !in localAlbumIds) &&
+                "${ext.artist.trim().lowercase()}::${ext.title.trim().lowercase()}" !in localAlbumKeys
+        }
+
+        val localTrackIds = state.localTracks.mapNotNull { it.item.id }.toSet()
+        val localTrackIsrcs = state.localTracks.mapNotNull { it.item.isrc?.trim()?.lowercase() }.toSet()
+        val localTrackKeys = state.localTracks.map {
+            "${it.item.artist.trim().lowercase()}::${it.item.title.trim().lowercase()}"
+        }.toSet()
+        val dedupedExtTracks = state.externalTracks.filter { ext ->
+            (ext.localTrackId == null || ext.localTrackId !in localTrackIds) &&
+                (ext.isrc == null || ext.isrc.trim().lowercase() !in localTrackIsrcs) &&
+                "${ext.artist.trim().lowercase()}::${ext.title.trim().lowercase()}" !in localTrackKeys
+        }
+
+        val hasLocal = state.localArtists.isNotEmpty() ||
+            state.localAlbums.isNotEmpty() ||
+            state.localTracks.isNotEmpty()
+
+        SearchMergedResults(
+            artists = state.localArtists + dedupedExtArtists,
+            albums = state.localAlbums + dedupedExtAlbums,
+            localTracks = state.localTracks,
+            externalTracks = dedupedExtTracks,
+            sectionOrder = if (hasLocal) state.localSectionOrder else state.externalSectionOrder,
+        )
+    }
+
+    val hasAnyResults = mergedResults.artists.isNotEmpty() ||
+        mergedResults.albums.isNotEmpty() ||
+        mergedResults.localTracks.isNotEmpty() ||
+        mergedResults.externalTracks.isNotEmpty()
 
     Column(
         modifier = modifier
@@ -198,14 +238,14 @@ fun SearchScreen(
                     }
                     BasicTextField(
                         value = state.query,
-                        onValueChange = viewModel::onQueryChange,
+                        onValueChange = { viewModel.onQueryChange(it, isServerReachable) },
                         singleLine = true,
                         textStyle = NocturnusTypography.bodyLarge.copy(color = TextPrimary),
                         cursorBrush = SolidColor(BrandPink),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
                             onSearch = {
-                                viewModel.submitSearch()
+                                viewModel.submitSearch(isServerReachable)
                                 focusManager.clearFocus()
                             },
                         ),
@@ -222,7 +262,7 @@ fun SearchScreen(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { viewModel.onQueryChange("") },
+                                onClick = { viewModel.onQueryChange("", isServerReachable) },
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -237,49 +277,6 @@ fun SearchScreen(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Conteúdo externo",
-                        style = NocturnusTypography.bodyMedium,
-                        color = if (isServerReachable) TextPrimary else TextSecondary,
-                    )
-                    if (!isServerReachable) {
-                        Text(
-                            text = "Indisponível no modo offline",
-                            style = NocturnusTypography.labelSmall,
-                            color = TextSecondary,
-                        )
-                    }
-                }
-                Switch(
-                    checked = state.externalEnabled && isServerReachable,
-                    onCheckedChange = { enabled ->
-                        if (isServerReachable) viewModel.setExternalEnabled(enabled)
-                    },
-                    enabled = isServerReachable,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = BrandPink,
-                        checkedTrackColor = BrandAccentSurface,
-                        checkedBorderColor = BrandPink,
-                        uncheckedThumbColor = TextSecondary,
-                        uncheckedTrackColor = SurfaceElevated,
-                        uncheckedBorderColor = BorderSubtle,
-                        disabledUncheckedThumbColor = TextSecondary.copy(alpha = 0.5f),
-                        disabledUncheckedTrackColor = SurfaceElevated.copy(alpha = 0.5f),
-                        disabledUncheckedBorderColor = BorderSubtle.copy(alpha = 0.5f),
-                    ),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
 
         HorizontalDivider(thickness = 1.dp, color = BorderSubtle)
@@ -289,172 +286,36 @@ fun SearchScreen(
                 SearchInitialState(modifier = Modifier.weight(1f).fillMaxWidth())
             }
 
-            state.isLoading -> {
+            state.isLoading && !hasAnyResults -> {
                 SearchLoadingState(modifier = Modifier.weight(1f).fillMaxWidth())
             }
 
-            state.error != null -> {
+            state.error != null && !hasAnyResults -> {
                 SearchErrorState(
-                    onRetry = viewModel::submitSearch,
+                    onRetry = { viewModel.submitSearch(isServerReachable) },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
             }
 
-            !hasAnyResults -> {
+            !hasAnyResults && !state.isLoadingExternal -> {
                 SearchEmptyState(
                     query = state.query.trim(),
-                    externalEnabled = state.externalEnabled,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
-            }
-
-            state.externalEnabled -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-                ) {
-                    var renderedSections = 0
-                    for (section in state.externalSectionOrder) {
-                        when (section) {
-                            SearchSectionKey.ARTISTS -> {
-                                if (state.externalArtists.isNotEmpty()) {
-                                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
-                                    renderedSections++
-                                    item(key = "header_ext_artists", contentType = "header") {
-                                        SectionHeader(
-                                            title = "Artistas",
-                                            modifier = Modifier.padding(
-                                                start = 16.dp,
-                                                end = 16.dp,
-                                                top = topPad,
-                                                bottom = 8.dp,
-                                            ),
-                                        )
-                                    }
-                                    item(key = "row_ext_artists", contentType = "cards_row") {
-                                        LazyRow(
-                                            contentPadding = PaddingValues(horizontal = 16.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            items(
-                                                items = state.externalArtists,
-                                                key = { artist -> "ext_artist_${artist.externalId ?: artist.name}" },
-                                                contentType = { "artist_card" },
-                                            ) { artist ->
-                                                val extId = artist.externalId?.takeIf { it.isNotBlank() }
-                                                val onClick = remember(extId) {
-                                                    extId?.let { id -> { onExternalArtistClick(id) } }
-                                                }
-                                                NocturnusCard(
-                                                    title = artist.name,
-                                                    subtitle = "Artista",
-                                                    src = artist.image,
-                                                    shape = NocturnusCoverShape.Circle,
-                                                    coverSize = 128.dp,
-                                                    alignCenter = true,
-                                                    onClick = onClick,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            SearchSectionKey.ALBUMS -> {
-                                if (state.externalAlbums.isNotEmpty()) {
-                                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
-                                    renderedSections++
-                                    item(key = "header_ext_albums", contentType = "header") {
-                                        SectionHeader(
-                                            title = "Álbuns",
-                                            modifier = Modifier.padding(
-                                                start = 16.dp,
-                                                end = 16.dp,
-                                                top = topPad,
-                                                bottom = 8.dp,
-                                            ),
-                                        )
-                                    }
-                                    items(
-                                        items = state.externalAlbums,
-                                        key = { album -> "ext_${viewModel.externalItemKey(album)}" },
-                                        contentType = { "ext_row" },
-                                    ) { album ->
-                                        val downloadState = viewModel.resolveDownloadState(album, state)
-                                        val extId = album.externalId?.takeIf { it.isNotBlank() }
-                                        val onRowClick = remember(extId) {
-                                            extId?.let { id -> { onExternalAlbumClick(id) } }
-                                        }
-                                        val onActionClick = remember(album) {
-                                            { viewModel.triggerExternalDownload(album) }
-                                        }
-                                        ExternalSearchRow(
-                                            title = album.title,
-                                            subtitle = "Álbum • ${album.artist}",
-                                            coverUrl = album.cover,
-                                            downloadState = downloadState,
-                                            canOpenLocalAlbum = false,
-                                            onRowClick = onRowClick,
-                                            onActionClick = onActionClick,
-                                        )
-                                    }
-                                }
-                            }
-
-                            SearchSectionKey.TRACKS -> {
-                                if (state.externalTracks.isNotEmpty()) {
-                                    val topPad = if (renderedSections > 0) 20.dp else 8.dp
-                                    renderedSections++
-                                    item(key = "header_ext_tracks", contentType = "header") {
-                                        SectionHeader(
-                                            title = "Músicas",
-                                            modifier = Modifier.padding(
-                                                start = 16.dp,
-                                                end = 16.dp,
-                                                top = topPad,
-                                                bottom = 8.dp,
-                                            ),
-                                        )
-                                    }
-                                    items(
-                                        items = state.externalTracks,
-                                        key = { track -> "ext_${viewModel.externalItemKey(track)}" },
-                                        contentType = { "ext_row" },
-                                    ) { track ->
-                                        val downloadState = viewModel.resolveDownloadState(track, state)
-                                        val onActionClick = remember(track) {
-                                            { viewModel.triggerExternalDownload(track) }
-                                        }
-                                        ExternalSearchRow(
-                                            title = track.title,
-                                            subtitle = "Música • ${track.artist}",
-                                            coverUrl = track.cover,
-                                            downloadState = downloadState,
-                                            canOpenLocalAlbum = false,
-                                            onRowClick = null,
-                                            onActionClick = onActionClick,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             else -> {
-                LocalSearchResultsList(
-                    localAlbums = state.localAlbums,
-                    localTracks = state.localTracks,
-                    localArtists = state.localArtists,
-                    sectionOrder = state.localSectionOrder,
+                UnifiedSearchResultsList(
+                    merged = mergedResults,
+                    state = state,
                     playbackManager = playbackManager,
                     onAlbumClick = onAlbumClick,
                     onArtistClick = onArtistClick,
                     onTrackClick = { item -> viewModel.playLocalTrack(item, playbackManager) },
                     onTrackMoreClick = onTrackMoreClick,
+                    onExternalDownload = { item -> viewModel.triggerExternalDownload(item) },
+                    resolveDownloadState = { item -> viewModel.resolveDownloadState(item, state) },
+                    externalItemKey = { item -> viewModel.externalItemKey(item) },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -464,17 +325,26 @@ fun SearchScreen(
     }
 }
 
+private data class SearchMergedResults(
+    val artists: List<com.nocturnus.app.data.model.SearchItem.ArtistItem>,
+    val albums: List<com.nocturnus.app.data.model.SearchItem.AlbumItem>,
+    val localTracks: List<LocalSearchTrack>,
+    val externalTracks: List<com.nocturnus.app.data.model.SearchItem.TrackItem>,
+    val sectionOrder: List<SearchSectionKey>,
+)
+
 @Composable
-private fun LocalSearchResultsList(
-    localAlbums: List<com.nocturnus.app.data.model.SearchItem.AlbumItem>,
-    localTracks: List<LocalSearchTrack>,
-    localArtists: List<com.nocturnus.app.data.model.SearchItem.ArtistItem>,
-    sectionOrder: List<SearchSectionKey>,
+private fun UnifiedSearchResultsList(
+    merged: SearchMergedResults,
+    state: SearchUiState,
     playbackManager: PlaybackManager,
     onAlbumClick: (String) -> Unit,
     onArtistClick: (String) -> Unit,
     onTrackClick: (com.nocturnus.app.data.model.SearchItem.TrackItem) -> Unit,
     onTrackMoreClick: ((com.nocturnus.app.data.model.Track) -> Unit)? = null,
+    onExternalDownload: (com.nocturnus.app.data.model.SearchItem) -> Unit,
+    resolveDownloadState: (com.nocturnus.app.data.model.SearchItem) -> DownloadItemState,
+    externalItemKey: (com.nocturnus.app.data.model.SearchItem) -> String,
     modifier: Modifier = Modifier,
 ) {
     val currentTrack by playbackManager.currentTrack.collectAsStateWithLifecycle()
@@ -507,9 +377,9 @@ private fun LocalSearchResultsList(
         contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
     ) {
         var renderedSections = 0
-        for (section in sectionOrder) {
+        for (section in merged.sectionOrder) {
             when (section) {
-                SearchSectionKey.ALBUMS -> if (localAlbums.isNotEmpty()) {
+                SearchSectionKey.ALBUMS -> if (merged.albums.isNotEmpty()) {
                     val topPad = if (renderedSections > 0) 20.dp else 8.dp
                     renderedSections++
                     item(key = "header_albums", contentType = "header") {
@@ -529,13 +399,14 @@ private fun LocalSearchResultsList(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(
-                                items = localAlbums,
-                                key = { album -> "album_${album.id ?: "${album.artist}_${album.title}"}" },
+                                items = merged.albums,
+                                key = { album -> "album_${if (album.local) "loc" else "ext"}_${album.id ?: album.externalId ?: "${album.artist}_${album.title}"}" },
                                 contentType = { "album_card" },
                             ) { album ->
-                                val albumId = album.id?.takeIf { it.isNotBlank() }
-                                val onClick = remember(albumId) {
-                                    albumId?.let { id -> { onAlbumClick(id) } }
+                                val targetId = if (album.local) album.id else album.externalId
+                                val cleanId = targetId?.takeIf { it.isNotBlank() }
+                                val onClick = remember(cleanId) {
+                                    cleanId?.let { id -> { onAlbumClick(id) } }
                                 }
                                 NocturnusCard(
                                     title = album.title,
@@ -543,6 +414,8 @@ private fun LocalSearchResultsList(
                                     src = album.cover,
                                     shape = NocturnusCoverShape.Square,
                                     coverSize = 140.dp,
+                                    isDimmed = !album.local,
+                                    dimmedAlpha = 0.45f,
                                     onClick = onClick,
                                 )
                             }
@@ -550,7 +423,7 @@ private fun LocalSearchResultsList(
                     }
                 }
 
-                SearchSectionKey.TRACKS -> if (localTracks.isNotEmpty()) {
+                SearchSectionKey.TRACKS -> if (merged.localTracks.isNotEmpty() || merged.externalTracks.isNotEmpty()) {
                     val topPad = if (renderedSections > 0) 20.dp else 8.dp
                     renderedSections++
                     item(key = "header_tracks", contentType = "header") {
@@ -565,7 +438,7 @@ private fun LocalSearchResultsList(
                         )
                     }
                     itemsIndexed(
-                        items = localTracks,
+                        items = merged.localTracks,
                         key = { index, row -> "local_track_${row.track.id.ifBlank { index.toString() }}_${row.track.title}" },
                         contentType = { _, _ -> "local_track" },
                     ) { index, row ->
@@ -600,9 +473,26 @@ private fun LocalSearchResultsList(
                             modifier = Modifier.padding(horizontal = 4.dp),
                         )
                     }
+                    items(
+                        items = merged.externalTracks,
+                        key = { track -> "ext_${externalItemKey(track)}" },
+                        contentType = { "ext_row" },
+                    ) { track ->
+                        val downloadState = resolveDownloadState(track)
+                        val onActionClick = remember(track) { { onExternalDownload(track) } }
+                        ExternalSearchRow(
+                            title = track.title,
+                            subtitle = "Música • ${track.artist}",
+                            coverUrl = track.cover,
+                            downloadState = downloadState,
+                            canOpenLocalAlbum = false,
+                            onRowClick = null,
+                            onActionClick = onActionClick,
+                        )
+                    }
                 }
 
-                SearchSectionKey.ARTISTS -> if (localArtists.isNotEmpty()) {
+                SearchSectionKey.ARTISTS -> if (merged.artists.isNotEmpty()) {
                     val topPad = if (renderedSections > 0) 20.dp else 8.dp
                     renderedSections++
                     item(key = "header_artists", contentType = "header") {
@@ -622,13 +512,14 @@ private fun LocalSearchResultsList(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(
-                                items = localArtists,
-                                key = { artist -> "artist_${artist.id ?: artist.name}" },
+                                items = merged.artists,
+                                key = { artist -> "artist_${if (artist.local) "loc" else "ext"}_${artist.id ?: artist.externalId ?: artist.name}" },
                                 contentType = { "artist_card" },
                             ) { artist ->
-                                val artistId = artist.id?.takeIf { it.isNotBlank() }
-                                val onClick = remember(artistId) {
-                                    artistId?.let { id -> { onArtistClick(id) } }
+                                val targetId = if (artist.local) artist.id else artist.externalId
+                                val cleanId = targetId?.takeIf { it.isNotBlank() }
+                                val onClick = remember(cleanId) {
+                                    cleanId?.let { id -> { onArtistClick(id) } }
                                 }
                                 NocturnusCard(
                                     title = artist.name,
@@ -637,6 +528,8 @@ private fun LocalSearchResultsList(
                                     shape = NocturnusCoverShape.Circle,
                                     coverSize = 128.dp,
                                     alignCenter = true,
+                                    isDimmed = !artist.local,
+                                    dimmedAlpha = 0.45f,
                                     onClick = onClick,
                                 )
                             }
@@ -692,6 +585,8 @@ private fun ExternalSearchRow(
             contentDescription = title,
             shape = NocturnusCoverShape.Square,
             size = 48.dp,
+            isDimmed = true,
+            dimmedAlpha = 0.45f,
         )
 
         Column(
@@ -703,7 +598,7 @@ private fun ExternalSearchRow(
                 fontFamily = OutfitFontFamily,
                 fontWeight = FontWeight.Medium,
                 fontSize = 15.sp,
-                color = TextPrimary,
+                color = TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -748,7 +643,7 @@ private fun ExternalSearchRow(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(NocturnusIcons.DownloadSimpleBold),
+                            painter = painterResource(NocturnusIcons.CloudArrowDownBold),
                             contentDescription = "Baixar no servidor",
                             tint = TextPrimary,
                             modifier = Modifier.size(20.dp),
@@ -904,7 +799,6 @@ private fun SearchLoadingState(modifier: Modifier = Modifier) {
 @Composable
 private fun SearchEmptyState(
     query: String,
-    externalEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -918,15 +812,6 @@ private fun SearchEmptyState(
             color = TextPrimary,
             textAlign = TextAlign.Center,
         )
-        if (!externalEnabled) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Ative \"Conteúdo externo\" acima para buscar fora da biblioteca.",
-                style = NocturnusTypography.labelMedium,
-                color = TextSecondary,
-                textAlign = TextAlign.Center,
-            )
-        }
     }
 }
 

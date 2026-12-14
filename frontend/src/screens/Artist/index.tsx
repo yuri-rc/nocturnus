@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import { Album, Artist } from "../Home";
@@ -7,7 +7,7 @@ import {
   ArtistRadio,
   followArtist,
   getArtist,
-  getArtistAlbums,
+  getArtistAlbumsPage,
   getArtistFavorites,
   getArtistRadio,
   getArtistReleases,
@@ -25,6 +25,8 @@ import "./styles.css";
 type ArtistDetailData = {
   artist: Artist | null;
   albums: Album[];
+  nextCursor: string | null;
+  hasMore: boolean;
   likedTracks: Track[];
   releases: ReleaseItem[];
   radio: ArtistRadio | null;
@@ -44,19 +46,30 @@ export function ArtistComponent() {
     staleTimeMs: 45_000,
     enabled: Boolean(artistId && activeProfile),
     fetcher: async () => {
-      const [artist, albums, favRes, releases, radioRes] = await Promise.all([
-        getArtist(artistId!).catch(() => null),
-        getArtistAlbums(artistId!).catch(() => []),
-        getArtistFavorites(artistId!).catch(() => ({
-          artist: null,
-          tracks: [],
+      const artist = await getArtist(artistId!).catch(() => null);
+      const isLocal = artist ? artist.isLocal !== false : !artistId!.startsWith("td:") && !artistId!.startsWith("dz:");
+      const [albumsPage, favRes, releases, radioRes] = await Promise.all([
+        getArtistAlbumsPage(artistId!).catch(() => ({
+          albums: [],
+          nextCursor: null,
+          hasMore: false,
         })),
-        getArtistReleases(artistId!).catch(() => []),
-        getArtistRadio(artistId!).catch(() => ({ radio: null, tracks: [] })),
+        isLocal
+          ? getArtistFavorites(artistId!).catch(() => ({
+              artist: null,
+              tracks: [],
+            }))
+          : Promise.resolve({ artist: null, tracks: [] }),
+        isLocal ? getArtistReleases(artistId!).catch(() => []) : Promise.resolve([]),
+        isLocal
+          ? getArtistRadio(artistId!).catch(() => ({ radio: null, tracks: [] }))
+          : Promise.resolve({ radio: null, tracks: [] }),
       ]);
       return {
         artist,
-        albums,
+        albums: albumsPage.albums,
+        nextCursor: albumsPage.nextCursor,
+        hasMore: albumsPage.hasMore,
         likedTracks: favRes.tracks,
         releases,
         radio: radioRes.radio,
@@ -89,19 +102,84 @@ export function ArtistComponent() {
 
   const artist = detail?.artist ?? null;
   const albums = detail?.albums ?? [];
+  const nextCursor = detail?.nextCursor ?? null;
+  const hasMore = Boolean(detail?.hasMore);
   const likedTracks = detail?.likedTracks ?? [];
   const releases = detail?.releases ?? [];
   const radio = detail?.radio ?? null;
+  const isLocalArtist = artist ? artist.isLocal !== false : false;
 
   const [isFollowed, setIsFollowed] = useState(false);
   const [togglingFollow, setTogglingFollow] = useState(false);
   const [syncingReleases, setSyncingReleases] = useState(false);
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [releaseSyncMessage, setReleaseSyncMessage] = useState("");
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setIsFollowed(Boolean(artist?.isFollowed));
     setReleaseSyncMessage("");
   }, [artist?.isFollowed, artistId]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (!artistId || !hasMore || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const page = await getArtistAlbumsPage(artistId, { cursor: nextCursor });
+      patchQueryData<ArtistDetailData>(queryKey, (current) => {
+        const seen = new Set(current.albums.map((a) => a.id));
+        const appended = page.albums.filter((a) => !seen.has(a.id));
+        return {
+          ...current,
+          albums: [...current.albums, ...appended],
+          nextCursor: page.nextCursor,
+          hasMore: page.hasMore,
+        };
+      });
+    } catch {
+      // ignore pagination error
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [artistId, hasMore, nextCursor, loadingMore, queryKey]);
+
+  useEffect(() => {
+    const el = loadMoreSentinelRef.current;
+    if (!el || !hasMore || loadingMore) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void handleLoadMore();
+        }
+      },
+      { rootMargin: "300px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [hasMore, loadingMore, handleLoadMore]);
+
+  const handleRefreshCatalog = async () => {
+    if (!artistId || refreshingCatalog) return;
+    setRefreshingCatalog(true);
+    try {
+      const [freshArtist, freshAlbums] = await Promise.all([
+        getArtist(artistId, { refresh: true }),
+        getArtistAlbumsPage(artistId, { refresh: true }),
+      ]);
+      patchQueryData<ArtistDetailData>(queryKey, (current) => ({
+        ...current,
+        artist: freshArtist,
+        albums: freshAlbums.albums,
+        nextCursor: freshAlbums.nextCursor,
+        hasMore: freshAlbums.hasMore,
+      }));
+    } catch {
+      // ignore transient error
+    } finally {
+      setRefreshingCatalog(false);
+    }
+  };
 
   const handleSyncReleases = async () => {
     if (!artistId || syncingReleases) return;
@@ -135,12 +213,20 @@ export function ArtistComponent() {
       if (prev) {
         await unfollowArtist(artistId);
       } else {
-        await followArtist(artistId);
+        const res = await followArtist(artistId, {
+          name: artist?.name,
+          image: artist?.coverPath,
+        });
+        if (res?.artistId && res.artistId !== artistId) {
+          navigate(`/artists/${encodeURIComponent(res.artistId)}`, {
+            replace: true,
+          });
+        }
       }
       patchQueryData<ArtistDetailData>(queryKey, (current) => ({
         ...current,
         artist: current.artist
-          ? { ...current.artist, isFollowed: !prev }
+          ? { ...current.artist, isFollowed: !prev, isLocal: true }
           : current.artist,
       }));
     } catch {
@@ -195,22 +281,42 @@ export function ArtistComponent() {
         <div className="artist-header-texts">
           <h1>{artist.name}</h1>
           <div className="artist-header-actions">
-            <button
-              type="button"
-              className="artist-sync-releases-btn"
-              disabled={syncingReleases}
-              onClick={handleSyncReleases}
-            >
-              <Ph.ArrowsClockwise
-                size={16}
-                weight="bold"
-                color="#ffffff"
-                className={syncingReleases ? "spin" : ""}
-              />
-              <span>
-                {syncingReleases ? "Verificando..." : "Verificar lançamentos"}
-              </span>
-            </button>
+            {isLocalArtist && (
+              <button
+                type="button"
+                className="artist-sync-releases-btn"
+                disabled={syncingReleases}
+                onClick={handleSyncReleases}
+              >
+                <Ph.ArrowsClockwise
+                  size={16}
+                  weight="bold"
+                  color="#ffffff"
+                  className={syncingReleases ? "spin" : ""}
+                />
+                <span>
+                  {syncingReleases ? "Verificando..." : "Verificar lançamentos"}
+                </span>
+              </button>
+            )}
+            {artist.externalId && (
+              <button
+                type="button"
+                className="artist-sync-releases-btn"
+                disabled={refreshingCatalog}
+                onClick={handleRefreshCatalog}
+              >
+                <Ph.ArrowsClockwise
+                  size={16}
+                  weight="bold"
+                  color="#ffffff"
+                  className={refreshingCatalog ? "spin" : ""}
+                />
+                <span>
+                  {refreshingCatalog ? "Atualizando..." : "Atualizar catálogo"}
+                </span>
+              </button>
+            )}
             {releaseSyncMessage && (
               <span className="artist-sync-releases-feedback">
                 {releaseSyncMessage}
@@ -219,7 +325,7 @@ export function ArtistComponent() {
           </div>
         </div>
       </header>
-      {likedTracks.length > 0 && (
+      {isLocalArtist && likedTracks.length > 0 && (
         <div
           className="artist-liked-banner"
           role="button"
@@ -263,29 +369,33 @@ export function ArtistComponent() {
           />
         </div>
       )}
-      <h2>Rádio</h2>
-      <div className="content-items">
-        <div className="artist-release-wrapper">
-          <Card
-            onClick={() => navigate(`/artists/${artistId}/radio`)}
-            ariaLabel={`Rádio de ${artist.name}`}
-          >
-            <Card.Cover
-              shape="square"
-              src={artist.coverPath || undefined}
-              alt={`Rádio de ${artist.name}`}
-            />
-            <Card.Content align="left">
-              <Card.Title>Rádio de {artist.name}</Card.Title>
-              <Card.Subtitle>{radioSubtitle}</Card.Subtitle>
-            </Card.Content>
-          </Card>
-          <span className="artist-release-badge artist-radio-pill">
-            <Ph.Broadcast size={11} weight="bold" color="#fd59ca" />
-            RÁDIO
-          </span>
-        </div>
-      </div>
+      {isLocalArtist && (
+        <>
+          <h2>Rádio</h2>
+          <div className="content-items">
+            <div className="artist-release-wrapper">
+              <Card
+                onClick={() => navigate(`/artists/${artistId}/radio`)}
+                ariaLabel={`Rádio de ${artist.name}`}
+              >
+                <Card.Cover
+                  shape="square"
+                  src={artist.coverPath || undefined}
+                  alt={`Rádio de ${artist.name}`}
+                />
+                <Card.Content align="left">
+                  <Card.Title>Rádio de {artist.name}</Card.Title>
+                  <Card.Subtitle>{radioSubtitle}</Card.Subtitle>
+                </Card.Content>
+              </Card>
+              <span className="artist-release-badge artist-radio-pill">
+                <Ph.Broadcast size={11} weight="bold" color="#fd59ca" />
+                RÁDIO
+              </span>
+            </div>
+          </div>
+        </>
+      )}
       {releases.length > 0 && (
         <>
           <h2>Lançamentos</h2>
@@ -320,16 +430,55 @@ export function ArtistComponent() {
           </div>
         </>
       )}
-      <h2>Álbuns</h2>
-      <div className="content-items">
-        {albums.map((al) => (
-          <AlbumCard
-            key={al.id}
-            album={al}
-            onClick={() => navigate(`/albums/${al.id}`)}
-          />
-        ))}
-      </div>
+      {(() => {
+        const fullAlbums = albums.filter(
+          (a) => !a.albumType || a.albumType === "album",
+        );
+        const singlesAndEps = albums.filter(
+          (a) => a.albumType === "single" || a.albumType === "ep",
+        );
+        const renderAlbumCards = (list: Album[]) =>
+          list.map((al) => {
+            const isRemote = al.availability === "remote";
+            const targetId = al.localAlbumId || al.externalId || al.id;
+            return (
+              <div
+                key={al.id}
+                className={isRemote ? "artist-album-remote" : undefined}
+              >
+                <AlbumCard
+                  album={al}
+                  onClick={() =>
+                    navigate(`/albums/${encodeURIComponent(targetId)}`)
+                  }
+                />
+              </div>
+            );
+          });
+        return (
+          <>
+            {(fullAlbums.length > 0 || singlesAndEps.length === 0) && (
+              <>
+                <h2>Álbuns</h2>
+                <div className="content-items">{renderAlbumCards(fullAlbums)}</div>
+              </>
+            )}
+            {singlesAndEps.length > 0 && (
+              <>
+                <h2>Singles e EPs</h2>
+                <div className="content-items">
+                  {renderAlbumCards(singlesAndEps)}
+                </div>
+              </>
+            )}
+          </>
+        );
+      })()}
+      {hasMore && (
+        <div ref={loadMoreSentinelRef} className="artist-load-more-sentinel">
+          {loadingMore ? "Carregando mais..." : ""}
+        </div>
+      )}
     </section>
   );
 }

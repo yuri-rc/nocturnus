@@ -68,8 +68,6 @@ import com.nocturnus.app.ui.screens.radio.ArtistRadioScreen
 import com.nocturnus.app.ui.screens.radio.DiscoverWeeklyScreen
 import com.nocturnus.app.ui.screens.release.ReleaseDetailScreen
 import com.nocturnus.app.ui.screens.search.SearchScreen
-import com.nocturnus.app.ui.screens.external.ExternalArtistScreen
-import com.nocturnus.app.ui.screens.external.ExternalAlbumScreen
 import com.nocturnus.app.ui.screens.settings.SettingsScreen
 import com.nocturnus.app.ui.theme.BackgroundBase
 import com.nocturnus.app.ui.theme.SurfaceElevated
@@ -329,12 +327,6 @@ fun NocturnusMainScaffold(
                         onArtistClick = { artistId ->
                             navController.safeNavigate(entry, NocturnusRoutes.artistDetail(artistId))
                         },
-                        onExternalArtistClick = { externalId ->
-                            navController.safeNavigate(entry, NocturnusRoutes.externalArtist(externalId))
-                        },
-                        onExternalAlbumClick = { externalId ->
-                            navController.safeNavigate(entry, NocturnusRoutes.externalAlbum(externalId))
-                        },
                         onTrackMoreClick = { track ->
                             contextMenuTarget = ContextMenuTarget.TrackTarget(track = track)
                         },
@@ -507,34 +499,6 @@ fun NocturnusMainScaffold(
                     SettingsScreen(
                         onBack = { navController.safePopBackStack(entry) },
                         onServerUrlChanged = { applyServerUrlChange() },
-                    )
-                }
-
-                composable(
-                    route = NocturnusRoutes.EXTERNAL_ARTIST,
-                    arguments = listOf(navArgument("externalId") { type = NavType.StringType }),
-                ) { entry ->
-                    val externalId = android.net.Uri.decode(entry.arguments?.getString("externalId").orEmpty())
-                    ExternalArtistScreen(
-                        externalId = externalId,
-                        onBack = { navController.safePopBackStack(entry) },
-                        onAlbumClick = { albumExternalId ->
-                            navController.safeNavigate(entry, NocturnusRoutes.externalAlbum(albumExternalId))
-                        },
-                    )
-                }
-
-                composable(
-                    route = NocturnusRoutes.EXTERNAL_ALBUM,
-                    arguments = listOf(navArgument("externalId") { type = NavType.StringType }),
-                ) { entry ->
-                    val externalId = android.net.Uri.decode(entry.arguments?.getString("externalId").orEmpty())
-                    ExternalAlbumScreen(
-                        externalId = externalId,
-                        onBack = { navController.safePopBackStack(entry) },
-                        onArtistClick = { artistExternalId ->
-                            navController.safeNavigate(entry, NocturnusRoutes.externalArtist(artistExternalId))
-                        },
                     )
                 }
 
@@ -741,6 +705,22 @@ fun NocturnusMainScaffold(
                 activeUserId = activeProfile?.id,
                 isServerReachable = isServerReachable,
                 isOfflineDownloaded = isOfflineActiveOrDone,
+                onDownloadMissingServer = { album ->
+                    scope.launch {
+                        val ok = repository.downloadMissingAlbumTracks(album.id)
+                        showFeedback(
+                            if (ok) "Músicas restantes adicionadas à fila do servidor"
+                            else "Não foi possível enfileirar as músicas restantes",
+                        )
+                    }
+                },
+                onRefreshAlbumCatalog = { album ->
+                    scope.launch {
+                        repository.getAlbumWithTracks(album.id, refresh = true)
+                        AppDependencies.dataInvalidationBus.invalidate(com.nocturnus.app.data.sync.DataDomain.LIBRARY)
+                        showFeedback("Catálogo atualizado")
+                    }
+                },
                 onDismiss = { contextMenuTarget = null },
                 onAddToPlaylist = { tracks -> openAddToPlaylist(tracks) },
                 onToggleLike = { track -> playbackManager.toggleLike(track) },

@@ -325,8 +325,13 @@ async function processJob(job: Job): Promise<void> {
       } catch {}
     }
 
+    const externalAlbumId =
+      typeof query.externalAlbumId === "string" && query.externalAlbumId.trim()
+        ? query.externalAlbumId.trim()
+        : null;
+
     db.prepare(
-      "INSERT INTO albums (id, artist_id, title, folder_path, year, origin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO albums (id, artist_id, title, folder_path, year, origin, external_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     ).run(
       albumId,
       artist.id,
@@ -334,11 +339,23 @@ async function processJob(job: Job): Promise<void> {
       mountAlbumFolder,
       albumYear,
       entityOrigin,
+      externalAlbumId,
       nowSeconds(),
     );
     album = { id: albumId, origin: entityOrigin };
-  } else if (!isRadioJob && album.origin === "radio") {
-    db.prepare("UPDATE albums SET origin = 'library' WHERE id = ?").run(album.id);
+  } else {
+    const externalAlbumId =
+      typeof query.externalAlbumId === "string" && query.externalAlbumId.trim()
+        ? query.externalAlbumId.trim()
+        : null;
+    if (externalAlbumId) {
+      db.prepare(
+        "UPDATE albums SET external_id = COALESCE(external_id, ?) WHERE id = ?",
+      ).run(externalAlbumId, album.id);
+    }
+    if (!isRadioJob && album.origin === "radio") {
+      db.prepare("UPDATE albums SET origin = 'library' WHERE id = ?").run(album.id);
+    }
   }
 
   if (!linkedFilePath && file) {

@@ -38,6 +38,10 @@ export type Artist = {
   createdAt: string;
   isFollowed?: boolean;
   followedAt?: number | null;
+  externalId?: string | null;
+  isLocal?: boolean;
+  nextCursor?: string | null;
+  hasMore?: boolean;
 };
 
 export type Album = {
@@ -50,6 +54,16 @@ export type Album = {
   artist: Artist;
   isSaved?: boolean;
   savedAt?: number | null;
+  externalId?: string | null;
+  localAlbumId?: string | null;
+  albumType?: "album" | "ep" | "single";
+  availability?: "full" | "partial" | "remote";
+  downloadStatus?: "downloaded" | "downloading" | "queued";
+  missingTracksCount?: number;
+  releaseDate?: string | null;
+  totalTracks?: number;
+  downloadedTracks?: number;
+  discCount?: number;
 };
 
 type HomeQueryData = {

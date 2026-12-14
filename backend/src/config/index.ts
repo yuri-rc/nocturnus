@@ -113,4 +113,5 @@ export const config = {
     Math.max(1, envInt("RELEASES_WINDOW_DAYS", 30)) + 15,
   ),
   releasesMinArtistTracks: Math.max(1, envInt("RELEASES_MIN_ARTIST_TRACKS", 1)),
+  catalogArtistTtlDays: Math.max(1, envInt("CATALOG_ARTIST_TTL_DAYS", 14)),
 };

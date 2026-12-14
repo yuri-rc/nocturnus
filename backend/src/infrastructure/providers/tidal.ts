@@ -454,6 +454,16 @@ function parseTidalArtistResource(
   };
 }
 
+function formatTidalTitle(rawTitle: unknown, rawVersion: unknown): string {
+  const base = String(rawTitle || "").trim();
+  const version = String(rawVersion || "").trim();
+  if (!version) return base;
+  if (base.toLowerCase().includes(version.toLowerCase())) {
+    return base;
+  }
+  return `${base} (${version})`;
+}
+
 function parseTidalAlbumResource(
   res: any,
   includedMap: Map<string, any>,
@@ -468,9 +478,7 @@ function parseTidalAlbumResource(
     resolveIncludedArtworks(res, includedMap),
     600,
   );
-  const title = attrs.version
-    ? `${attrs.title} (${attrs.version})`
-    : String(attrs.title);
+  const title = formatTidalTitle(attrs.title, attrs.version);
   const totalTracks =
     typeof attrs.numberOfItems === "number"
       ? attrs.numberOfItems
@@ -509,9 +517,7 @@ function parseTidalTrackResource(
     ? pickBestArtworkUrl(resolveIncludedArtworks(albumRes, includedMap), 320)
     : undefined;
 
-  const title = attrs.version
-    ? `${attrs.title} (${attrs.version})`
-    : String(attrs.title);
+  const title = formatTidalTitle(attrs.title, attrs.version);
 
   return {
     id: String(res.id),

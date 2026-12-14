@@ -9,8 +9,7 @@ import { Input } from "../../components/Input";
 export default function Header() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { query, setQuery, externalEnabled, setExternalEnabled } =
-    useContext(SearchContext);
+  const { query, setQuery } = useContext(SearchContext);
 
   const handleSearchChange = (val: string) => {
     setQuery(val);
@@ -63,29 +62,8 @@ export default function Header() {
         </nav>
       </div>
 
-      {/* Centro: Switch Conteúdo externo + Input de Pesquisa (Figma Frame 2) */}
+      {/* Centro: Input de Pesquisa (Figma Frame 2) */}
       <div className="titlebar-center-area">
-        {/* Switch Conteúdo externo */}
-        <div
-          className="external-switch-container"
-          onClick={() => setExternalEnabled((prev) => !prev)}
-        >
-          <span className="external-switch-label">Conteúdo externo</span>
-          <button
-            type="button"
-            className={`external-toggle-switch ${externalEnabled ? "on" : "off"}`}
-            aria-label="Alternar conteúdo externo"
-          >
-            <div className="switch-knob">
-              {externalEnabled ? (
-                <Ph.Check size={10} weight="bold" />
-              ) : (
-                <Ph.X size={10} weight="bold" />
-              )}
-            </div>
-          </button>
-        </div>
-
         {/* Input de Pesquisa */}
         <Input.Root size="lg" className="titlebar-search-box">
           <Input.Icon icon={Ph.MagnifyingGlass} size={24} />

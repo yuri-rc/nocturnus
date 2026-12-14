@@ -42,9 +42,17 @@ data class AlbumDetailUiState(
     val tracks: List<Track> = emptyList(),
     val filterQuery: String = "",
     val isLoading: Boolean = true,
+    val isRefreshingCatalog: Boolean = false,
+    val isSubmittingWholeAlbum: Boolean = false,
     val isSavingLibrary: Boolean = false,
     val submittingTrackIds: Set<String> = emptySet(),
 ) {
+    val availability: String
+        get() = album?.availability ?: when {
+            tracks.isEmpty() || tracks.none { it.isPlayable } -> "remote"
+            tracks.any { !it.isPlayable } -> "partial"
+            else -> "full"
+        }
     val filteredTracks: List<Track>
         get() {
             val q = filterQuery.trim().lowercase()
@@ -65,7 +73,7 @@ data class AlbumDetailUiState(
         get() = filterPlayableTracks(tracks)
 
     val hasActiveDownloads: Boolean
-        get() = tracks.any { track ->
+        get() = isSubmittingWholeAlbum || tracks.any { track ->
             !track.isPlayable && (
                 submittingTrackIds.contains(track.id) ||
                     track.downloadStatus == "queued" ||
@@ -107,10 +115,13 @@ class AlbumDetailViewModel(
         }
     }
 
-    fun load(silent: Boolean = false) {
+    fun load(silent: Boolean = false, forceRefresh: Boolean = false) {
         val currentEpoch = AppDependencies.dataInvalidationBus.currentSnapshot().globalEpoch
-        if (activeLoadJob?.isActive == true) {
+        if (!forceRefresh && activeLoadJob?.isActive == true) {
             if (activeEpoch == currentEpoch) return
+            activeLoadJob?.cancel()
+        }
+        if (forceRefresh) {
             activeLoadJob?.cancel()
         }
         activeEpoch = currentEpoch
@@ -118,14 +129,17 @@ class AlbumDetailViewModel(
 
         activeLoadJob = viewModelScope.launch {
             val hasContent = _uiState.value.album != null || _uiState.value.tracks.isNotEmpty()
-            if (!silent && !hasContent) {
+            if (forceRefresh) {
+                _uiState.value = _uiState.value.copy(isRefreshingCatalog = true)
+            } else if (!silent && !hasContent) {
                 _uiState.value = _uiState.value.copy(isLoading = true)
             }
-            val (album, tracks) = repository.getAlbumWithTracks(albumId)
+            val (album, tracks) = repository.getAlbumWithTracks(albumId, refresh = forceRefresh)
             _uiState.value = _uiState.value.copy(
-                album = album,
+                album = album ?: _uiState.value.album,
                 tracks = tracks,
                 isLoading = false,
+                isRefreshingCatalog = false,
             )
             tracker.markFetchCompleted(capturedSnapshot)
             syncPolling()
@@ -143,15 +157,63 @@ class AlbumDetailViewModel(
         }
     }
 
-    fun downloadTrackOnServer(trackId: String, onFeedback: (String) -> Unit = {}) {
-        if (_uiState.value.submittingTrackIds.contains(trackId)) return
+    fun downloadWholeAlbumOnServer(onFeedback: (String) -> Unit = {}) {
+        val album = _uiState.value.album ?: return
+        if (_uiState.value.isSubmittingWholeAlbum) return
+        val extId = album.externalId ?: album.id
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSubmittingWholeAlbum = true)
+            val ok = repository.downloadAlbum(
+                query = "${album.artist.name} ${album.title}".trim().ifBlank { null },
+                externalId = extId,
+            )
+            _uiState.value = _uiState.value.copy(isSubmittingWholeAlbum = false)
+            if (ok) {
+                onFeedback("Álbum adicionado à fila do servidor")
+                refreshSilent()
+            } else {
+                onFeedback("Não foi possível enfileirar o álbum")
+            }
+        }
+    }
+
+    fun downloadMissingTracksOnServer(onFeedback: (String) -> Unit = {}) {
+        if (_uiState.value.isSubmittingWholeAlbum) return
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isSubmittingWholeAlbum = true)
+            val ok = repository.downloadMissingAlbumTracks(albumId)
+            _uiState.value = _uiState.value.copy(isSubmittingWholeAlbum = false)
+            if (ok) {
+                onFeedback("Músicas restantes adicionadas à fila do servidor")
+                refreshSilent()
+            } else {
+                onFeedback("Não foi possível enfileirar as músicas restantes")
+            }
+        }
+    }
+
+    fun downloadTrackOnServer(track: Track, onFeedback: (String) -> Unit = {}) {
+        if (_uiState.value.submittingTrackIds.contains(track.id)) return
+        val album = _uiState.value.album
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
-                submittingTrackIds = _uiState.value.submittingTrackIds + trackId,
+                submittingTrackIds = _uiState.value.submittingTrackIds + track.id,
             )
-            val ok = repository.downloadLibraryTrack(trackId)
+            val ok = if (track.id.startsWith("ext:")) {
+                val payload = buildMap<String, Any> {
+                    put("artist", album?.artist?.name ?: track.displayArtist)
+                    put("title", track.title)
+                    (album?.title ?: track.album?.title)?.takeIf { it.isNotBlank() }?.let { put("album", it) }
+                    track.isrc?.takeIf { it.isNotBlank() }?.let { put("isrc", it) }
+                    track.duration?.let { put("duration", it) }
+                    album?.coverPath?.takeIf { it.isNotBlank() }?.let { put("albumCoverUrl", it) }
+                }
+                repository.downloadTrack(payload)
+            } else {
+                repository.downloadLibraryTrack(track.id)
+            }
             _uiState.value = _uiState.value.copy(
-                submittingTrackIds = _uiState.value.submittingTrackIds - trackId,
+                submittingTrackIds = _uiState.value.submittingTrackIds - track.id,
             )
             if (ok) {
                 onFeedback("Faixa adicionada à fila do servidor")
@@ -197,7 +259,7 @@ class AlbumDetailViewModel(
             if (pollingJob?.isActive == true) return
             pollingJob = viewModelScope.launch {
                 while (isActive && _uiState.value.hasActiveDownloads) {
-                    delay(5000L)
+                    delay(4000L)
                     val (album, tracks) = repository.getAlbumWithTracks(albumId)
                     _uiState.value = _uiState.value.copy(
                         album = album ?: _uiState.value.album,

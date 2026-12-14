@@ -7,6 +7,56 @@ import {
   saveAlbumForUser,
   unsaveAlbumForUser,
 } from "../../core/services/personalLibraryService.js";
+import {
+  computeAlbumAvailability,
+  mergeAlbumTracklist,
+  resolveAlbumRef,
+} from "../../core/services/catalogIdentityService.js";
+import { getPersistentAlbumCatalog } from "../../core/services/persistentCatalogService.js";
+import { upsertTrackJob } from "./downloads.js";
+
+function getAlbumJobStatusMaps(db: ReturnType<typeof getDb>) {
+  const jobs = db
+    .prepare(
+      "SELECT status, payload FROM jobs WHERE type = 'download' AND status IN ('pending', 'running', 'failed') ORDER BY created_at DESC",
+    )
+    .all() as Array<{ status: string; payload: string }>;
+
+  const jobStatusByTrackId = new Map<string, "queued" | "downloading" | "failed">();
+  const jobStatusByKey = new Map<string, "queued" | "downloading" | "failed">();
+
+  for (const j of jobs) {
+    let payload: any;
+    try {
+      payload = JSON.parse(j.payload);
+    } catch {
+      continue;
+    }
+    const mappedStatus: "queued" | "downloading" | "failed" =
+      j.status === "running"
+        ? "downloading"
+        : j.status === "pending"
+          ? "queued"
+          : "failed";
+
+    const targetId =
+      typeof payload?.targetTrackId === "string" ? payload.targetTrackId : null;
+    if (targetId && !jobStatusByTrackId.has(targetId)) {
+      jobStatusByTrackId.set(targetId, mappedStatus);
+    }
+
+    const title = String(payload?.query?.title || "").trim().toLowerCase();
+    const album = String(payload?.query?.album || "").trim().toLowerCase();
+    if (title && album) {
+      const key = `${album}::${title}`;
+      if (!jobStatusByKey.has(key)) {
+        jobStatusByKey.set(key, mappedStatus);
+      }
+    }
+  }
+
+  return { jobStatusByTrackId, jobStatusByKey };
+}
 
 export async function albumRoutes(app: FastifyInstance) {
   const uid = (req: any) => req.userId as string;
@@ -60,22 +110,110 @@ export async function albumRoutes(app: FastifyInstance) {
 
   app.get("/:id", async (req, rep) => {
     const { id } = req.params as any;
+    const forceRefresh =
+      String((req.query as any)?.refresh || "").toLowerCase() === "true";
     const db = getDb();
-    const a = db
-      .prepare(
-        `SELECT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
-                (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
-                (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NOT NULL) AS downloaded_tracks,
-                MAX(1, (SELECT COUNT(DISTINCT COALESCE(t.disc_number, 1)) FROM tracks t WHERE t.album_id = al.id)) AS disc_count
-         FROM albums al
-         LEFT JOIN artists ar ON ar.id = al.artist_id
-         WHERE al.id = ?`,
-      )
-      .get(id) as any;
-    if (!a) return rep.code(404).send({ error: "Not Found" });
-    const saved = getAlbumSavedStatus(uid(req), id, db);
+    const resolved = resolveAlbumRef(db, id);
+
+    if (!resolved.localAlbumId && !resolved.externalId) {
+      return rep.code(404).send({ error: "Not Found" });
+    }
+
+    let localStats: {
+      total_tracks: number;
+      downloaded_tracks: number;
+      unplayable_tracks: number;
+      disc_count: number;
+    } = {
+      total_tracks: 0,
+      downloaded_tracks: 0,
+      unplayable_tracks: 0,
+      disc_count: 1,
+    };
+
+    if (resolved.localAlbumId) {
+      const stats = db
+        .prepare(
+          `SELECT (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
+                  (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NOT NULL) AS downloaded_tracks,
+                  (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NULL) AS unplayable_tracks,
+                  MAX(1, (SELECT COUNT(DISTINCT COALESCE(t.disc_number, 1)) FROM tracks t WHERE t.album_id = al.id)) AS disc_count
+           FROM albums al
+           WHERE al.id = ?`,
+        )
+        .get(resolved.localAlbumId) as any;
+      if (stats) {
+        localStats = {
+          total_tracks: Number(stats.total_tracks || 0),
+          downloaded_tracks: Number(stats.downloaded_tracks || 0),
+          unplayable_tracks: Number(stats.unplayable_tracks || 0),
+          disc_count: Number(stats.disc_count || 1),
+        };
+      }
+    }
+
+    let catalog: Awaited<ReturnType<typeof getPersistentAlbumCatalog>> | null =
+      null;
+    if (resolved.externalId) {
+      try {
+        catalog = await getPersistentAlbumCatalog(db, resolved.externalId, {
+          forceRefresh,
+        });
+      } catch (err) {
+        if (!resolved.albumRow) {
+          return rep.code(502).send({ error: "Failed to load external album" });
+        }
+      }
+    }
+
+    const expectedTracks = Math.max(
+      catalog?.tracks.length || 0,
+      catalog?.album.totalTracks || 0,
+      localStats.total_tracks,
+    );
+    const availability = computeAlbumAvailability({
+      downloadedTracks: localStats.downloaded_tracks,
+      unplayableTracks: localStats.unplayable_tracks,
+      expectedTracks,
+    });
+    const missingTracksCount = Math.max(
+      0,
+      expectedTracks - localStats.downloaded_tracks,
+    );
+    const maxDiscFromCatalog = catalog?.tracks.reduce(
+      (max, t) => Math.max(max, parseDiscNumber(t.discNumber)),
+      1,
+    );
+
+    const saved = resolved.localAlbumId
+      ? getAlbumSavedStatus(uid(req), resolved.localAlbumId, db)
+      : { isSaved: false, savedAt: null };
+
     return {
-      ...a,
+      ...(resolved.albumRow || {}),
+      id: resolved.localAlbumId || resolved.externalId,
+      local_album_id: resolved.localAlbumId,
+      external_id: resolved.externalId || resolved.albumRow?.external_id || null,
+      artist_id:
+        resolved.albumRow?.artist_id ||
+        catalog?.album.artistExternalId ||
+        null,
+      artist_external_id: catalog?.album.artistExternalId || null,
+      artist_name:
+        resolved.albumRow?.artist_name || catalog?.album.artist || "",
+      artist_cover: resolved.albumRow?.artist_cover || null,
+      artist_image: catalog?.album.artistImage || null,
+      title: resolved.albumRow?.title || catalog?.album.title || "",
+      year: resolved.albumRow?.year ?? catalog?.album.year ?? null,
+      release_date: catalog?.album.releaseDate || null,
+      album_type: catalog?.album.albumType || "album",
+      cover_path: resolved.albumRow?.cover_path || null,
+      image: catalog?.album.image || null,
+      total_tracks: expectedTracks,
+      downloaded_tracks: localStats.downloaded_tracks,
+      disc_count: Math.max(localStats.disc_count, maxDiscFromCatalog || 1),
+      availability,
+      missing_tracks_count: missingTracksCount,
       is_saved: saved.isSaved,
       saved_at: saved.savedAt,
     };
@@ -83,91 +221,168 @@ export async function albumRoutes(app: FastifyInstance) {
 
   app.post("/:id/save", async (req, rep) => {
     const { id } = req.params as any;
-    const result = saveAlbumForUser(uid(req), id);
+    const db = getDb();
+    const resolved = resolveAlbumRef(db, id);
+    const targetId = resolved.localAlbumId || id;
+    const result = saveAlbumForUser(uid(req), targetId, db);
     if (!result) return rep.code(404).send({ error: "Album not found" });
     return rep.code(200).send(result);
   });
 
   app.delete("/:id/save", async (req, rep) => {
     const { id } = req.params as any;
-    unsaveAlbumForUser(uid(req), id);
+    const db = getDb();
+    const resolved = resolveAlbumRef(db, id);
+    const targetId = resolved.localAlbumId || id;
+    unsaveAlbumForUser(uid(req), targetId, db);
     return rep.code(204).send();
   });
 
   app.get("/:id/tracks", async (req, rep) => {
     const { id } = req.params as any;
+    const forceRefresh =
+      String((req.query as any)?.refresh || "").toLowerCase() === "true";
     const db = getDb();
-    const rows = db
-      .prepare(
-        `SELECT t.*, al.title AS album_title, al.artist_id AS artist_id, COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover
-         FROM tracks t
-         JOIN albums al ON al.id = t.album_id
-         LEFT JOIN artists ar ON ar.id = al.artist_id
-         WHERE t.album_id = ?
-         ORDER BY COALESCE(t.disc_number, 1) ASC, COALESCE(t.track_number, 9999) ASC, t.title ASC`,
-      )
-      .all(id) as any[];
+    const resolved = resolveAlbumRef(db, id);
 
-    const jobs = db
-      .prepare(
-        "SELECT status, payload FROM jobs WHERE type = 'download' AND status IN ('pending', 'running', 'failed') ORDER BY created_at DESC",
-      )
-      .all() as Array<{ status: string; payload: string }>;
+    if (!resolved.localAlbumId && !resolved.externalId) {
+      return rep.code(404).send({ error: "Not Found" });
+    }
 
-    const jobStatusByTrackId = new Map<string, "queued" | "downloading" | "failed">();
-    const jobStatusByKey = new Map<string, "queued" | "downloading" | "failed">();
+    const localRows = resolved.localAlbumId
+      ? (db
+          .prepare(
+            `SELECT t.*, al.title AS album_title, al.cover_path AS album_cover, al.artist_id AS artist_id,
+                    COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover
+             FROM tracks t
+             JOIN albums al ON al.id = t.album_id
+             LEFT JOIN artists ar ON ar.id = al.artist_id
+             WHERE t.album_id = ?
+             ORDER BY COALESCE(t.disc_number, 1) ASC, COALESCE(t.track_number, 9999) ASC, t.title ASC`,
+          )
+          .all(resolved.localAlbumId) as any[])
+      : [];
 
-    for (const j of jobs) {
-      let payload: any;
+    let catalog: Awaited<ReturnType<typeof getPersistentAlbumCatalog>> | null =
+      null;
+    if (resolved.externalId) {
       try {
-        payload = JSON.parse(j.payload);
-      } catch {
-        continue;
-      }
-      const mappedStatus: "queued" | "downloading" | "failed" =
-        j.status === "running"
-          ? "downloading"
-          : j.status === "pending"
-            ? "queued"
-            : "failed";
-
-      const targetId =
-        typeof payload?.targetTrackId === "string" ? payload.targetTrackId : null;
-      if (targetId && !jobStatusByTrackId.has(targetId)) {
-        jobStatusByTrackId.set(targetId, mappedStatus);
-      }
-
-      const title = String(payload?.query?.title || "").trim().toLowerCase();
-      const album = String(payload?.query?.album || "").trim().toLowerCase();
-      if (title && album) {
-        const key = `${album}::${title}`;
-        if (!jobStatusByKey.has(key)) {
-          jobStatusByKey.set(key, mappedStatus);
+        catalog = await getPersistentAlbumCatalog(db, resolved.externalId, {
+          forceRefresh,
+        });
+      } catch (err) {
+        if (!resolved.localAlbumId) {
+          return rep
+            .code(502)
+            .send({ error: "Failed to load external album tracks" });
         }
       }
     }
 
-    const tracks = rows.map((t) => {
-      const isDownloaded = Boolean(t.file_path);
-      let downloadStatus: "completed" | "queued" | "downloading" | "failed" | "none" =
-        isDownloaded ? "completed" : "none";
-      if (!isDownloaded) {
-        const byId = jobStatusByTrackId.get(t.id);
-        const byKey = jobStatusByKey.get(
-          `${String(t.album_title || "").trim().toLowerCase()}::${String(t.title || "").trim().toLowerCase()}`,
-        );
-        downloadStatus = byId || byKey || "none";
-      }
-      return {
-        ...t,
-        disc_number: parseDiscNumber(t.disc_number),
-        file_path: t.file_path ?? null,
-        is_downloaded: isDownloaded,
-        download_status: downloadStatus,
-      };
+    const { jobStatusByTrackId, jobStatusByKey } = getAlbumJobStatusMaps(db);
+    const tracks = mergeAlbumTracklist({
+      albumRef: resolved.localAlbumId || resolved.externalId || id,
+      albumTitle: resolved.albumRow?.title || catalog?.album.title || "",
+      artistId:
+        resolved.albumRow?.artist_id ||
+        catalog?.album.artistExternalId ||
+        null,
+      artistName:
+        resolved.albumRow?.artist_name || catalog?.album.artist || "",
+      localTracks: localRows,
+      catalogTracks: catalog?.tracks || [],
+      jobStatusByTrackId,
+      jobStatusByKey,
     });
 
     return { tracks };
+  });
+
+  app.post("/:id/download-missing", async (req, rep) => {
+    const { id } = req.params as any;
+    const db = getDb();
+    const resolved = resolveAlbumRef(db, id);
+
+    if (!resolved.localAlbumId && !resolved.externalId) {
+      return rep.code(404).send({ error: "Album not found" });
+    }
+
+    const localRows = resolved.localAlbumId
+      ? (db
+          .prepare(
+            `SELECT t.*, al.title AS album_title, al.cover_path AS album_cover, al.artist_id AS artist_id,
+                    COALESCE(t.artist_name, ar.name) AS artist_name, ar.cover_path AS artist_cover
+             FROM tracks t
+             JOIN albums al ON al.id = t.album_id
+             LEFT JOIN artists ar ON ar.id = al.artist_id
+             WHERE t.album_id = ?`,
+          )
+          .all(resolved.localAlbumId) as any[])
+      : [];
+
+    let catalog: Awaited<ReturnType<typeof getPersistentAlbumCatalog>> | null =
+      null;
+    if (resolved.externalId) {
+      try {
+        catalog = await getPersistentAlbumCatalog(db, resolved.externalId);
+      } catch (err) {
+        if (!resolved.localAlbumId) {
+          return rep
+            .code(502)
+            .send({ error: "Failed to load external album tracks" });
+        }
+      }
+    }
+
+    const albumTitle = resolved.albumRow?.title || catalog?.album.title || "";
+    const artistName =
+      resolved.albumRow?.artist_name || catalog?.album.artist || "";
+    const { jobStatusByTrackId, jobStatusByKey } = getAlbumJobStatusMaps(db);
+
+    const unifiedTracks = mergeAlbumTracklist({
+      albumRef: resolved.localAlbumId || resolved.externalId || id,
+      albumTitle,
+      artistId:
+        resolved.albumRow?.artist_id ||
+        catalog?.album.artistExternalId ||
+        null,
+      artistName,
+      localTracks: localRows,
+      catalogTracks: catalog?.tracks || [],
+      jobStatusByTrackId,
+      jobStatusByKey,
+    });
+
+    const missingTracks = unifiedTracks.filter(
+      (t) =>
+        !t.is_downloaded &&
+        !t.file_path &&
+        t.download_status !== "queued" &&
+        t.download_status !== "downloading",
+    );
+
+    const jobs = missingTracks.map((t) =>
+      upsertTrackJob(uid(req), {
+        artist: artistName,
+        trackArtist: t.artist_name || artistName,
+        title: t.title,
+        album: albumTitle,
+        isrc: t.isrc || undefined,
+        externalId: t.external_track_id || undefined,
+        externalAlbumId: resolved.externalId || undefined,
+        duration: t.duration || undefined,
+        trackNumber: t.track_number,
+        discNumber: t.disc_number,
+        year: resolved.albumRow?.year ?? catalog?.album.year ?? undefined,
+        artistImageUrl: catalog?.album.artistImage || undefined,
+        albumCoverUrl: catalog?.album.image || undefined,
+      }),
+    );
+
+    return rep.code(201).send({
+      jobsCreated: jobs.length,
+      jobs,
+    });
   });
 
   app.delete("/:id", async (req, rep) => {

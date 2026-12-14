@@ -233,8 +233,13 @@ export function rankSearchGroup<
 
   const rankedAlbums = rankItemsByScore(group.albums, (al) => {
     const direct = scoreSearchMatch(query, al.title);
+    const artistRaw = scoreSearchMatch(query, al.artist_name || al.artist);
     const indirect = scoreIndirectMatch(query, al.artist_name || al.artist);
-    return Math.max(direct, indirect);
+    const artistBoost =
+      rankedArtists.maxScore >= 85 && artistRaw >= 85
+        ? Math.round(artistRaw * 0.85)
+        : 0;
+    return Math.max(direct, indirect, artistBoost);
   });
 
   const rankedTracks = rankItemsByScore(group.tracks, (t) => {
