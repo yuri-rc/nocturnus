@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import * as Ph from "phosphor-react";
 import {
@@ -18,12 +18,16 @@ export function ExternalArtistComponent() {
 
   const [data, setData] = useState<ExternalArtistDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReleaseFilter>("all");
   const [submittingIds, setSubmittingIds] = useState<Record<string, boolean>>(
     {},
   );
   const [queuedIds, setQueuedIds] = useState<Record<string, boolean>>({});
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   const loadArtist = useCallback(
     async (silent = false) => {
@@ -34,7 +38,21 @@ export function ExternalArtistComponent() {
       }
       try {
         const res = await getExternalArtist(externalId);
-        setData(res);
+        setData((prev) => {
+          if (!silent || !prev) return res;
+          const byId = new Map(
+            res.albums.map((a) => [a.externalId, a] as const),
+          );
+          const merged = [
+            ...res.albums,
+            ...prev.albums.filter((a) => !byId.has(a.externalId)),
+          ];
+          return { ...res, albums: merged };
+        });
+        if (!silent) {
+          setNextCursor(res.nextCursor ?? null);
+          setHasMore(Boolean(res.hasMore));
+        }
         setQueuedIds({});
       } catch {
         if (!silent) {
@@ -47,9 +65,50 @@ export function ExternalArtistComponent() {
     [externalId],
   );
 
+  const loadNextPage = useCallback(async () => {
+    if (!externalId || loadingMore || !hasMore || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const res = await getExternalArtist(externalId, nextCursor);
+      setData((prev) => {
+        if (!prev) return res;
+        const existingIds = new Set(prev.albums.map((a) => a.externalId));
+        const appended = res.albums.filter(
+          (a) => !existingIds.has(a.externalId),
+        );
+        return {
+          ...prev,
+          albums: [...prev.albums, ...appended],
+        };
+      });
+      setNextCursor(res.nextCursor ?? null);
+      setHasMore(Boolean(res.hasMore));
+    } catch (err) {
+      console.error("Erro ao carregar próxima página do artista:", err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [externalId, loadingMore, hasMore, nextCursor]);
+
   useEffect(() => {
     loadArtist(false);
   }, [loadArtist]);
+
+  useEffect(() => {
+    if (!hasMore || loadingMore) return;
+    const node = sentinelRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          void loadNextPage();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, loadingMore, loadNextPage]);
 
   const hasActiveDownloads = useMemo(() => {
     if (Object.keys(queuedIds).length > 0) return true;
@@ -86,7 +145,7 @@ export function ExternalArtistComponent() {
     setSubmittingIds((prev) => ({ ...prev, [album.externalId]: true }));
     try {
       await downloadExternalAlbum({
-        spotifyId: album.spotifyId,
+        externalId: album.externalId,
         title: album.title,
         artist: album.artist,
       });
@@ -241,6 +300,19 @@ export function ExternalArtistComponent() {
               </Card>
             );
           })}
+        </div>
+      )}
+
+      {hasMore && (
+        <div ref={sentinelRef} className="external-load-more-row">
+          <button
+            type="button"
+            className="external-load-more-btn"
+            disabled={loadingMore}
+            onClick={() => void loadNextPage()}
+          >
+            {loadingMore ? "Carregando mais..." : "Carregar mais"}
+          </button>
         </div>
       )}
     </section>

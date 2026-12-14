@@ -177,7 +177,6 @@ class NocturnusRepository {
         val duration = json.optDouble("duration", 0.0)
         val fileSize = json.optNullableLong("file_size")
         val bitrate = json.optNullableInt("bitrate")
-        val spotifyId = json.optNullableString("spotify_id")
         val deezerId = json.optNullableString("deezer_id")
         val isrc = json.optNullableString("isrc")
         val popularity = json.optNullableInt("popularity")
@@ -229,7 +228,6 @@ class NocturnusRepository {
             duration = duration,
             fileSize = fileSize,
             bitrate = bitrate,
-            spotifyId = spotifyId,
             deezerId = deezerId,
             isrc = isrc,
             popularity = popularity,
@@ -1698,7 +1696,6 @@ class NocturnusRepository {
                     title = col.title,
                     artist = col.artistName ?: col.subtitle ?: "Desconhecido",
                     cover = cover,
-                    spotifyId = null,
                     local = true,
                     localAlbumId = col.collectionId
                 )
@@ -1715,7 +1712,6 @@ class NocturnusRepository {
                     title = col?.title ?: tr.albumTitle?.takeIf { it.isNotBlank() } ?: "Álbum",
                     artist = col?.artistName ?: tr.artistName?.takeIf { it.isNotBlank() } ?: "Desconhecido",
                     cover = cover,
-                    spotifyId = null,
                     local = true,
                     localAlbumId = albumId
                 )
@@ -1845,9 +1841,12 @@ class NocturnusRepository {
         }
     }
 
-    suspend fun getExternalArtist(externalId: String): Result<ExternalArtistDetail> = withContext(Dispatchers.IO) {
+    suspend fun getExternalArtist(
+        externalId: String,
+        cursor: String? = null,
+    ): Result<ExternalArtistDetail> = withContext(Dispatchers.IO) {
         try {
-            val res = api.getExternalArtist(externalId)
+            val res = api.getExternalArtist(externalId, cursor)
             markSuccess()
             val body = res.body()
             if (res.isSuccessful && body != null) {
@@ -1894,8 +1893,7 @@ class NocturnusRepository {
             if (it.isJsonObject) {
                 val a = it.asJsonObject
                 val id = a.optNullableString("id")
-                val spotifyId = a.optNullableString("spotifyId")
-                val externalId = a.optNullableString("externalId") ?: spotifyId
+                val externalId = a.optNullableString("externalId")
                 val name = a.optString("name")
                 val rawImg = a.optNullableString("cover_path") ?: a.optNullableString("image")
                 val img = if (!rawImg.isNullOrBlank()) ApiClient.coverUrl(rawImg) else null
@@ -1904,7 +1902,6 @@ class NocturnusRepository {
                     SearchItem.ArtistItem(
                         id = id,
                         externalId = externalId,
-                        spotifyId = spotifyId,
                         name = name,
                         image = img,
                         local = isLocal,
@@ -1923,8 +1920,7 @@ class NocturnusRepository {
                 val artist = al.optNullableString("artist_name") ?: al.optString("artist")
                 val rawCover = al.optNullableString("cover_path") ?: al.optNullableString("image")
                 val cover = ApiClient.coverUrl(rawCover, albumId = id)
-                val spotifyId = al.optNullableString("spotifyId")
-                val externalId = al.optNullableString("externalId") ?: spotifyId
+                val externalId = al.optNullableString("externalId")
                 val albumType = al.optNullableString("albumType")
                 val totalTracks = al.optNullableInt("totalTracks") ?: al.optNullableInt("trackCount")
                 val releaseDate = al.optNullableString("releaseDate")
@@ -1938,7 +1934,6 @@ class NocturnusRepository {
                         artist = artist,
                         cover = cover,
                         externalId = externalId,
-                        spotifyId = spotifyId,
                         albumType = albumType,
                         totalTracks = totalTracks,
                         releaseDate = releaseDate,
@@ -1961,8 +1956,7 @@ class NocturnusRepository {
                 val album = t.optNullableString("album_title") ?: t.optNullableString("album")
                 val rawCover = t.optNullableString("cover_path") ?: t.optNullableString("image") ?: t.optNullableString("albumImage")
                 val cover = ApiClient.coverUrl(rawCover, trackId = id)
-                val spotifyId = t.optNullableString("spotifyId") ?: id
-                val externalId = t.optNullableString("externalId") ?: spotifyId
+                val externalId = t.optNullableString("externalId") ?: id
                 val isrc = t.optNullableString("isrc")
                 val duration = t.optNullableDouble("duration")
                 val albumId = t.optNullableString("album_id")
@@ -1976,7 +1970,6 @@ class NocturnusRepository {
                     album = album,
                     cover = cover,
                     externalId = externalId,
-                    spotifyId = spotifyId,
                     isrc = isrc,
                     duration = duration,
                     albumId = albumId,
@@ -2088,14 +2081,12 @@ class NocturnusRepository {
     }
 
     suspend fun downloadAlbum(
-        spotifyAlbumId: String?,
         query: String? = null,
         externalId: String? = null,
     ): Boolean = withContext(Dispatchers.IO) {
         try {
             val body = buildMap {
                 if (!externalId.isNullOrBlank()) put("externalId", externalId)
-                if (!spotifyAlbumId.isNullOrBlank()) put("spotifyAlbumId", spotifyAlbumId)
                 if (!query.isNullOrBlank()) put("query", query)
             }
             if (body.isEmpty()) return@withContext false
@@ -2476,6 +2467,29 @@ class NocturnusRepository {
             } catch (e: Exception) {
                 markFailureIfNetwork(e)
                 false
+            }
+        }
+
+    suspend fun syncArtistReleases(artistId: String): Result<com.nocturnus.app.data.model.ArtistReleaseSyncResponse> =
+        withContext(Dispatchers.IO) {
+            if (!isReachable()) {
+                return@withContext Result.failure(IllegalStateException("Sem conexão com o servidor."))
+            }
+            try {
+                val res = api.syncArtistReleases(artistId)
+                markSuccess()
+                val body = res.body()
+                if (res.isSuccessful && body != null) {
+                    invalidate(DataDomain.RELEASES, DataDomain.HOME, DataDomain.LIBRARY)
+                    Result.success(body)
+                } else if (res.code() == 429) {
+                    Result.failure(IllegalStateException("Limite temporário da API atingido. Tente novamente em instantes."))
+                } else {
+                    Result.failure(IllegalStateException("Não foi possível verificar lançamentos agora."))
+                }
+            } catch (e: Exception) {
+                markFailureIfNetwork(e)
+                Result.failure(IllegalStateException("Não foi possível verificar lançamentos agora."))
             }
         }
 

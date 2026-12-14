@@ -2,6 +2,7 @@ package com.nocturnus.app.data.api
 
 import com.google.gson.JsonObject
 import com.nocturnus.app.data.model.ExternalAlbumDetail
+import com.nocturnus.app.data.model.ArtistReleaseSyncResponse
 import com.nocturnus.app.data.model.ExternalArtistDetail
 import com.nocturnus.app.data.model.RetrospectiveAvailableResponse
 import com.nocturnus.app.data.model.RetrospectiveDetailResponse
@@ -139,7 +140,10 @@ interface NocturnusApiService {
     suspend fun search(@Query("q") query: String): Response<JsonObject>
 
     @GET("api/search/external/artists/{externalId}")
-    suspend fun getExternalArtist(@Path("externalId") externalId: String): Response<ExternalArtistDetail>
+    suspend fun getExternalArtist(
+        @Path("externalId") externalId: String,
+        @Query("cursor") cursor: String? = null,
+    ): Response<ExternalArtistDetail>
 
     @GET("api/search/external/albums/{externalId}")
     suspend fun getExternalAlbum(@Path("externalId") externalId: String): Response<ExternalAlbumDetail>
@@ -214,6 +218,11 @@ interface NocturnusApiService {
         @Path("id") releaseId: String,
         @Path("trackId") trackId: String,
     ): Response<JsonObject>
+
+    @POST("api/releases/sync/{artistId}")
+    suspend fun syncArtistReleases(
+        @Path("artistId") artistId: String,
+    ): Response<ArtistReleaseSyncResponse>
 
     @POST("api/tracks/{id}/download")
     suspend fun downloadLibraryTrack(@Path("id") trackId: String): Response<JsonObject>

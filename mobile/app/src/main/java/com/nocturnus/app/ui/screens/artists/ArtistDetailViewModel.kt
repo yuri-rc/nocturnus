@@ -26,6 +26,7 @@ data class ArtistDetailUiState(
     val radio: ArtistRadio? = null,
     val isLoading: Boolean = true,
     val isTogglingFollow: Boolean = false,
+    val isSyncingReleases: Boolean = false,
     val error: String? = null,
 ) {
     val likedTracksCount: Int
@@ -108,6 +109,28 @@ class ArtistDetailViewModel(
                 )
                 onError("Não foi possível atualizar a biblioteca")
             }
+        }
+    }
+
+    fun syncReleases(onResult: (String) -> Unit) {
+        if (_uiState.value.isSyncingReleases) return
+        _uiState.value = _uiState.value.copy(isSyncingReleases = true)
+        viewModelScope.launch {
+            repository.syncArtistReleases(artistId)
+                .onSuccess { res ->
+                    _uiState.value = _uiState.value.copy(isSyncingReleases = false)
+                    load(silent = true)
+                    val msg = if (res.insertedReleases > 0) {
+                        "${res.insertedReleases} novo(s) lançamento(s) encontrado(s)."
+                    } else {
+                        "Nenhum lançamento novo encontrado."
+                    }
+                    onResult(msg)
+                }
+                .onFailure { err ->
+                    _uiState.value = _uiState.value.copy(isSyncingReleases = false)
+                    onResult(err.message ?: "Não foi possível verificar lançamentos agora.")
+                }
         }
     }
 

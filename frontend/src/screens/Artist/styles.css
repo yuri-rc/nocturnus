@@ -68,6 +68,52 @@
       font-size: 32px;
       font-weight: 700;
       color: var(--color-primary-text);
+      margin: 0;
+    }
+
+    .artist-header-texts {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .artist-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .artist-sync-releases-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 999px;
+      background-color: #202020;
+      border: 1px solid #2a2a2a;
+      color: #ffffff;
+      font-family: "Outfit", sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+
+      .spin {
+        animation: artistSyncSpin 0.8s linear infinite;
+      }
+    }
+
+    .artist-sync-releases-feedback {
+      font-family: "Outfit", sans-serif;
+      font-size: 13px;
+      color: #888888;
     }
   }
 
@@ -216,5 +262,14 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+  }
+}
+
+@keyframes artistSyncSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }

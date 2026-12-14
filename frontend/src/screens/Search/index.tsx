@@ -66,10 +66,10 @@ export function Search() {
 
   const getExternalItemKey = (item: SearchItem, fallbackIndex: number) => {
     if (item.kind === "album") {
-      return `album:${item.spotifyId ?? `${item.artist}-${item.title}-${fallbackIndex}`}`;
+      return `album:${item.externalId ?? `${item.artist}-${item.title}-${fallbackIndex}`}`;
     }
     if (item.kind === "track") {
-      return `track:${item.isrc ?? item.spotifyId ?? `${item.artist}-${item.title}-${fallbackIndex}`}`;
+      return `track:${item.isrc ?? item.externalId ?? `${item.artist}-${item.title}-${fallbackIndex}`}`;
     }
     return `artist:${item.name}-${fallbackIndex}`;
   };
@@ -168,13 +168,13 @@ export function Search() {
 
   const handleExternalDownload = async (item: SearchItem, itemKey: string) => {
     if (item.local || submittingKeys[itemKey]) return;
-    if (item.kind === "album" && !item.spotifyId && !item.externalId) return;
+    if (item.kind === "album" && !item.externalId) return;
 
     setSubmittingKeys((prev) => ({ ...prev, [itemKey]: true }));
     try {
       if (item.kind === "album") {
         await downloadExternalAlbum({
-          spotifyId: item.spotifyId,
+          externalId: item.externalId,
           title: item.title,
           artist: item.artist,
         });
@@ -216,7 +216,7 @@ export function Search() {
 
     const externalTargetId =
       !item.local && (item.kind === "artist" || item.kind === "album")
-        ? item.externalId || item.spotifyId
+        ? item.externalId
         : undefined;
 
     const handleCardClick = () => {
@@ -246,7 +246,7 @@ export function Search() {
       status === "queued" ||
       status === "downloading" ||
       status === "downloaded" ||
-      (!status && item.kind === "album" && !item.spotifyId && !item.externalId);
+      (!status && item.kind === "album" && !item.externalId);
 
     const downloadLabel = isSubmitting
       ? "Adicionando à fila..."

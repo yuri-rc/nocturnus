@@ -1,7 +1,8 @@
 import { config } from "../../config/index.js";
 import type { ReleaseProvider } from "../../core/contracts/releaseProvider.js";
+import { isTidalConfigured } from "../providers/tidal.js";
 import { DeezerReleaseProvider } from "./deezerReleaseProvider.js";
-import { SpotifyReleaseProvider } from "./spotifyReleaseProvider.js";
+import { TidalReleaseProvider } from "./tidalReleaseProvider.js";
 import { NullReleaseProvider } from "./nullReleaseProvider.js";
 
 let providerInstance: ReleaseProvider | null = null;
@@ -14,13 +15,13 @@ export function getReleaseProvider(): ReleaseProvider {
     return providerInstance;
   }
 
-  if (config.releaseProvider === "spotify") {
-    if (config.spotifyClientId && config.spotifyClientSecret) {
-      providerInstance = new SpotifyReleaseProvider();
+  if (config.releaseProvider === "tidal") {
+    if (isTidalConfigured()) {
+      providerInstance = new TidalReleaseProvider("background");
       return providerInstance;
     }
     console.warn(
-      "[releases] RELEASE_PROVIDER=spotify sem credenciais configuradas; usando Deezer como fallback.",
+      "[releases] RELEASE_PROVIDER=tidal sem credenciais configuradas; usando Deezer como fallback.",
     );
   }
 

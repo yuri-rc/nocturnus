@@ -38,6 +38,26 @@ function envPath(k: string, defaultDockerPath: string): string {
     : path.resolve(process.cwd(), "." + defaultDockerPath.slice(4));
 }
 
+function normalizeDailyTime(raw: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
+  if (!m) return "06:30";
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+    return "06:30";
+  }
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+const tidalClientId = env("TIDAL_CLIENT_ID", "").trim();
+const tidalClientSecret = env("TIDAL_CLIENT_SECRET", "").trim();
+const explicitReleaseProvider = process.env.RELEASE_PROVIDER?.trim().toLowerCase();
+const resolvedReleaseProvider = explicitReleaseProvider
+  ? explicitReleaseProvider
+  : tidalClientId && tidalClientSecret
+    ? "tidal"
+    : "deezer";
+
 export const config = {
   port: envInt("PORT", 3000),
   nodeEnv: env("NODE_ENV", "production"),
@@ -67,8 +87,10 @@ export const config = {
   cacheWindowBackward: envInt("CACHE_WINDOW_BACKWARD", 3),
   cacheMaxConcurrent: envInt("CACHE_MAX_CONCURRENT", 2),
   coversCacheDir: envPath("COVERS_CACHE_DIR", "/app/data/covers"),
-  spotifyClientId: env("SPOTIFY_CLIENT_ID"),
-  spotifyClientSecret: env("SPOTIFY_CLIENT_SECRET"),
+  tidalClientId,
+  tidalClientSecret,
+  tidalCountryCode:
+    (env("TIDAL_COUNTRY_CODE", "BR").trim().slice(0, 2) || "BR").toUpperCase(),
   lastfmApiKey: env("LASTFM_API_KEY"),
   acoustidApiKey: env("ACOUST_ID_API_KEY"),
   audioVerifyEnabled: envBool("AUDIO_VERIFY_ENABLED", true),
@@ -81,7 +103,9 @@ export const config = {
   cleanupEnabled: envBool("CLEANUP_ENABLED", true),
   cleanupDays: envInt("CLEANUP_DAYS", 30),
   releasesEnabled: envBool("RELEASES_ENABLED", true),
-  releaseProvider: env("RELEASE_PROVIDER", "deezer").toLowerCase(),
+  releaseProvider: resolvedReleaseProvider,
+  releasesDailyTime: normalizeDailyTime(env("RELEASES_DAILY_TIME", "06:30")),
+  releasesArtistDelayMs: Math.max(1500, envInt("RELEASES_ARTIST_DELAY_MS", 4500)),
   releasesIntervalHours: Math.max(1, envInt("RELEASES_INTERVAL_HOURS", 12)),
   releasesWindowDays: Math.max(1, envInt("RELEASES_WINDOW_DAYS", 30)),
   releasesRetentionDays: Math.max(

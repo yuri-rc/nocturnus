@@ -279,3 +279,40 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.settings-releases-artist-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background-color: #151515;
+  border: 1px solid #2a2a2a;
+}
+
+.settings-releases-artist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #2a2a2a;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.settings-releases-artist-row:last-child {
+  border-bottom: none;
+}
+
+.settings-releases-artist-row:hover {
+  background-color: #202020;
+}
+
+.settings-releases-artist-row.selected {
+  background-color: #521a41;
+}

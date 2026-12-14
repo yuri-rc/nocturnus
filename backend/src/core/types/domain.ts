@@ -41,7 +41,6 @@ export interface Track {
   duration?: number | null;
   file_size?: number | null;
   bitrate?: number | null;
-  spotify_id?: string | null;
   deezer_id?: number | null;
   isrc?: string | null;
   popularity?: number | null;

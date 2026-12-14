@@ -1,15 +1,12 @@
 import {
-  isSpotifyRateLimited,
-  spotifySearchArtist,
-  spotifySearchAlbum,
-  spotifySearchTrack,
-  spotifyGetArtistTopTracks,
-  spotifyGetRelatedArtists,
-  spotifyGetAlbum,
-  spotifyGetAlbumTracks,
-  spotifyGetArtist,
-  spotifyGetAllArtistAlbums,
-} from "./spotify.js";
+  isTidalConfigured,
+  isTidalRateLimited,
+  tidalSearch,
+  tidalGetArtist,
+  tidalGetArtistAlbumsPage,
+  tidalGetAlbumWithTracks,
+  type TidalSearchResult,
+} from "./tidal.js";
 import {
   lastfmSearchArtist,
   lastfmSearchAlbum,
@@ -33,7 +30,7 @@ import {
 } from "./deezer.js";
 import { scrobbleTrack } from "./scrobble.js";
 
-export * from "./spotify.js";
+export * from "./tidal.js";
 export * from "./lrclib.js";
 export * from "./musicbrainz.js";
 export * from "./lastfm.js";
@@ -44,7 +41,6 @@ export * from "./acoustid.js";
 export interface UnifiedArtist {
   name: string;
   externalId?: string;
-  spotifyId?: string;
   lastfmName?: string;
   image?: string;
 }
@@ -56,7 +52,6 @@ export interface UnifiedTrack {
   duration?: number;
   isrc?: string;
   externalId?: string;
-  spotifyId?: string;
   previewUrl?: string;
   popularity?: number;
   trackNumber?: number;
@@ -70,7 +65,6 @@ export interface UnifiedAlbum {
   title: string;
   artist: string;
   externalId?: string;
-  spotifyId?: string;
   year?: number;
   releaseDate?: string;
   image?: string;
@@ -94,22 +88,65 @@ function mapExternalAlbumType(
   return "album";
 }
 
+const TIDAL_SEARCH_CACHE_TTL_MS = 20_000;
+const tidalSearchCache = new Map<
+  string,
+  { expiresAt: number; promise: Promise<TidalSearchResult> }
+>();
+
+function getCachedTidalSearch(q: string): Promise<TidalSearchResult> {
+  const key = q.trim().toLowerCase();
+  const hit = tidalSearchCache.get(key);
+  if (hit && hit.expiresAt > Date.now()) {
+    return hit.promise;
+  }
+  const promise = tidalSearch(q, "interactive").catch((err) => {
+    tidalSearchCache.delete(key);
+    throw err;
+  });
+  if (tidalSearchCache.size >= 50) {
+    const first = tidalSearchCache.keys().next().value;
+    if (first) tidalSearchCache.delete(first);
+  }
+  tidalSearchCache.set(key, {
+    expiresAt: Date.now() + TIDAL_SEARCH_CACHE_TTL_MS,
+    promise,
+  });
+  return promise;
+}
+
+function canUseTidal(): boolean {
+  return isTidalConfigured() && !isTidalRateLimited();
+}
+
 export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
-  const [sp, lf] = await Promise.allSettled([
-    isSpotifyRateLimited() ? Promise.resolve([]) : spotifySearchArtist(q),
-    lastfmSearchArtist(q),
-  ]);
-  const spotify = sp.status === "fulfilled" ? sp.value : [];
-  const lastfm = lf.status === "fulfilled" ? lf.value : [];
+  let primaryArtists: UnifiedArtist[] = [];
+
+  if (canUseTidal()) {
+    try {
+      const td = await getCachedTidalSearch(q);
+      primaryArtists = td.artists.map((a) => {
+        const tdId = `td:${a.id}`;
+        setTidalArtistHint(tdId, a.name);
+        return {
+          name: a.name,
+          externalId: tdId,
+          image: a.image,
+        };
+      });
+    } catch (err: any) {
+      console.warn(`[searchArtist] TIDAL falhou, tentando fallback:`, err?.message || err);
+    }
+  }
+
+  const lastfm = await lastfmSearchArtist(q).catch(() => []);
   const map = new Map<string, UnifiedArtist>();
-  for (const s of spotify) {
-    setSpotifyArtistHint(s.id, s.name);
-    map.set(s.name.toLowerCase(), {
-      name: s.name,
-      externalId: s.id,
-      spotifyId: s.id,
-      image: s.images?.[0]?.url,
-    });
+
+  for (const t of primaryArtists) {
+    const k = t.name.toLowerCase();
+    if (!map.has(k)) {
+      map.set(k, t);
+    }
   }
   for (const l of lastfm) {
     const k = l.name.toLowerCase();
@@ -127,14 +164,19 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
       map.set(k, { name: l.name, lastfmName: l.name, image: img });
     }
   }
-  for (const a of map.values()) {
-    if (!a.image) {
+  const topArtists = Array.from(map.values()).slice(0, 5);
+  await Promise.allSettled(
+    topArtists.map(async (a) => {
       try {
-        a.image = await deezerGetArtistImage(a.name);
-      } catch (e) {}
-    }
-  }
-  if (spotify.length === 0) {
+        const dzImg = await Promise.race([
+          deezerGetArtistImage(a.name),
+          new Promise<undefined>((r) => setTimeout(() => r(undefined), 1000)),
+        ]);
+        if (dzImg) a.image = dzImg;
+      } catch {}
+    }),
+  );
+  if (primaryArtists.length === 0) {
     try {
       const dz = await deezerSearchArtists(q, 10);
       for (const d of dz) {
@@ -163,67 +205,64 @@ export async function searchAlbum(
   q: string,
   artist?: string,
 ): Promise<UnifiedAlbum[]> {
-  try {
-    if (isSpotifyRateLimited()) {
-      throw new Error("Spotify rate limited (cooldown)");
-    }
-    const spotify = await spotifySearchAlbum(q, artist);
-    const map = new Map<string, UnifiedAlbum>();
-    for (const a of spotify) {
-      if (!a.id) continue; // Descarta itens sem spotifyId
-      // Descarta singles de 1 faixa da seção de Álbuns (eles pertencem à seção de Músicas)
-      if (a.album_type === "single" && (a.total_tracks === 1 || !a.total_tracks)) {
-        continue;
-      }
-      const artistName = a.artists?.[0]?.name || "";
-      setSpotifyAlbumHint(a.id, a.name, artistName);
-      setSpotifyArtistHint(a.artists?.[0]?.id, artistName);
-      const k = `${a.name}::${artistName}`.toLowerCase();
-      if (!map.has(k)) {
-        map.set(k, {
-          title: a.name,
-          artist: artistName,
-          externalId: a.id,
-          spotifyId: a.id,
-          year: a.release_date
-            ? parseInt(a.release_date.slice(0, 4), 10)
-            : undefined,
-          releaseDate: a.release_date || undefined,
-          image: a.images?.[0]?.url,
-          trackCount: a.total_tracks,
-          totalTracks: a.total_tracks,
-          albumType: mapExternalAlbumType(a.album_type, a.total_tracks),
-        });
-      }
-    }
-    return Array.from(map.values());
-  } catch (err: any) {
-    console.warn(`[searchAlbum] Erro ao buscar álbuns no Spotify, tentando Deezer:`, err.message);
+  if (canUseTidal()) {
     try {
-      const dzQuery = artist ? `${q} ${artist}` : q;
-      const dz = await deezerSearchAlbums(dzQuery, 10);
+      const query = artist ? `${q} ${artist}` : q;
+      const td = artist ? await tidalSearch(query, "interactive") : await getCachedTidalSearch(q);
       const map = new Map<string, UnifiedAlbum>();
-      for (const a of dz) {
-        if (!a?.id || !a?.title) continue;
-        if (a.record_type === "single" && a.nb_tracks === 1) continue;
-        const artistName = String(a.artist?.name || "");
-        const k = `${a.title}::${artistName}`.toLowerCase();
+      for (const a of td.albums) {
+        const albumType = mapExternalAlbumType(a.albumType, a.totalTracks);
+        if (albumType === "single" && (a.totalTracks === 1 || !a.totalTracks)) {
+          continue;
+        }
+        const tdId = `td:${a.id}`;
+        setTidalAlbumHint(tdId, a.title, a.artist);
+        if (a.artistId) setTidalArtistHint(`td:${a.artistId}`, a.artist);
+        const k = `${a.title}::${a.artist}`.toLowerCase();
         if (!map.has(k)) {
           map.set(k, {
-            title: String(a.title),
-            artist: artistName,
-            externalId: `dz:${a.id}`,
-            image: a.cover_xl || a.cover_big || a.cover_medium || undefined,
-            trackCount: typeof a.nb_tracks === "number" ? a.nb_tracks : undefined,
-            totalTracks: typeof a.nb_tracks === "number" ? a.nb_tracks : undefined,
-            albumType: mapExternalAlbumType(a.record_type, a.nb_tracks),
+            title: a.title,
+            artist: a.artist,
+            externalId: tdId,
+            year: a.releaseDate ? parseInt(a.releaseDate.slice(0, 4), 10) : undefined,
+            releaseDate: a.releaseDate,
+            image: a.image,
+            trackCount: a.totalTracks,
+            totalTracks: a.totalTracks,
+            albumType,
           });
         }
       }
       return Array.from(map.values());
-    } catch {
-      return [];
+    } catch (err: any) {
+      console.warn(`[searchAlbum] TIDAL falhou, tentando fallback:`, err?.message || err);
     }
+  }
+
+  try {
+    const dzQuery = artist ? `${q} ${artist}` : q;
+    const dz = await deezerSearchAlbums(dzQuery, 10);
+    const map = new Map<string, UnifiedAlbum>();
+    for (const a of dz) {
+      if (!a?.id || !a?.title) continue;
+      if (a.record_type === "single" && a.nb_tracks === 1) continue;
+      const artistName = String(a.artist?.name || "");
+      const k = `${a.title}::${artistName}`.toLowerCase();
+      if (!map.has(k)) {
+        map.set(k, {
+          title: String(a.title),
+          artist: artistName,
+          externalId: `dz:${a.id}`,
+          image: a.cover_xl || a.cover_big || a.cover_medium || undefined,
+          trackCount: typeof a.nb_tracks === "number" ? a.nb_tracks : undefined,
+          totalTracks: typeof a.nb_tracks === "number" ? a.nb_tracks : undefined,
+          albumType: mapExternalAlbumType(a.record_type, a.nb_tracks),
+        });
+      }
+    }
+    return Array.from(map.values());
+  } catch {
+    return [];
   }
 }
 
@@ -231,85 +270,76 @@ export async function searchTrack(
   q: string,
   artist?: string,
 ): Promise<UnifiedTrack[]> {
-  try {
-    if (isSpotifyRateLimited()) {
-      throw new Error("Spotify rate limited (cooldown)");
-    }
-    const spotify = await spotifySearchTrack(q, artist);
-    const map = new Map<string, UnifiedTrack>();
-    for (const t of spotify) {
-      if (!t.id) continue; // Descarta itens sem spotifyId
-      const artistName =
-        (t.artists || [])
-          .map((a: any) => a.name)
-          .filter(Boolean)
-          .join(", ") || "";
-      const k = `${t.name}::${artistName}`.toLowerCase();
-      if (!map.has(k)) {
-        map.set(k, {
-          title: t.name,
-          artist: artistName,
-          album: t.album?.name,
-          duration: Math.round((t.duration_ms || 0) / 1000),
-          isrc: t.external_ids?.isrc,
-          externalId: t.id,
-          spotifyId: t.id,
-          previewUrl: t.preview_url,
-          popularity: t.popularity,
-          albumImage: t.album?.images?.[0]?.url,
-        });
-      }
-    }
-    return Array.from(map.values());
-  } catch (err: any) {
-    console.warn(`[searchTrack] Erro ao buscar faixas no Spotify, tentando Deezer:`, err.message);
+  if (canUseTidal()) {
     try {
-      const dzQuery = artist ? `${q} ${artist}` : q;
-      const dz = await deezerSearchTracks(dzQuery, 10);
+      const query = artist ? `${q} ${artist}` : q;
+      const td = artist ? await tidalSearch(query, "interactive") : await getCachedTidalSearch(q);
       const map = new Map<string, UnifiedTrack>();
-      for (const t of dz) {
-        if (!t?.id || !t?.title) continue;
-        const artistName = String(t.artist?.name || "");
-        const k = `${t.title}::${artistName}`.toLowerCase();
+      for (const t of td.tracks) {
+        const k = `${t.title}::${t.artist}`.toLowerCase();
         if (!map.has(k)) {
           map.set(k, {
-            title: String(t.title),
-            artist: artistName,
-            album: t.album?.title ? String(t.album.title) : undefined,
-            duration: Number(t.duration) || undefined,
-            externalId: `dz:${t.id}`,
-            previewUrl: t.preview ? String(t.preview) : undefined,
-            albumImage:
-              t.album?.cover_xl ||
-              t.album?.cover_big ||
-              t.album?.cover_medium ||
-              undefined,
+            title: t.title,
+            artist: t.artist,
+            album: t.album,
+            duration: t.duration,
+            isrc: t.isrc,
+            externalId: `td:${t.id}`,
+            popularity: t.popularity,
+            albumImage: t.albumImage,
+            trackNumber: t.trackNumber,
+            discNumber: t.discNumber,
           });
         }
       }
       return Array.from(map.values());
-    } catch {
-      return [];
+    } catch (err: any) {
+      console.warn(`[searchTrack] TIDAL falhou, tentando fallback:`, err?.message || err);
     }
+  }
+
+  try {
+    const dzQuery = artist ? `${q} ${artist}` : q;
+    const dz = await deezerSearchTracks(dzQuery, 10);
+    const map = new Map<string, UnifiedTrack>();
+    for (const t of dz) {
+      if (!t?.id || !t?.title) continue;
+      const artistName = String(t.artist?.name || "");
+      const k = `${t.title}::${artistName}`.toLowerCase();
+      if (!map.has(k)) {
+        map.set(k, {
+          title: String(t.title),
+          artist: artistName,
+          album: t.album?.title ? String(t.album.title) : undefined,
+          duration: Number(t.duration) || undefined,
+          externalId: `dz:${t.id}`,
+          previewUrl: t.preview ? String(t.preview) : undefined,
+          albumImage:
+            t.album?.cover_xl ||
+            t.album?.cover_big ||
+            t.album?.cover_medium ||
+            undefined,
+        });
+      }
+    }
+    return Array.from(map.values());
+  } catch {
+    return [];
   }
 }
 
 export async function getAlbumTracks(
-  spotifyAlbumId: string,
+  albumExternalId: string,
 ): Promise<UnifiedTrack[]> {
-  const tracks = await spotifyGetAlbumTracks(spotifyAlbumId);
-  return tracks.map((t: any) => ({
-    title: t.name,
-    artist:
-      (t.artists || [])
-        .map((a: any) => a.name)
-        .filter(Boolean)
-        .join(", ") || "",
-    duration: Math.round((t.duration_ms || 0) / 1000),
-    isrc: t.external_ids?.isrc,
-    spotifyId: t.id,
-    trackNumber: t.track_number,
-    discNumber: t.disc_number ?? 1,
+  const cat = await getExternalAlbumCatalog(albumExternalId);
+  return cat.tracks.map((t) => ({
+    title: t.title,
+    artist: t.artist,
+    duration: t.duration,
+    isrc: t.isrc,
+    externalId: t.externalId,
+    trackNumber: t.trackNumber,
+    discNumber: t.discNumber ?? 1,
   }));
 }
 
@@ -317,7 +347,6 @@ export async function getRelatedArtists(
   name: string,
   _sid?: string,
 ): Promise<UnifiedArtist[]> {
-  // Prioriza Last.fm + Deezer (sem depender do endpoint deprecado do Spotify)
   try {
     const lf = await lastfmGetSimilarArtists(name, 30);
     if (lf.length > 0) {
@@ -339,7 +368,7 @@ export async function getRelatedArtists(
 
 export async function getTopTracks(
   name: string,
-  sid?: string,
+  _sid?: string,
 ): Promise<UnifiedTrack[]> {
   try {
     const found = await deezerSearchArtists(name, 3);
@@ -369,27 +398,11 @@ export async function getTopTracks(
     }
   } catch {}
 
-  if (sid) {
-    try {
-      const t = await spotifyGetArtistTopTracks(sid);
-      return t.map((t: any) => ({
-        title: t.name,
-        artist: t.artists?.[0]?.name || name,
-        album: t.album?.name,
-        duration: Math.round(t.duration_ms / 1000),
-        isrc: t.external_ids?.isrc,
-        spotifyId: t.id,
-        previewUrl: t.preview_url,
-        popularity: t.popularity,
-      }));
-    } catch (e) {}
-  }
   return [];
 }
 
 export interface ExternalArtistInfo {
   externalId: string;
-  spotifyId?: string;
   name: string;
   image?: string;
   genres?: string[];
@@ -397,7 +410,6 @@ export interface ExternalArtistInfo {
 
 export interface ExternalArtistAlbumItem {
   externalId: string;
-  spotifyId?: string;
   title: string;
   artist: string;
   artistExternalId?: string;
@@ -413,9 +425,13 @@ export interface ExternalArtistCatalog {
   albums: ExternalArtistAlbumItem[];
 }
 
+export interface ExternalArtistCatalogPage extends ExternalArtistCatalog {
+  nextCursor?: string | null;
+  hasMore: boolean;
+}
+
 export interface ExternalAlbumInfo {
   externalId: string;
-  spotifyId?: string;
   title: string;
   artist: string;
   artistExternalId?: string;
@@ -429,7 +445,6 @@ export interface ExternalAlbumInfo {
 
 export interface ExternalAlbumTrackItem {
   externalId: string;
-  spotifyId?: string;
   title: string;
   artist: string;
   duration?: number;
@@ -449,29 +464,30 @@ const externalCatalogCache = new Map<
   string,
   { expiresAt: number; value: unknown }
 >();
-const spotifyArtistNameHint = new Map<string, string>();
-const spotifyAlbumHint = new Map<string, { title: string; artist: string }>();
+const tidalArtistNameHint = new Map<string, string>();
+const tidalAlbumHint = new Map<string, { title: string; artist: string }>();
+const tidalArtistInfoCache = new Map<string, ExternalArtistInfo>();
 
-function setSpotifyArtistHint(id: string | undefined, name: string | undefined) {
-  if (!id || !name || id.startsWith("dz:")) return;
-  if (spotifyArtistNameHint.size >= 500) {
-    const first = spotifyArtistNameHint.keys().next().value;
-    if (first) spotifyArtistNameHint.delete(first);
+function setTidalArtistHint(id: string | undefined, name: string | undefined) {
+  if (!id || !name) return;
+  if (tidalArtistNameHint.size >= 500) {
+    const first = tidalArtistNameHint.keys().next().value;
+    if (first) tidalArtistNameHint.delete(first);
   }
-  spotifyArtistNameHint.set(id, name);
+  tidalArtistNameHint.set(id, name);
 }
 
-function setSpotifyAlbumHint(
+function setTidalAlbumHint(
   id: string | undefined,
   title: string | undefined,
   artist: string | undefined,
 ) {
-  if (!id || !title || id.startsWith("dz:")) return;
-  if (spotifyAlbumHint.size >= 500) {
-    const first = spotifyAlbumHint.keys().next().value;
-    if (first) spotifyAlbumHint.delete(first);
+  if (!id || !title) return;
+  if (tidalAlbumHint.size >= 500) {
+    const first = tidalAlbumHint.keys().next().value;
+    if (first) tidalAlbumHint.delete(first);
   }
-  spotifyAlbumHint.set(id, { title, artist: artist || "" });
+  tidalAlbumHint.set(id, { title, artist: artist || "" });
 }
 
 function getCachedCatalog<T>(key: string): T | undefined {
@@ -580,99 +596,142 @@ async function getDeezerArtistCatalog(
   return result;
 }
 
-export async function getExternalArtistCatalog(
-  externalId: string,
-): Promise<ExternalArtistCatalog> {
-  const cacheKey = `artist:${externalId}`;
-  const cached = getCachedCatalog<ExternalArtistCatalog>(cacheKey);
-  if (cached) return cached;
+async function getTidalArtistCatalogPage(
+  tdId: string,
+  originalExternalId: string,
+  cursor?: string,
+): Promise<ExternalArtistCatalogPage> {
+  let artistInfo = tidalArtistInfoCache.get(originalExternalId);
+  const pagePromise = tidalGetArtistAlbumsPage(
+    tdId,
+    cursor,
+    "interactive",
+    artistInfo?.name || tidalArtistNameHint.get(originalExternalId) || "",
+  );
 
-  if (externalId.startsWith("dz:")) {
-    const result = await getDeezerArtistCatalog(externalId.slice(3), externalId);
-    setCachedCatalog(cacheKey, result);
-    return result;
-  }
-
-  let spArtist: any;
-  try {
-    spArtist = await spotifyGetArtist(externalId);
-  } catch (err) {
-    const hintName = spotifyArtistNameHint.get(externalId);
-    if (hintName) {
-      const dzFound = await deezerSearchArtists(hintName, 1).catch(() => []);
-      const dzId = dzFound?.[0]?.id;
-      if (dzId) {
-        const result = await getDeezerArtistCatalog(
-          String(dzId),
-          `dz:${dzId}`,
-          hintName,
-        );
-        setCachedCatalog(cacheKey, result);
-        return result;
-      }
+  if (!artistInfo) {
+    const [tdArtist, page] = await Promise.all([
+      tidalGetArtist(tdId, "interactive"),
+      pagePromise,
+    ]);
+    const dzImage = await Promise.race([
+      deezerGetArtistImage(tdArtist.name).catch(() => undefined),
+      new Promise<undefined>((r) => setTimeout(() => r(undefined), 1000)),
+    ]);
+    artistInfo = {
+      externalId: originalExternalId,
+      name: tdArtist.name,
+      image: dzImage || tdArtist.image,
+    };
+    if (tidalArtistInfoCache.size >= 200) {
+      const first = tidalArtistInfoCache.keys().next().value;
+      if (first) tidalArtistInfoCache.delete(first);
     }
-    throw err;
-  }
-  let rawAlbums: any[] = [];
-  try {
-    rawAlbums = await spotifyGetAllArtistAlbums(externalId, 200);
-  } catch {
-    if (spArtist?.name) {
-      const dzFound = await deezerSearchArtists(spArtist.name, 1).catch(() => []);
-      const dzId = dzFound?.[0]?.id;
-      if (dzId) {
-        const dzAlbums = await deezerGetArtistAlbums(String(dzId), 100).catch(
-          () => [],
-        );
-        rawAlbums = dzAlbums.map((a: any) => ({
-          id: `dz:${a.id}`,
-          _isDeezer: true,
-          name: a.title,
-          artists: [{ id: externalId, name: spArtist.name }],
-          album_type: a.record_type,
-          release_date: a.release_date,
-          total_tracks: a.nb_tracks,
-          images: [
-            { url: a.cover_xl || a.cover_big || a.cover_medium || undefined },
-          ],
-        }));
-      }
-    }
-  }
+    tidalArtistInfoCache.set(originalExternalId, artistInfo);
+    setTidalArtistHint(originalExternalId, tdArtist.name);
 
-  const mappedAlbums: ExternalArtistAlbumItem[] = rawAlbums
-    .filter((a: any) => a?.id && a?.name)
-    .map((a: any) => {
-      const releaseDate = a.release_date ? String(a.release_date) : undefined;
-      const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : undefined;
-      const totalTracks =
-        typeof a.total_tracks === "number" ? a.total_tracks : undefined;
+    const mapped: ExternalArtistAlbumItem[] = page.albums.map((a) => {
+      const tdAlbId = `td:${a.id}`;
+      setTidalAlbumHint(tdAlbId, a.title, a.artist || artistInfo!.name);
       return {
-        externalId: String(a.id),
-        ...(a._isDeezer ? {} : { spotifyId: String(a.id) }),
-        title: String(a.name),
-        artist: a.artists?.[0]?.name || spArtist.name || "",
-        artistExternalId: externalId,
-        albumType: mapExternalAlbumType(a.album_type, totalTracks),
-        year: Number.isFinite(year) ? year : undefined,
-        releaseDate,
-        image: a.images?.[0]?.url,
-        totalTracks,
+        externalId: tdAlbId,
+        title: a.title,
+        artist: a.artist || artistInfo!.name,
+        artistExternalId: originalExternalId,
+        albumType: mapExternalAlbumType(a.albumType, a.totalTracks),
+        year: a.releaseDate ? parseInt(a.releaseDate.slice(0, 4), 10) : undefined,
+        releaseDate: a.releaseDate,
+        image: a.image,
+        totalTracks: a.totalTracks,
       };
     });
 
-  const result: ExternalArtistCatalog = {
-    artist: {
-      externalId,
-      spotifyId: spArtist.id || externalId,
-      name: spArtist.name,
-      image: spArtist.images?.[0]?.url,
-      genres: Array.isArray(spArtist.genres) ? spArtist.genres : undefined,
-    },
-    albums: deduplicateArtistAlbums(mappedAlbums),
+    return {
+      artist: artistInfo,
+      albums: deduplicateArtistAlbums(mapped),
+      nextCursor: page.nextCursor,
+      hasMore: page.hasMore,
+    };
+  }
+
+  const page = await pagePromise;
+  const mapped: ExternalArtistAlbumItem[] = page.albums.map((a) => {
+    const tdAlbId = `td:${a.id}`;
+    setTidalAlbumHint(tdAlbId, a.title, a.artist || artistInfo!.name);
+    return {
+      externalId: tdAlbId,
+      title: a.title,
+      artist: a.artist || artistInfo!.name,
+      artistExternalId: originalExternalId,
+      albumType: mapExternalAlbumType(a.albumType, a.totalTracks),
+      year: a.releaseDate ? parseInt(a.releaseDate.slice(0, 4), 10) : undefined,
+      releaseDate: a.releaseDate,
+      image: a.image,
+      totalTracks: a.totalTracks,
+    };
+  });
+
+  return {
+    artist: artistInfo,
+    albums: deduplicateArtistAlbums(mapped),
+    nextCursor: page.nextCursor,
+    hasMore: page.hasMore,
   };
-  setCachedCatalog(cacheKey, result);
-  return result;
+}
+
+export async function getExternalArtistCatalog(
+  externalId: string,
+  options?: { cursor?: string },
+): Promise<ExternalArtistCatalogPage> {
+  const cursor = options?.cursor?.trim() || undefined;
+  const cacheKey = `artist:${externalId}:${cursor || "first"}`;
+  const cached = getCachedCatalog<ExternalArtistCatalogPage>(cacheKey);
+  if (cached) return cached;
+
+  if (externalId.startsWith("td:")) {
+    try {
+      const result = await getTidalArtistCatalogPage(
+        externalId.slice(3),
+        externalId,
+        cursor,
+      );
+      setCachedCatalog(cacheKey, result);
+      return result;
+    } catch (err) {
+      const hintName =
+        tidalArtistInfoCache.get(externalId)?.name ||
+        tidalArtistNameHint.get(externalId);
+      if (hintName && !cursor) {
+        const dzFound = await deezerSearchArtists(hintName, 1).catch(() => []);
+        const dzId = dzFound?.[0]?.id;
+        if (dzId) {
+          const dzResult = await getDeezerArtistCatalog(
+            String(dzId),
+            `dz:${dzId}`,
+            hintName,
+          );
+          const page: ExternalArtistCatalogPage = {
+            ...dzResult,
+            nextCursor: null,
+            hasMore: false,
+          };
+          setCachedCatalog(cacheKey, page);
+          return page;
+        }
+      }
+      throw err;
+    }
+  }
+
+  const dzId = externalId.startsWith("dz:") ? externalId.slice(3) : externalId;
+  const dzResult = await getDeezerArtistCatalog(dzId, externalId);
+  const page: ExternalArtistCatalogPage = {
+    ...dzResult,
+    nextCursor: null,
+    hasMore: false,
+  };
+  setCachedCatalog(cacheKey, page);
+  return page;
 }
 
 async function enrichDeezerTracksIsrc(rawTracks: any[]): Promise<any[]> {
@@ -758,6 +817,40 @@ async function getDeezerAlbumCatalog(
   };
 }
 
+async function getTidalAlbumCatalog(
+  tdId: string,
+  originalExternalId: string,
+): Promise<ExternalAlbumCatalog> {
+  const { album, tracks } = await tidalGetAlbumWithTracks(tdId, "interactive");
+  const releaseDate = album.releaseDate || undefined;
+  const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : undefined;
+  const totalTracks = album.totalTracks ?? (tracks.length || undefined);
+
+  return {
+    album: {
+      externalId: originalExternalId,
+      title: album.title,
+      artist: album.artist,
+      artistExternalId: album.artistId ? `td:${album.artistId}` : undefined,
+      artistImage: album.artistImage,
+      albumType: mapExternalAlbumType(album.albumType, totalTracks),
+      year: Number.isFinite(year) ? year : undefined,
+      releaseDate,
+      image: album.image,
+      totalTracks,
+    },
+    tracks: tracks.map((t, idx) => ({
+      externalId: `td:${t.id || idx}`,
+      title: t.title,
+      artist: t.artist || album.artist,
+      duration: t.duration,
+      isrc: t.isrc,
+      trackNumber: t.trackNumber || idx + 1,
+      discNumber: t.discNumber || 1,
+    })),
+  };
+}
+
 export async function getExternalAlbumCatalog(
   externalId: string,
 ): Promise<ExternalAlbumCatalog> {
@@ -765,84 +858,29 @@ export async function getExternalAlbumCatalog(
   const cached = getCachedCatalog<ExternalAlbumCatalog>(cacheKey);
   if (cached) return cached;
 
-  if (externalId.startsWith("dz:")) {
-    const result = await getDeezerAlbumCatalog(externalId.slice(3), externalId);
-    setCachedCatalog(cacheKey, result);
-    return result;
-  }
-
-  let spAlbum: any;
-  let spTracks: any[];
-  try {
-    [spAlbum, spTracks] = await Promise.all([
-      spotifyGetAlbum(externalId),
-      spotifyGetAlbumTracks(externalId),
-    ]);
-  } catch (err) {
-    const hint = spotifyAlbumHint.get(externalId);
-    if (hint) {
-      const dzQuery = `${hint.title} ${hint.artist}`.trim();
-      const dzFound = await deezerSearchAlbums(dzQuery, 5).catch(() => []);
-      const dzId = dzFound?.[0]?.id;
-      if (dzId) {
-        const result = await getDeezerAlbumCatalog(String(dzId), `dz:${dzId}`);
-        setCachedCatalog(cacheKey, result);
-        return result;
-      }
-    }
-    throw err;
-  }
-  const artistExternalId = spAlbum.artists?.[0]?.id || undefined;
-  const artistName = String(spAlbum.artists?.[0]?.name || "");
-  let artistImage: string | undefined;
-  if (artistExternalId) {
+  if (externalId.startsWith("td:")) {
     try {
-      const spArtist = await spotifyGetArtist(artistExternalId);
-      artistImage = spArtist?.images?.[0]?.url || undefined;
-    } catch {}
+      const result = await getTidalAlbumCatalog(externalId.slice(3), externalId);
+      setCachedCatalog(cacheKey, result);
+      return result;
+    } catch (err) {
+      const hint = tidalAlbumHint.get(externalId);
+      if (hint) {
+        const dzQuery = `${hint.title} ${hint.artist}`.trim();
+        const dzFound = await deezerSearchAlbums(dzQuery, 5).catch(() => []);
+        const dzId = dzFound?.[0]?.id;
+        if (dzId) {
+          const result = await getDeezerAlbumCatalog(String(dzId), `dz:${dzId}`);
+          setCachedCatalog(cacheKey, result);
+          return result;
+        }
+      }
+      throw err;
+    }
   }
-  if (!artistImage && artistName) {
-    artistImage = await deezerGetArtistImage(artistName).catch(() => undefined);
-  }
-  const releaseDate = spAlbum?.release_date
-    ? String(spAlbum.release_date)
-    : undefined;
-  const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : undefined;
-  const totalTracks =
-    typeof spAlbum?.total_tracks === "number"
-      ? spAlbum.total_tracks
-      : spTracks.length || undefined;
 
-  const result: ExternalAlbumCatalog = {
-    album: {
-      externalId,
-      spotifyId: spAlbum.id || externalId,
-      title: String(spAlbum.name || ""),
-      artist: artistName,
-      artistExternalId,
-      artistImage,
-      albumType: mapExternalAlbumType(spAlbum.album_type, totalTracks),
-      year: Number.isFinite(year) ? year : undefined,
-      releaseDate,
-      image: spAlbum.images?.[0]?.url,
-      totalTracks,
-    },
-    tracks: spTracks.map((t: any, idx: number) => ({
-      externalId: String(t.id || idx),
-      spotifyId: t.id ? String(t.id) : undefined,
-      title: String(t.name || ""),
-      artist:
-        (t.artists || [])
-          .map((a: any) => a.name)
-          .filter(Boolean)
-          .join(", ") ||
-        String(spAlbum.artists?.[0]?.name || ""),
-      duration: Math.round((t.duration_ms || 0) / 1000) || undefined,
-      isrc: t.external_ids?.isrc || undefined,
-      trackNumber: Number(t.track_number) || idx + 1,
-      discNumber: Number(t.disc_number) || 1,
-    })),
-  };
+  const dzId = externalId.startsWith("dz:") ? externalId.slice(3) : externalId;
+  const result = await getDeezerAlbumCatalog(dzId, externalId);
   setCachedCatalog(cacheKey, result);
   return result;
 }

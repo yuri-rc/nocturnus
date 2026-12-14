@@ -5,10 +5,13 @@ import {
   nowSeconds,
 } from "../../infrastructure/database/client.js";
 import {
+  isArtistReleaseSyncRunning,
   isoDateDaysAgo,
   isReleaseSyncRunning,
   syncReleases,
+  syncSingleArtistReleases,
 } from "../../core/services/releaseSyncService.js";
+import { TidalRateLimitError } from "../../infrastructure/providers/tidal.js";
 import { upsertTrackJob } from "./downloads.js";
 
 type TrackJobStatus = "idle" | "pending" | "running" | "completed" | "failed";
@@ -232,6 +235,39 @@ export async function releaseRoutes(app: FastifyInstance) {
           .send({ error: "Release sync already in progress" });
       }
       return rep.code(500).send({ error: err?.message || "Sync failed" });
+    }
+  });
+
+  app.post("/sync/:artistId", async (req, rep) => {
+    const { artistId } = req.params as { artistId: string };
+    const id = String(artistId || "").trim();
+    if (!id) {
+      return rep.code(400).send({ error: "artistId is required" });
+    }
+    if (isArtistReleaseSyncRunning(id)) {
+      return rep
+        .code(409)
+        .send({ error: "Artist release sync already in progress" });
+    }
+    try {
+      const result = await syncSingleArtistReleases(getDb(), id);
+      return rep.code(200).send(result);
+    } catch (err: any) {
+      if (err?.message === "ARTIST_NOT_FOUND") {
+        return rep.code(404).send({ error: "Artist not found" });
+      }
+      if (err?.message === "ARTIST_SYNC_IN_PROGRESS") {
+        return rep
+          .code(409)
+          .send({ error: "Artist release sync already in progress" });
+      }
+      if (err instanceof TidalRateLimitError || String(err?.message).includes("429")) {
+        return rep.code(429).send({
+          error: "RATE_LIMITED",
+          retryAfterSec: err instanceof TidalRateLimitError ? err.retryAfterSec : 60,
+        });
+      }
+      return rep.code(500).send({ error: err?.message || "Artist sync failed" });
     }
   });
 

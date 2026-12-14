@@ -392,7 +392,6 @@ export function Player() {
       trackNumber: 1,
       fileSize: null,
       bitrate: null,
-      spotifyId: null,
       deezerId: null,
       isrc: null,
       popularity: null,

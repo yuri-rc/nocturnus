@@ -29,7 +29,6 @@ data class Track(
     @SerializedName("duration") val duration: Double? = null,
     @SerializedName("fileSize") val fileSize: Long? = null,
     @SerializedName("bitrate") val bitrate: Int? = null,
-    @SerializedName("spotifyId") val spotifyId: String? = null,
     @SerializedName("deezerId") val deezerId: String? = null,
     @SerializedName("isrc") val isrc: String? = null,
     @SerializedName("popularity") val popularity: Int? = null,
@@ -135,7 +134,6 @@ sealed class SearchItem {
     data class ArtistItem(
         val id: String? = null,
         val externalId: String? = null,
-        val spotifyId: String? = null,
         val name: String,
         val image: String?,
         val local: Boolean,
@@ -148,7 +146,6 @@ sealed class SearchItem {
         val artist: String,
         val cover: String?,
         val externalId: String? = null,
-        val spotifyId: String?,
         val albumType: String? = null,
         val totalTracks: Int? = null,
         val releaseDate: String? = null,
@@ -165,7 +162,6 @@ sealed class SearchItem {
         val album: String?,
         val cover: String?,
         val externalId: String? = null,
-        val spotifyId: String? = null,
         val isrc: String?,
         val duration: Double?,
         val albumId: String?,
@@ -197,14 +193,12 @@ data class SearchResponsePayload(
 
 data class ExternalArtistInfo(
     @SerializedName("externalId") val externalId: String,
-    @SerializedName("spotifyId") val spotifyId: String? = null,
     @SerializedName("name") val name: String,
     @SerializedName("image") val image: String? = null,
 )
 
 data class ExternalArtistAlbum(
     @SerializedName("externalId") val externalId: String,
-    @SerializedName("spotifyId") val spotifyId: String? = null,
     @SerializedName("title") val title: String,
     @SerializedName("artist") val artist: String,
     @SerializedName("artistExternalId") val artistExternalId: String? = null,
@@ -220,11 +214,20 @@ data class ExternalArtistAlbum(
 data class ExternalArtistDetail(
     @SerializedName("artist") val artist: ExternalArtistInfo,
     @SerializedName("albums") val albums: List<ExternalArtistAlbum> = emptyList(),
+    @SerializedName("nextCursor") val nextCursor: String? = null,
+    @SerializedName("hasMore") val hasMore: Boolean = false,
+)
+
+data class ArtistReleaseSyncResponse(
+    @SerializedName("artistId") val artistId: String,
+    @SerializedName("artistName") val artistName: String,
+    @SerializedName("provider") val provider: String,
+    @SerializedName("insertedReleases") val insertedReleases: Int,
+    @SerializedName("checkedAt") val checkedAt: Long,
 )
 
 data class ExternalAlbumInfo(
     @SerializedName("externalId") val externalId: String,
-    @SerializedName("spotifyId") val spotifyId: String? = null,
     @SerializedName("title") val title: String,
     @SerializedName("artist") val artist: String,
     @SerializedName("artistExternalId") val artistExternalId: String? = null,
@@ -240,7 +243,6 @@ data class ExternalAlbumInfo(
 
 data class ExternalAlbumTrack(
     @SerializedName("externalId") val externalId: String,
-    @SerializedName("spotifyId") val spotifyId: String? = null,
     @SerializedName("title") val title: String,
     @SerializedName("artist") val artist: String,
     @SerializedName("duration") val duration: Double? = null,

@@ -4,7 +4,6 @@ import path from 'path';
 import { config } from '../../config/index.js';
 import {
   deezerGetArtistImage,
-  spotifySearchArtist,
 } from '../../infrastructure/providers/index.js';
 import {
   RetrospectivePayload,
@@ -1034,11 +1033,7 @@ export class RetrospectiveService {
       pending.map(async (artist) => {
         const artistId = artist.artistId!;
         try {
-          let artistImgUrl = await withTimeout(deezerGetArtistImage(artist.name), 2500);
-          if (!artistImgUrl) {
-            const sp = await withTimeout(spotifySearchArtist(artist.name), 2500);
-            artistImgUrl = sp?.[0]?.images?.[0]?.url || null;
-          }
+          const artistImgUrl = await withTimeout(deezerGetArtistImage(artist.name), 2500);
           if (!artistImgUrl) return;
 
           const res = await fetch(artistImgUrl, { signal: AbortSignal.timeout(2500) });
