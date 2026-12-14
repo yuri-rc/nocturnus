@@ -102,8 +102,11 @@ export function promoteTrackToLibrary(trackId: string): void {
   }
 }
 
-export function getBlockedArtists(userId: string): BlockedArtistRow[] {
-  const db = getDb();
+export function getBlockedArtists(
+  userId: string,
+  dbOverride?: ReturnType<typeof getDb>,
+): BlockedArtistRow[] {
+  const db = dbOverride ?? getDb();
   return db
     .prepare(
       `SELECT user_id, artist_name_norm, artist_name, mbid, deezer_id, created_at
@@ -114,12 +117,15 @@ export function getBlockedArtists(userId: string): BlockedArtistRow[] {
     .all(userId) as BlockedArtistRow[];
 }
 
-function getBlockedSet(userId: string): {
+function getBlockedSet(
+  userId: string,
+  dbOverride?: ReturnType<typeof getDb>,
+): {
   norms: Set<string>;
   mbids: Set<string>;
   deezerIds: Set<number>;
 } {
-  const rows = getBlockedArtists(userId);
+  const rows = getBlockedArtists(userId, dbOverride);
   const norms = new Set<string>();
   const mbids = new Set<string>();
   const deezerIds = new Set<number>();
@@ -1220,47 +1226,156 @@ function stripInternalAutoplayFields(row: AutoplayTrackRow): Record<string, any>
   return clean;
 }
 
+const AUTOPLAY_MAX_SEEDS = 100;
+const AUTOPLAY_MAX_EXCLUDE = 5000;
+const AUTOPLAY_MAX_SEED_ARTISTS = 15;
+const AUTOPLAY_MAX_PER_ARTIST = 2;
+const AUTOPLAY_WARMUP_MAX_PER_REQ = 3;
+const AUTOPLAY_SQL_CHUNK = 500;
+
 export function getAutoplayTracks(
   userId: string,
-  seedTrackId: string,
+  seedTrackIdsInput: string | string[],
   excludeIds: string[] = [],
   limit = 10,
+  dbOverride?: ReturnType<typeof getDb>,
 ): Array<Record<string, any>> {
-  const db = getDb();
+  const db = dbOverride ?? getDb();
   const safeLimit = Math.max(1, Math.min(20, Math.floor(Number(limit) || 10)));
 
-  const excludeSet = new Set(
-    excludeIds
-      .slice(0, 50)
-      .map((id) => String(id || "").trim())
-      .filter(Boolean),
-  );
-  excludeSet.add(seedTrackId);
+  const rawSeeds = Array.isArray(seedTrackIdsInput)
+    ? seedTrackIdsInput
+    : [seedTrackIdsInput];
+  const seedTrackIds: string[] = [];
+  const seedTrackIdSet = new Set<string>();
+  for (const raw of rawSeeds) {
+    const id = String(raw || "").trim();
+    if (!id || seedTrackIdSet.has(id)) continue;
+    seedTrackIdSet.add(id);
+    seedTrackIds.push(id);
+    if (seedTrackIds.length >= AUTOPLAY_MAX_SEEDS) break;
+  }
 
-  const seed = db
-    .prepare(
-      `SELECT t.id, t.album_id, COALESCE(t.artist_name, ar.name) AS artist_name,
-              ar.id AS artist_id
-       FROM tracks t
-       LEFT JOIN albums al ON al.id = t.album_id
-       LEFT JOIN artists ar ON ar.id = al.artist_id
-       WHERE t.id = ?`,
-    )
-    .get(seedTrackId) as
-    | {
-        id: string;
-        album_id: string | null;
-        artist_name: string | null;
-        artist_id: string | null;
+  if (seedTrackIds.length === 0) {
+    return [];
+  }
+
+  const cleanExclude: string[] = [];
+  const excludeSet = new Set<string>();
+  for (const raw of excludeIds) {
+    const id = String(raw || "").trim();
+    if (!id || excludeSet.has(id)) continue;
+    excludeSet.add(id);
+    cleanExclude.push(id);
+    if (cleanExclude.length >= AUTOPLAY_MAX_EXCLUDE) break;
+  }
+  for (const sid of seedTrackIds) {
+    excludeSet.add(sid);
+  }
+
+  // Montar excludeTrackKeys em chunks de 500 para deduplicar versões deluxe/coletâneas
+  const excludeTrackKeys = new Set<string>();
+  const allExcludedIds = Array.from(excludeSet);
+  for (let i = 0; i < allExcludedIds.length; i += AUTOPLAY_SQL_CHUNK) {
+    const chunk = allExcludedIds.slice(i, i + AUTOPLAY_SQL_CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = db
+      .prepare(
+        `SELECT t.title, COALESCE(t.artist_name, ar.name) AS artist_name
+         FROM tracks t
+         LEFT JOIN albums al ON al.id = t.album_id
+         LEFT JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.id IN (${placeholders})`,
+      )
+      .all(...chunk) as Array<{ title: string | null; artist_name: string | null }>;
+    for (const r of rows) {
+      const key = normalizeTrackKey(r.artist_name || "", r.title || "");
+      if (key) excludeTrackKeys.add(key);
+    }
+  }
+
+  // Extrair perfil do contexto original (seedTrackIds) em lote
+  interface SeedArtistProfile {
+    artistNorm: string;
+    artistName: string;
+    artistId: string | null;
+    count: number;
+    weight: number;
+    albumIds: Set<string>;
+  }
+  const seedArtistMap = new Map<string, SeedArtistProfile>();
+  const seedAlbumIds = new Set<string>();
+
+  for (let i = 0; i < seedTrackIds.length; i += AUTOPLAY_SQL_CHUNK) {
+    const chunk = seedTrackIds.slice(i, i + AUTOPLAY_SQL_CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const seedRows = db
+      .prepare(
+        `SELECT t.id, t.album_id, COALESCE(t.artist_name, ar.name) AS artist_name,
+                ar.id AS artist_id
+         FROM tracks t
+         LEFT JOIN albums al ON al.id = t.album_id
+         LEFT JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.id IN (${placeholders})`,
+      )
+      .all(...chunk) as Array<{
+      id: string;
+      album_id: string | null;
+      artist_name: string | null;
+      artist_id: string | null;
+    }>;
+
+    for (const row of seedRows) {
+      if (row.album_id) seedAlbumIds.add(row.album_id);
+      const artistName = row.artist_name?.trim() || "";
+      const artistNorm = normalizeArtistName(artistName);
+      if (!artistNorm) continue;
+
+      let entry = seedArtistMap.get(artistNorm);
+      if (!entry) {
+        entry = {
+          artistNorm,
+          artistName,
+          artistId: row.artist_id || null,
+          count: 0,
+          weight: 0,
+          albumIds: new Set<string>(),
+        };
+        seedArtistMap.set(artistNorm, entry);
       }
-    | undefined;
+      entry.count += 1;
+      if (!entry.artistId && row.artist_id) {
+        entry.artistId = row.artist_id;
+      }
+      if (row.album_id) {
+        entry.albumIds.add(row.album_id);
+      }
+    }
+  }
 
-  const blocked = getBlockedSet(userId);
+  // Calcular pesos sqrt(count), selecionar top 15 e normalizar soma = 1.0
+  const seedArtistsAll = Array.from(seedArtistMap.values()).map((a) => ({
+    ...a,
+    weight: Math.sqrt(a.count),
+  }));
+  seedArtistsAll.sort((a, b) => b.weight - a.weight);
+  const topSeedArtists = seedArtistsAll.slice(0, AUTOPLAY_MAX_SEED_ARTISTS);
+  const weightSum = topSeedArtists.reduce((acc, a) => acc + a.weight, 0);
+  if (weightSum > 0) {
+    for (const a of topSeedArtists) {
+      a.weight = a.weight / weightSum;
+    }
+  }
+
+  const blocked = getBlockedSet(userId, db);
   const picked: AutoplayTrackRow[] = [];
   const pickedIds = new Set<string>();
+  const perArtistCount = new Map<string, number>();
 
   const isEligible = (row: AutoplayTrackRow): boolean => {
     if (!row.id || excludeSet.has(row.id) || pickedIds.has(row.id)) return false;
+    const key = normalizeTrackKey(row.artist_name || "", row.title || "");
+    if (key && excludeTrackKeys.has(key)) return false;
     if (
       isArtistBlocked(
         blocked,
@@ -1274,6 +1389,17 @@ export function getAutoplayTracks(
     return true;
   };
 
+  const acceptRow = (row: AutoplayTrackRow) => {
+    picked.push(row);
+    pickedIds.add(row.id);
+    const key = normalizeTrackKey(row.artist_name || "", row.title || "");
+    if (key) excludeTrackKeys.add(key);
+    const norm = normalizeArtistName(row.artist_name || "");
+    if (norm) {
+      perArtistCount.set(norm, (perArtistCount.get(norm) ?? 0) + 1);
+    }
+  };
+
   const baseSelect = `
     SELECT t.*, al.title AS album_title,
            COALESCE(t.artist_name, ar.name) AS artist_name,
@@ -1285,21 +1411,20 @@ export function getAutoplayTracks(
     LEFT JOIN artists ar ON ar.id = al.artist_id
   `;
 
-  const seedArtistName = seed?.artist_name?.trim() || "";
-  const seedArtistNorm = normalizeArtistName(seedArtistName);
-
-  // Nível 1: Faixas de artistas similares na biblioteca (cache em artist_similarities)
-  if (seedArtistNorm) {
+  // Nível 1: Artistas similares ao contexto inteiro (cache artist_similarities)
+  if (topSeedArtists.length > 0) {
     const minFetchedAt = nowSeconds() - SIMILARITY_CACHE_TTL_SECONDS;
-    const cachedSimilar = db
+    const seedNorms = topSeedArtists.map((s) => s.artistNorm);
+    const placeholders = seedNorms.map(() => "?").join(", ");
+    const cachedSimilarRows = db
       .prepare(
-        `SELECT target_artist_norm, target_name, target_mbid, target_deezer_id, match_score
+        `SELECT source_artist_norm, target_artist_norm, target_name, target_mbid, target_deezer_id, match_score
          FROM artist_similarities
-         WHERE source_artist_norm = ? AND fetched_at >= ?
-         ORDER BY match_score DESC
-         LIMIT 40`,
+         WHERE source_artist_norm IN (${placeholders}) AND fetched_at >= ?
+         ORDER BY match_score DESC`,
       )
-      .all(seedArtistNorm, minFetchedAt) as Array<{
+      .all(...seedNorms, minFetchedAt) as Array<{
+      source_artist_norm: string;
       target_artist_norm: string;
       target_name: string;
       target_mbid: string | null;
@@ -1307,113 +1432,206 @@ export function getAutoplayTracks(
       match_score: number;
     }>;
 
-    if (cachedSimilar.length === 0) {
-      // Aquecimento assíncrono em background sem travar o autoplay atual
-      void getSimilarArtistsCached(
-        seedArtistName,
-        seed?.artist_id || undefined,
-        40,
-      ).catch(() => {});
-    } else {
-      const similarScoreMap = new Map<string, number>();
-      for (const sim of cachedSimilar) {
+    const seedsWithCache = new Set(
+      cachedSimilarRows.map((r) => r.source_artist_norm),
+    );
+    const seedByNorm = new Map(topSeedArtists.map((s) => [s.artistNorm, s]));
+
+    // Aquecimento assíncrono em background (máx 3 artistas sem cache válido por req)
+    if (!dbOverride) {
+      let warmupCount = 0;
+      for (const s of topSeedArtists) {
+        if (warmupCount >= AUTOPLAY_WARMUP_MAX_PER_REQ) break;
+        if (!seedsWithCache.has(s.artistNorm)) {
+          warmupCount += 1;
+          void getSimilarArtistsCached(
+            s.artistName,
+            s.artistId || undefined,
+            40,
+          ).catch(() => {});
+        }
+      }
+    }
+
+    if (cachedSimilarRows.length > 0) {
+      const aggMap = new Map<
+        string,
+        { rawScore: number; matchedSeeds: Set<string> }
+      >();
+
+      for (const sim of cachedSimilarRows) {
         if (
-          !isArtistBlocked(
+          isArtistBlocked(
             blocked,
             sim.target_name,
             sim.target_mbid,
             sim.target_deezer_id,
           )
         ) {
-          similarScoreMap.set(sim.target_artist_norm, sim.match_score);
+          continue;
+        }
+        const sourceSeed = seedByNorm.get(sim.source_artist_norm);
+        if (!sourceSeed) continue;
+
+        let agg = aggMap.get(sim.target_artist_norm);
+        if (!agg) {
+          agg = { rawScore: 0, matchedSeeds: new Set<string>() };
+          aggMap.set(sim.target_artist_norm, agg);
+        }
+        agg.rawScore += sim.match_score * sourceSeed.weight;
+        agg.matchedSeeds.add(sim.source_artist_norm);
+      }
+
+      const similarScoreMap = new Map<string, number>();
+      const singleSeedArtist = topSeedArtists.length === 1;
+      for (const [targetNorm, agg] of aggMap.entries()) {
+        if (singleSeedArtist && seedByNorm.has(targetNorm)) {
+          continue; // Artista único entra no Nível 2
+        }
+        const intersectionBonus = 1 + 0.35 * (agg.matchedSeeds.size - 1);
+        let finalScore = agg.rawScore * intersectionBonus;
+        if (!singleSeedArtist && seedByNorm.has(targetNorm)) {
+          finalScore *= 0.6; // Prioriza descoberta antes de repetir artistas já na semente
+        }
+        if (finalScore > 0) {
+          similarScoreMap.set(targetNorm, finalScore);
         }
       }
 
       if (similarScoreMap.size > 0) {
+        const now = nowSeconds();
         const candidates = db
           .prepare(
             `${baseSelect}
-             WHERE t.origin = 'library' AND t.file_path IS NOT NULL
+             WHERE t.file_path IS NOT NULL
              ORDER BY COALESCE(t.last_played_at, 0) ASC, RANDOM()`,
           )
           .all() as AutoplayTrackRow[];
 
-        const matched = candidates
+        const scored = candidates
           .filter((row) => {
             if (!isEligible(row)) return false;
             const norm = normalizeArtistName(row.artist_name || "");
             return similarScoreMap.has(norm);
           })
-          .sort((a, b) => {
-            const playDiff =
-              (a.last_played_at ?? 0) - (b.last_played_at ?? 0);
-            if (playDiff !== 0) return playDiff;
-            const scoreA =
-              similarScoreMap.get(normalizeArtistName(a.artist_name || "")) ?? 0;
-            const scoreB =
-              similarScoreMap.get(normalizeArtistName(b.artist_name || "")) ?? 0;
-            return scoreB - scoreA;
-          });
+          .map((row) => {
+            const norm = normalizeArtistName(row.artist_name || "");
+            const baseScore = similarScoreMap.get(norm) ?? 0;
+            const lastPlayed = row.last_played_at ?? 0;
+            const ageDays = lastPlayed > 0 ? Math.max(0, (now - lastPlayed) / 86400) : 999;
+            const freshness = lastPlayed === 0 ? 1.0 : Math.min(1.0, 0.4 + (ageDays / 30) * 0.6);
+            const jitter = 0.88 + Math.random() * 0.24;
+            return {
+              row,
+              rankScore: baseScore * freshness * jitter,
+            };
+          })
+          .sort((a, b) => b.rankScore - a.rankScore);
 
-        const perArtistCount = new Map<string, number>();
-        for (const row of matched) {
+        for (const item of scored) {
           if (picked.length >= safeLimit) break;
-          const norm = normalizeArtistName(row.artist_name || "");
+          if (!isEligible(item.row)) continue;
+          const norm = normalizeArtistName(item.row.artist_name || "");
           const count = perArtistCount.get(norm) ?? 0;
-          if (count >= 2) continue;
-          perArtistCount.set(norm, count + 1);
-          picked.push(row);
-          pickedIds.add(row.id);
+          if (count >= AUTOPLAY_MAX_PER_ARTIST) continue;
+          acceptRow(item.row);
         }
       }
     }
   }
 
-  // Nível 2: Outras faixas do mesmo artista (preferindo álbuns diferentes da seed)
-  if (picked.length < safeLimit && seedArtistNorm) {
-    const sameArtistRows = db
-      .prepare(
-        `${baseSelect}
-         WHERE t.origin = 'library'
-           AND t.file_path IS NOT NULL
-           AND (ar.id = ? OR LOWER(COALESCE(t.artist_name, ar.name)) = LOWER(?))
-         ORDER BY CASE WHEN COALESCE(t.album_id, '') != ? THEN 0 ELSE 1 END,
-                  COALESCE(t.last_played_at, 0) ASC,
-                  RANDOM()
-         LIMIT ?`,
-      )
-      .all(
-        seed?.artist_id || "",
-        seedArtistName,
-        seed?.album_id || "",
-        safeLimit * 3,
-      ) as AutoplayTrackRow[];
+  // Nível 2: Outras faixas dos próprios artistas do contexto original
+  if (picked.length < safeLimit && seedArtistsAll.length > 0) {
+    const artistIds = seedArtistsAll
+      .map((a) => a.artistId)
+      .filter((id): id is string => Boolean(id));
+    const artistNamesLower = seedArtistsAll.map((a) =>
+      a.artistName.toLowerCase(),
+    );
 
-    for (const row of sameArtistRows) {
-      if (picked.length >= safeLimit) break;
-      if (!isEligible(row)) continue;
-      picked.push(row);
-      pickedIds.add(row.id);
+    const conditions: string[] = [];
+    const params: any[] = [];
+    if (artistIds.length > 0) {
+      conditions.push(`ar.id IN (${artistIds.map(() => "?").join(", ")})`);
+      params.push(...artistIds);
+    }
+    if (artistNamesLower.length > 0) {
+      conditions.push(
+        `LOWER(COALESCE(t.artist_name, ar.name)) IN (${artistNamesLower.map(() => "?").join(", ")})`,
+      );
+      params.push(...artistNamesLower);
+    }
+
+    if (conditions.length > 0) {
+      const sameArtistRows = db
+        .prepare(
+          `${baseSelect}
+           WHERE t.file_path IS NOT NULL
+             AND (${conditions.join(" OR ")})
+           ORDER BY COALESCE(t.last_played_at, 0) ASC, RANDOM()`,
+        )
+        .all(...params) as AutoplayTrackRow[];
+
+      // Priorizar álbuns fora de seedAlbumIds
+      sameArtistRows.sort((a, b) => {
+        const aInSeed = a.album_id && seedAlbumIds.has(a.album_id) ? 1 : 0;
+        const bInSeed = b.album_id && seedAlbumIds.has(b.album_id) ? 1 : 0;
+        if (aInSeed !== bInSeed) return aInSeed - bInSeed;
+        return (a.last_played_at ?? 0) - (b.last_played_at ?? 0);
+      });
+
+      const enforcePerArtistCap = seedArtistsAll.length > 1;
+      if (enforcePerArtistCap) {
+        for (const row of sameArtistRows) {
+          if (picked.length >= safeLimit) break;
+          if (!isEligible(row)) continue;
+          const norm = normalizeArtistName(row.artist_name || "");
+          if ((perArtistCount.get(norm) ?? 0) >= AUTOPLAY_MAX_PER_ARTIST) continue;
+          acceptRow(row);
+        }
+      }
+
+      // Relaxar teto se ainda faltarem faixas
+      if (picked.length < safeLimit) {
+        for (const row of sameArtistRows) {
+          if (picked.length >= safeLimit) break;
+          if (!isEligible(row)) continue;
+          acceptRow(row);
+        }
+      }
     }
   }
 
-  // Nível 3: Fallback aleatório da biblioteca (não bloqueadas e fora de exclude)
+  // Nível 3: Fallback de biblioteca local (não bloqueadas, fora de excludeSet e excludeTrackKeys)
   if (picked.length < safeLimit) {
     const fallbackRows = db
       .prepare(
         `${baseSelect}
-         WHERE t.origin = 'library' AND t.file_path IS NOT NULL
+         WHERE t.file_path IS NOT NULL
          ORDER BY COALESCE(t.last_played_at, 0) ASC, RANDOM()
          LIMIT ?`,
       )
-      .all(safeLimit * 6 + excludeSet.size) as AutoplayTrackRow[];
+      .all(safeLimit * 10 + excludeSet.size) as AutoplayTrackRow[];
 
     for (const row of fallbackRows) {
       if (picked.length >= safeLimit) break;
       if (!isEligible(row)) continue;
-      picked.push(row);
-      pickedIds.add(row.id);
+      const norm = normalizeArtistName(row.artist_name || "");
+      if ((perArtistCount.get(norm) ?? 0) >= AUTOPLAY_MAX_PER_ARTIST) continue;
+      acceptRow(row);
     }
+
+    if (picked.length < safeLimit) {
+      for (const row of fallbackRows) {
+        if (picked.length >= safeLimit) break;
+        if (!isEligible(row)) continue;
+        acceptRow(row);
+      }
+    }
+  }
+
+  if (picked.length === 0) {
+    return [];
   }
 
   return interleaveByArtist(picked, (t) =>
