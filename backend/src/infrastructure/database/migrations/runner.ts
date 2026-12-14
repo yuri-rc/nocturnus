@@ -15,6 +15,7 @@ import { migration013 } from "./013_tracks_disc_number.js";
 import { migration014 } from "./014_tracks_shared_file_path.js";
 import { migration015 } from "./015_personal_library.js";
 import { migration016 } from "./016_artist_external_ids_last_checked.js";
+import { migration017 } from "./017_persistent_external_catalog.js";
 
 const migrations = [
   migration001,
@@ -33,6 +34,7 @@ const migrations = [
   migration014,
   migration015,
   migration016,
+  migration017,
 ];
 
 export function runMigrations(): void {

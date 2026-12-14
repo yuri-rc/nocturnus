@@ -100,6 +100,18 @@
     }
   }
 
+  .search-item-external {
+    .nocturnus-card-cover,
+    .nocturnus-card-cover-placeholder {
+      opacity: 0.45;
+      filter: saturate(0.35);
+    }
+
+    .nocturnus-card-title {
+      color: #888888;
+    }
+  }
+
   .nocturnus-card .actions {
     display: flex;
     gap: 6px;

@@ -52,13 +52,16 @@ fun TrackRow(
     isDownloading: Boolean = false,
     downloadProgress: Float? = null,
     enabled: Boolean = true,
+    serverDownloadStatus: String? = null,
+    isSubmittingServerDownload: Boolean = false,
+    onServerDownloadClick: (() -> Unit)? = null,
     onMoreClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    val mutedModifier = if (enabled) Modifier else Modifier.alpha(0.5f)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .alpha(if (enabled) 1f else 0.4f)
             .clip(RoundedCornerShape(12.dp))
             .background(if (isActive) BrandPink.copy(alpha = 0.08f) else Color.Transparent)
             .clickable(
@@ -77,10 +80,11 @@ fun TrackRow(
                 contentDescription = track.title,
                 shape = NocturnusCoverShape.Square,
                 size = 44.dp,
+                modifier = mutedModifier,
             )
         } else {
             Box(
-                modifier = Modifier.width(24.dp),
+                modifier = mutedModifier.width(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isActive) {
@@ -108,7 +112,7 @@ fun TrackRow(
         }
 
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = mutedModifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
@@ -146,6 +150,7 @@ fun TrackRow(
             )
             Text(
                 text = track.formattedDuration,
+                modifier = mutedModifier,
                 style = TextStyle(
                     fontFamily = OutfitFontFamily,
                     fontWeight = FontWeight.Medium,
@@ -155,48 +160,82 @@ fun TrackRow(
                 ),
             )
 
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(SurfaceElevated.copy(alpha = 0.5f))
-                    .clickable(
-                        enabled = enabled,
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onLikeClick,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(
-                        if (isLiked) NocturnusIcons.HeartFill else NocturnusIcons.HeartBold,
-                    ),
-                    contentDescription = if (isLiked) "Descurtir" else "Curtir",
-                    tint = if (isLiked) TextPrimary else TextSecondary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-
-            if (onMoreClick != null) {
+            if (!enabled && onServerDownloadClick != null) {
+                val isBusy = isSubmittingServerDownload ||
+                    serverDownloadStatus == "queued" ||
+                    serverDownloadStatus == "downloading"
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
+                        .background(SurfaceElevated.copy(alpha = 0.8f))
                         .clickable(
-                            enabled = enabled,
+                            enabled = !isBusy,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = onMoreClick,
+                            onClick = onServerDownloadClick,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
-                        contentDescription = "Mais opções",
-                        tint = TextSecondary,
+                        painter = painterResource(
+                            when {
+                                isSubmittingServerDownload || serverDownloadStatus == "downloading" ->
+                                    NocturnusIcons.SpinnerBold
+                                serverDownloadStatus == "queued" ->
+                                    NocturnusIcons.ClockBold
+                                else -> NocturnusIcons.CloudArrowDownBold
+                            },
+                        ),
+                        contentDescription = "Baixar no servidor",
+                        tint = if (isBusy) BrandPink else TextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(SurfaceElevated.copy(alpha = 0.5f))
+                        .clickable(
+                            enabled = enabled,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onLikeClick,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (isLiked) NocturnusIcons.HeartFill else NocturnusIcons.HeartBold,
+                        ),
+                        contentDescription = if (isLiked) "Descurtir" else "Curtir",
+                        tint = if (isLiked) TextPrimary else TextSecondary,
                         modifier = Modifier.size(20.dp),
                     )
+                }
+
+                if (onMoreClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable(
+                                enabled = enabled,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onMoreClick,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
+                            contentDescription = "Mais opções",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }

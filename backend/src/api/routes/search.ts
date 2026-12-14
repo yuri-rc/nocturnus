@@ -8,6 +8,11 @@ import {
   getExternalAlbumCatalog,
 } from "../../infrastructure/providers/index.js";
 import { rankSearchGroup } from "../../core/services/searchRanking.js";
+import {
+  getProviderNameFromRef,
+  normLoose as normLooseIdentity,
+  stripProviderPrefix,
+} from "../../core/services/catalogIdentityService.js";
 
 type ExternalDownloadStatus = "downloaded" | "downloading" | "queued";
 
@@ -266,7 +271,276 @@ function enrichExternalResults(
   return { albums, tracks };
 }
 
+function enrichExternalArtists(
+  db: ReturnType<typeof getDb>,
+  externalArtists: any[],
+  userId: string,
+) {
+  if (externalArtists.length === 0) return [];
+
+  const localArtists = db
+    .prepare(
+      `SELECT ar.id, ar.name,
+              CASE WHEN ufa.artist_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed
+       FROM artists ar
+       LEFT JOIN user_saved_artists ufa
+         ON ufa.artist_id = ar.id AND ufa.user_id = ?`,
+    )
+    .all(userId) as Array<{ id: string; name: string; is_followed: number }>;
+
+  const extLinks = db
+    .prepare(
+      `SELECT aei.artist_id, aei.provider, aei.external_artist_id,
+              CASE WHEN ufa.artist_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed
+       FROM artist_external_ids aei
+       LEFT JOIN user_saved_artists ufa
+         ON ufa.artist_id = aei.artist_id AND ufa.user_id = ?`,
+    )
+    .all(userId) as Array<{
+    artist_id: string;
+    provider: string;
+    external_artist_id: string;
+    is_followed: number;
+  }>;
+
+  const byExtKey = new Map<string, { id: string; isFollowed: boolean }>();
+  for (const link of extLinks) {
+    byExtKey.set(`${link.provider}:${link.external_artist_id}`, {
+      id: link.artist_id,
+      isFollowed: Boolean(link.is_followed),
+    });
+  }
+
+  const byNormName = new Map<string, { id: string; isFollowed: boolean }>();
+  for (const ar of localArtists) {
+    const k = normLooseIdentity(ar.name);
+    if (k && !byNormName.has(k)) {
+      byNormName.set(k, { id: ar.id, isFollowed: Boolean(ar.is_followed) });
+    }
+  }
+
+  return externalArtists.map((a) => {
+    let match: { id: string; isFollowed: boolean } | undefined;
+    if (a.externalId) {
+      const provider = getProviderNameFromRef(a.externalId);
+      const rawId = stripProviderPrefix(a.externalId);
+      match =
+        byExtKey.get(`${provider}:${rawId}`) ||
+        byExtKey.get(`${provider}:${a.externalId}`);
+    }
+    if (!match && a.name) {
+      match = byNormName.get(normLooseIdentity(a.name));
+    }
+    return {
+      ...a,
+      externalId: a.externalId,
+      ...(match
+        ? {
+            localArtistId: match.id,
+            isFollowed: match.isFollowed,
+            is_followed: match.isFollowed,
+          }
+        : {}),
+    };
+  });
+}
+
+function runLocalSearch(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+  trimmedQ: string,
+  lim: number,
+) {
+  const pat = `%${trimmedQ}%`;
+  const prefixPat = `${trimmedQ}%`;
+
+  const local = {
+    artists: (
+      db
+        .prepare(
+          `SELECT DISTINCT ar.*,
+             (
+               SELECT ca.image_url
+               FROM artist_external_ids aei
+               JOIN catalog_artists ca
+                 ON ca.external_id = (
+                   CASE aei.provider
+                     WHEN 'tidal' THEN 'td:' || aei.external_artist_id
+                     WHEN 'deezer' THEN 'dz:' || aei.external_artist_id
+                     ELSE aei.external_artist_id
+                   END
+                 )
+               WHERE aei.artist_id = ar.id AND ca.image_url IS NOT NULL
+               ORDER BY CASE aei.provider WHEN 'tidal' THEN 0 WHEN 'deezer' THEN 1 ELSE 2 END ASC
+               LIMIT 1
+             ) AS catalog_image,
+             CASE WHEN ufa.artist_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
+             CASE
+               WHEN LOWER(ar.name) = LOWER(?) THEN 0
+               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 1
+               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
+               WHEN EXISTS (
+                 SELECT 1 FROM albums al
+                 WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
+               ) THEN 3
+               ELSE 4
+             END AS priority
+           FROM artists ar
+           LEFT JOIN user_saved_artists ufa
+             ON ufa.artist_id = ar.id AND ufa.user_id = ?
+           WHERE (
+               LOWER(ar.name) LIKE LOWER(?)
+               OR EXISTS (
+                 SELECT 1 FROM albums al
+                 WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
+               )
+               OR EXISTS (
+                 SELECT 1 FROM tracks t
+                 JOIN albums al ON al.id = t.album_id
+                 WHERE al.artist_id = ar.id
+                   AND t.file_path IS NOT NULL
+                   AND LOWER(t.title) LIKE LOWER(?)
+               )
+             )
+           ORDER BY priority ASC, ar.name COLLATE NOCASE ASC
+           LIMIT ?`,
+        )
+        .all(trimmedQ, prefixPat, pat, pat, userId, pat, pat, pat, lim) as any[]
+    ).map((row) => ({
+      ...row,
+      image: row.catalog_image || null,
+      is_followed: Boolean(row.is_followed),
+      isFollowed: Boolean(row.is_followed),
+    })),
+    albums: (
+      db
+        .prepare(
+          `SELECT DISTINCT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
+             CASE WHEN usa.album_id IS NOT NULL THEN 1 ELSE 0 END AS is_saved,
+             CASE
+               WHEN LOWER(al.title) LIKE LOWER(?) THEN 0
+               WHEN LOWER(al.title) LIKE LOWER(?) THEN 1
+               WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
+               ELSE 3
+             END AS priority
+           FROM albums al
+           JOIN artists ar ON ar.id = al.artist_id
+           LEFT JOIN user_saved_albums usa
+             ON usa.album_id = al.id AND usa.user_id = ?
+           WHERE EXISTS (
+               SELECT 1 FROM tracks t2
+               WHERE t2.album_id = al.id AND t2.file_path IS NOT NULL
+             )
+             AND (
+               LOWER(al.title) LIKE LOWER(?)
+               OR LOWER(ar.name) LIKE LOWER(?)
+               OR EXISTS (
+                 SELECT 1 FROM tracks t
+                 WHERE t.album_id = al.id
+                   AND t.file_path IS NOT NULL
+                   AND LOWER(t.title) LIKE LOWER(?)
+               )
+             )
+           ORDER BY priority ASC, al.year DESC, al.title COLLATE NOCASE ASC
+           LIMIT ?`,
+        )
+        .all(prefixPat, pat, pat, userId, pat, pat, pat, lim) as any[]
+    ).map((row) => ({
+      ...row,
+      is_saved: Boolean(row.is_saved),
+      isSaved: Boolean(row.is_saved),
+    })),
+    tracks: db
+      .prepare(
+        `SELECT DISTINCT t.*, al.artist_id AS artist_id,
+           COALESCE(t.artist_name, ar.name) AS artist_name,
+           ar.cover_path AS artist_cover,
+           al.title AS album_title,
+           CASE
+             WHEN LOWER(t.title) LIKE LOWER(?) THEN 0
+             WHEN LOWER(t.title) LIKE LOWER(?) THEN 1
+             WHEN LOWER(al.title) LIKE LOWER(?) THEN 2
+             ELSE 3
+           END AS priority
+         FROM tracks t
+         JOIN albums al ON al.id = t.album_id
+         JOIN artists ar ON ar.id = al.artist_id
+         WHERE t.file_path IS NOT NULL
+           AND (
+             LOWER(t.title) LIKE LOWER(?)
+             OR LOWER(al.title) LIKE LOWER(?)
+             OR LOWER(ar.name) LIKE LOWER(?)
+             OR LOWER(COALESCE(t.artist_name, '')) LIKE LOWER(?)
+           )
+         ORDER BY priority ASC, COALESCE(t.play_count, 0) DESC, t.track_number ASC, t.title COLLATE NOCASE ASC
+         LIMIT ?`,
+      )
+      .all(prefixPat, pat, pat, pat, pat, pat, pat, lim),
+  };
+
+  return rankSearchGroup(trimmedQ, local as {
+    artists: Array<{ name?: string | null }>;
+    albums: Array<{ title?: string | null; artist_name?: string | null }>;
+    tracks: Array<{ title?: string | null; artist_name?: string | null; album_title?: string | null }>;
+  });
+}
+
+async function runExternalSearch(
+  db: ReturnType<typeof getDb>,
+  userId: string,
+  trimmedQ: string,
+) {
+  const [ar, al, tr] = await Promise.allSettled([
+    searchArtist(trimmedQ),
+    searchAlbum(trimmedQ),
+    searchTrack(trimmedQ),
+  ]);
+  const rawArtists = enrichExternalArtists(
+    db,
+    ar.status === "fulfilled" ? ar.value : [],
+    userId,
+  );
+  const rawAlbums = al.status === "fulfilled" ? al.value : [];
+  const rawTracks = tr.status === "fulfilled" ? tr.value : [];
+  const enriched = enrichExternalResults(db, rawAlbums, rawTracks);
+
+  return rankSearchGroup(trimmedQ, {
+    artists: rawArtists,
+    albums: enriched.albums,
+    tracks: enriched.tracks,
+  });
+}
+
 export async function searchRoutes(app: FastifyInstance) {
+  app.get("/local", async (req, rep) => {
+    const { q, limit = "20" } = req.query as any;
+    if (!q) return rep.code(400).send({ error: "q is required" });
+    const trimmedQ = String(q).trim();
+    if (!trimmedQ) return rep.code(400).send({ error: "q is required" });
+    const db = getDb();
+    const userId = (req as any).userId as string;
+    const lim = Math.min(parseInt(limit) || 20, 50);
+
+    return {
+      query: q,
+      local: runLocalSearch(db, userId, trimmedQ, lim),
+    };
+  });
+
+  app.get("/external", async (req, rep) => {
+    const { q } = req.query as any;
+    if (!q) return rep.code(400).send({ error: "q is required" });
+    const trimmedQ = String(q).trim();
+    if (!trimmedQ) return rep.code(400).send({ error: "q is required" });
+    const db = getDb();
+    const userId = (req as any).userId as string;
+
+    return {
+      query: q,
+      external: await runExternalSearch(db, userId, trimmedQ),
+    };
+  });
+
   app.get("/", async (req, rep) => {
     const { q, limit = "20" } = req.query as any;
     if (!q) return rep.code(400).send({ error: "q is required" });
@@ -275,140 +549,9 @@ export async function searchRoutes(app: FastifyInstance) {
     const db = getDb();
     const userId = (req as any).userId as string;
     const lim = Math.min(parseInt(limit) || 20, 50);
-    const pat = `%${trimmedQ}%`;
-    const prefixPat = `${trimmedQ}%`;
 
-    const local = {
-      artists: (
-        db
-          .prepare(
-            `SELECT DISTINCT ar.*,
-               CASE WHEN ufa.artist_id IS NOT NULL THEN 1 ELSE 0 END AS is_followed,
-               CASE
-                 WHEN LOWER(ar.name) = LOWER(?) THEN 0
-                 WHEN LOWER(ar.name) LIKE LOWER(?) THEN 1
-                 WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
-                 WHEN EXISTS (
-                   SELECT 1 FROM albums al
-                   WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
-                 ) THEN 3
-                 ELSE 4
-               END AS priority
-             FROM artists ar
-             LEFT JOIN user_saved_artists ufa
-               ON ufa.artist_id = ar.id AND ufa.user_id = ?
-             WHERE (
-                 LOWER(ar.name) LIKE LOWER(?)
-                 OR EXISTS (
-                   SELECT 1 FROM albums al
-                   WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
-                 )
-                 OR EXISTS (
-                   SELECT 1 FROM tracks t
-                   JOIN albums al ON al.id = t.album_id
-                   WHERE al.artist_id = ar.id
-                     AND t.file_path IS NOT NULL
-                     AND LOWER(t.title) LIKE LOWER(?)
-                 )
-               )
-             ORDER BY priority ASC, ar.name COLLATE NOCASE ASC
-             LIMIT ?`,
-          )
-          .all(trimmedQ, prefixPat, pat, pat, userId, pat, pat, pat, lim) as any[]
-      ).map((row) => ({
-        ...row,
-        is_followed: Boolean(row.is_followed),
-        isFollowed: Boolean(row.is_followed),
-      })),
-      albums: (
-        db
-          .prepare(
-            `SELECT DISTINCT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
-               CASE WHEN usa.album_id IS NOT NULL THEN 1 ELSE 0 END AS is_saved,
-               CASE
-                 WHEN LOWER(al.title) LIKE LOWER(?) THEN 0
-                 WHEN LOWER(al.title) LIKE LOWER(?) THEN 1
-                 WHEN LOWER(ar.name) LIKE LOWER(?) THEN 2
-                 ELSE 3
-               END AS priority
-             FROM albums al
-             JOIN artists ar ON ar.id = al.artist_id
-             LEFT JOIN user_saved_albums usa
-               ON usa.album_id = al.id AND usa.user_id = ?
-             WHERE EXISTS (
-                 SELECT 1 FROM tracks t2
-                 WHERE t2.album_id = al.id AND t2.file_path IS NOT NULL
-               )
-               AND (
-                 LOWER(al.title) LIKE LOWER(?)
-                 OR LOWER(ar.name) LIKE LOWER(?)
-                 OR EXISTS (
-                   SELECT 1 FROM tracks t
-                   WHERE t.album_id = al.id
-                     AND t.file_path IS NOT NULL
-                     AND LOWER(t.title) LIKE LOWER(?)
-                 )
-               )
-             ORDER BY priority ASC, al.year DESC, al.title COLLATE NOCASE ASC
-             LIMIT ?`,
-          )
-          .all(prefixPat, pat, pat, userId, pat, pat, pat, lim) as any[]
-      ).map((row) => ({
-        ...row,
-        is_saved: Boolean(row.is_saved),
-        isSaved: Boolean(row.is_saved),
-      })),
-      tracks: db
-        .prepare(
-          `SELECT DISTINCT t.*, al.artist_id AS artist_id,
-             COALESCE(t.artist_name, ar.name) AS artist_name,
-             ar.cover_path AS artist_cover,
-             al.title AS album_title,
-             CASE
-               WHEN LOWER(t.title) LIKE LOWER(?) THEN 0
-               WHEN LOWER(t.title) LIKE LOWER(?) THEN 1
-               WHEN LOWER(al.title) LIKE LOWER(?) THEN 2
-               ELSE 3
-             END AS priority
-           FROM tracks t
-           JOIN albums al ON al.id = t.album_id
-           JOIN artists ar ON ar.id = al.artist_id
-           WHERE t.file_path IS NOT NULL
-             AND (
-               LOWER(t.title) LIKE LOWER(?)
-               OR LOWER(al.title) LIKE LOWER(?)
-               OR LOWER(ar.name) LIKE LOWER(?)
-               OR LOWER(COALESCE(t.artist_name, '')) LIKE LOWER(?)
-             )
-           ORDER BY priority ASC, COALESCE(t.play_count, 0) DESC, t.track_number ASC, t.title COLLATE NOCASE ASC
-           LIMIT ?`,
-        )
-        .all(prefixPat, pat, pat, pat, pat, pat, pat, lim),
-    };
-
-    const [ar, al, tr] = await Promise.allSettled([
-      searchArtist(q),
-      searchAlbum(q),
-      searchTrack(q),
-    ]);
-    const rawArtists = (ar.status === "fulfilled" ? ar.value : []).map((a) => ({
-      ...a,
-      externalId: a.externalId,
-    }));
-    const rawAlbums = al.status === "fulfilled" ? al.value : [];
-    const rawTracks = tr.status === "fulfilled" ? tr.value : [];
-    const enriched = enrichExternalResults(db, rawAlbums, rawTracks);
-
-    const rankedLocal = rankSearchGroup(trimmedQ, local as {
-      artists: Array<{ name?: string | null }>;
-      albums: Array<{ title?: string | null; artist_name?: string | null }>;
-      tracks: Array<{ title?: string | null; artist_name?: string | null; album_title?: string | null }>;
-    });
-    const rankedExternal = rankSearchGroup(trimmedQ, {
-      artists: rawArtists,
-      albums: enriched.albums,
-      tracks: enriched.tracks,
-    });
+    const rankedLocal = runLocalSearch(db, userId, trimmedQ, lim);
+    const rankedExternal = await runExternalSearch(db, userId, trimmedQ);
 
     return { query: q, local: rankedLocal, external: rankedExternal };
   });

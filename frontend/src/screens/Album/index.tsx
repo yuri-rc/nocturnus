@@ -6,6 +6,9 @@ import { useParams, useNavigate } from "react-router-dom";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import {
   deleteAlbum,
+  downloadAlbum,
+  downloadMissingAlbumTracks,
+  downloadTrack,
   getAlbum,
   getAlbumTracks,
   saveAlbum,
@@ -13,6 +16,7 @@ import {
 } from "../../api/client";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
+import { patchQueryData } from "../../data/queryCache";
 import { useCachedQuery } from "../../hooks/useCachedQuery";
 
 export type TrackDownloadStatus =
@@ -65,9 +69,13 @@ export function AlbumComponent() {
   const [isSaved, setIsSaved] = useState(false);
   const [togglingSave, setTogglingSave] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [downloadingAlbum, setDownloadingAlbum] = useState(false);
+  const [downloadingTracks, setDownloadingTracks] = useState<Record<string, boolean>>({});
+  const [refreshingCatalog, setRefreshingCatalog] = useState(false);
 
-  const { data: albumData } = useCachedQuery<{ album: Album; tracks: Track[] }>({
-    key: `album:${albumId ?? ""}`,
+  const queryKey = `album:${albumId ?? ""}`;
+  const { data: albumData, refetch } = useCachedQuery<{ album: Album; tracks: Track[] }>({
+    key: queryKey,
     domains: ["library"],
     fetcher: async () => {
       const [album, tracks] = await Promise.all([
@@ -91,6 +99,104 @@ export function AlbumComponent() {
     () => tracks.filter((t) => Boolean(t.filePath)),
     [tracks],
   );
+
+  const availability = useMemo(() => {
+    if (album?.availability) return album.availability;
+    if (playableTracks.length === 0) return "remote";
+    if (playableTracks.length < tracks.length) return "partial";
+    return "full";
+  }, [album?.availability, playableTracks.length, tracks.length]);
+
+  const hasActiveDownloads = useMemo(
+    () =>
+      downloadingAlbum ||
+      Object.keys(downloadingTracks).length > 0 ||
+      tracks.some(
+        (t) =>
+          t.downloadStatus === "queued" || t.downloadStatus === "downloading",
+      ),
+    [downloadingAlbum, downloadingTracks, tracks],
+  );
+
+  useEffect(() => {
+    if (!albumId || !hasActiveDownloads) return;
+    const id = window.setInterval(() => {
+      void refetch({ force: true }).finally(() => {
+        setDownloadingAlbum(false);
+      });
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [albumId, hasActiveDownloads, refetch]);
+
+  const handleDownloadWholeAlbum = async () => {
+    if (!albumId || !album || downloadingAlbum) return;
+    const targetExtId = album.externalId || album.id;
+    setDownloadingAlbum(true);
+    try {
+      await downloadAlbum(targetExtId);
+      await refetch({ force: true });
+    } catch {
+      // ignore error
+    } finally {
+      setDownloadingAlbum(false);
+    }
+  };
+
+  const handleDownloadMissing = async () => {
+    if (!albumId || downloadingAlbum) return;
+    setDownloadingAlbum(true);
+    try {
+      await downloadMissingAlbumTracks(albumId);
+      await refetch({ force: true });
+    } catch {
+      // ignore error
+    } finally {
+      setDownloadingAlbum(false);
+    }
+  };
+
+  const handleDownloadSingleTrack = async (item: Track) => {
+    if (!album || downloadingTracks[item.id]) return;
+    setDownloadingTracks((prev) => ({ ...prev, [item.id]: true }));
+    try {
+      await downloadTrack({
+        artist: album.artist.name,
+        title: item.title,
+        album: album.title,
+        isrc: item.isrc || undefined,
+        duration: item.duration || undefined,
+        albumCoverUrl: album.coverPath || undefined,
+      } as any);
+      await refetch({ force: true });
+    } catch {
+      // ignore error
+    } finally {
+      setDownloadingTracks((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const handleRefreshCatalog = async () => {
+    if (!albumId || refreshingCatalog) return;
+    setRefreshingCatalog(true);
+    try {
+      const [freshAlbum, freshTracks] = await Promise.all([
+        getAlbum(albumId, { refresh: true }),
+        getAlbumTracks(albumId, { refresh: true }),
+      ]);
+      patchQueryData<{ album: Album; tracks: Track[] }>(queryKey, () => ({
+        album: freshAlbum,
+        tracks: freshTracks,
+      }));
+    } catch {
+      // ignore error
+    } finally {
+      setRefreshingCatalog(false);
+    }
+  };
 
   const discGroups = useMemo(() => {
     const map = new Map<number, Track[]>();
@@ -186,7 +292,14 @@ export function AlbumComponent() {
           <p className="album-type-badge">Álbum</p>
           <h1 className="album-title">{album.title}</h1>
 
-          <div className="album-artist-row">
+          <div
+            className={`album-artist-row ${album.artist.id ? "clickable" : ""}`}
+            onClick={() => {
+              if (album.artist.id) {
+                navigate(`/artists/${encodeURIComponent(album.artist.id)}`);
+              }
+            }}
+          >
             {album.artist.coverPath ? (
               <img
                 src={album.artist.coverPath}
@@ -214,91 +327,152 @@ export function AlbumComponent() {
           </div>
 
           <div className="album-actions-row">
-            <button
-              className="play-album-button"
-              title="Tocar álbum"
-              disabled={playableTracks.length === 0}
-              onClick={() =>
-                playAlbum(playableTracks, false, { type: "album", id: albumId })
-              }
-            >
-              <Ph.Play size={24} weight="fill" />
-            </button>
-            <button
-              className="album-icon-button"
-              title="Ordem aleatória"
-              disabled={playableTracks.length === 0}
-              onClick={() =>
-                playAlbum(playableTracks, true, { type: "album", id: albumId })
-              }
-            >
-              <Ph.Shuffle size={24} weight="bold" />
-            </button>
-            <button
-              type="button"
-              className={`album-icon-button ${isSaved ? "saved" : ""}`}
-              title={isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
-              aria-label={isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
-              disabled={togglingSave}
-              onClick={handleToggleSaveAlbum}
-            >
-              {isSaved ? (
-                <Ph.Check size={22} weight="bold" color="#fd59ca" />
-              ) : (
-                <Ph.Plus size={22} weight="bold" color="#ffffff" />
-              )}
-            </button>
-
-            {/* 3 Pontos do Álbum */}
-            <DropdownMenu>
-              <DropdownMenu.Trigger>
-                <button className="album-icon-button" title="Mais opções">
-                  <Ph.DotsThree size={28} weight="bold" />
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="left">
-                <DropdownMenu.Item
-                  icon={
-                    isSaved ? (
-                      <Ph.CheckCircle size={18} weight="fill" color="#fd59ca" />
-                    ) : (
-                      <Ph.PlusCircle size={18} weight="bold" />
-                    )
+            {availability === "remote" ? (
+              <>
+                <button
+                  type="button"
+                  className={`play-album-button ${hasActiveDownloads ? "is-busy" : ""}`.trim()}
+                  title={
+                    tracks.some((t) => t.downloadStatus === "downloading")
+                      ? "Baixando..."
+                      : hasActiveDownloads
+                        ? "Na fila"
+                        : "Baixar no servidor"
                   }
+                  disabled={hasActiveDownloads}
+                  onClick={handleDownloadWholeAlbum}
+                >
+                  {tracks.some((t) => t.downloadStatus === "downloading") ? (
+                    <Ph.Spinner size={24} weight="bold" className="spin" />
+                  ) : hasActiveDownloads ? (
+                    <Ph.Clock size={24} weight="bold" />
+                  ) : (
+                    <Ph.CloudArrowDown size={24} weight="bold" />
+                  )}
+                </button>
+                {album.externalId && (
+                  <DropdownMenu>
+                    <DropdownMenu.Trigger>
+                      <button className="album-icon-button" title="Mais opções">
+                        <Ph.DotsThree size={28} weight="bold" />
+                      </button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Content align="left">
+                      <DropdownMenu.Item
+                        icon={<Ph.ArrowsClockwise size={18} weight="bold" />}
+                        onClick={handleRefreshCatalog}
+                      >
+                        {refreshingCatalog ? "Atualizando..." : "Atualizar catálogo"}
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu>
+                )}
+              </>
+            ) : (
+              <>
+                <button
+                  className="play-album-button"
+                  title="Tocar álbum"
+                  disabled={playableTracks.length === 0}
+                  onClick={() =>
+                    playAlbum(playableTracks, false, { type: "album", id: albumId })
+                  }
+                >
+                  <Ph.Play size={24} weight="fill" />
+                </button>
+                <button
+                  className="album-icon-button"
+                  title="Ordem aleatória"
+                  disabled={playableTracks.length === 0}
+                  onClick={() =>
+                    playAlbum(playableTracks, true, { type: "album", id: albumId })
+                  }
+                >
+                  <Ph.Shuffle size={24} weight="bold" />
+                </button>
+                <button
+                  type="button"
+                  className={`album-icon-button ${isSaved ? "saved" : ""}`}
+                  title={isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+                  aria-label={isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+                  disabled={togglingSave}
                   onClick={handleToggleSaveAlbum}
                 >
-                  {isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
-                </DropdownMenu.Item>
-                {playableTracks.length > 0 && (
-                  <>
+                  {isSaved ? (
+                    <Ph.Check size={22} weight="bold" color="#fd59ca" />
+                  ) : (
+                    <Ph.Plus size={22} weight="bold" color="#ffffff" />
+                  )}
+                </button>
+
+                {/* 3 Pontos do Álbum */}
+                <DropdownMenu>
+                  <DropdownMenu.Trigger>
+                    <button className="album-icon-button" title="Mais opções">
+                      <Ph.DotsThree size={28} weight="bold" />
+                    </button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Content align="left">
+                    {availability === "partial" && (
+                      <DropdownMenu.Item
+                        icon={<Ph.CloudArrowDown size={18} weight="bold" />}
+                        onClick={handleDownloadMissing}
+                      >
+                        Baixar músicas restantes no servidor
+                      </DropdownMenu.Item>
+                    )}
                     <DropdownMenu.Item
-                      icon={<Ph.Plus size={18} weight="bold" />}
-                      onClick={() => handleOpenPlaylistModal(playableTracks)}
+                      icon={
+                        isSaved ? (
+                          <Ph.CheckCircle size={18} weight="fill" color="#fd59ca" />
+                        ) : (
+                          <Ph.PlusCircle size={18} weight="bold" />
+                        )
+                      }
+                      onClick={handleToggleSaveAlbum}
                     >
-                      Adicionar à playlist
+                      {isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
                     </DropdownMenu.Item>
+                    {playableTracks.length > 0 && (
+                      <>
+                        <DropdownMenu.Item
+                          icon={<Ph.Plus size={18} weight="bold" />}
+                          onClick={() => handleOpenPlaylistModal(playableTracks)}
+                        >
+                          Adicionar à playlist
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                          icon={<Ph.SkipForward size={18} weight="fill" />}
+                          onClick={() => playNext(playableTracks)}
+                        >
+                          Reproduzir a seguir
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                          icon={<Ph.Queue size={18} weight="bold" />}
+                          onClick={() => addToQueue(playableTracks)}
+                        >
+                          Adicionar à fila
+                        </DropdownMenu.Item>
+                      </>
+                    )}
+                    {album.externalId && (
+                      <DropdownMenu.Item
+                        icon={<Ph.ArrowsClockwise size={18} weight="bold" />}
+                        onClick={handleRefreshCatalog}
+                      >
+                        {refreshingCatalog ? "Atualizando..." : "Atualizar catálogo"}
+                      </DropdownMenu.Item>
+                    )}
                     <DropdownMenu.Item
-                      icon={<Ph.SkipForward size={18} weight="fill" />}
-                      onClick={() => playNext(playableTracks)}
+                      icon={<Ph.Trash size={18} weight="bold" />}
+                      onClick={handleDeleteAlbum}
                     >
-                      Reproduzir a seguir
+                      Remover do servidor
                     </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={<Ph.Queue size={18} weight="bold" />}
-                      onClick={() => addToQueue(playableTracks)}
-                    >
-                      Adicionar à fila
-                    </DropdownMenu.Item>
-                  </>
-                )}
-                <DropdownMenu.Item
-                  icon={<Ph.Trash size={18} weight="bold" />}
-                  onClick={handleDeleteAlbum}
-                >
-                  Remover do servidor
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu>
+                  </DropdownMenu.Content>
+                </DropdownMenu>
+              </>
+            )}
           </div>
           {saveError && <p className="album-save-error">{saveError}</p>}
         </div>
@@ -395,22 +569,36 @@ export function AlbumComponent() {
                     </span>
 
                     {!isPlayable ? (
-                      <>
-                        <button
-                          className="track-more-btn track-muted"
-                          disabled
-                          title="Faixa não baixada"
-                        >
-                          <Ph.DotsThree size={24} weight="bold" />
-                        </button>
-                        <button
-                          className="track-fav-btn track-muted"
-                          disabled
-                          title="Faixa não baixada"
-                        >
-                          <Ph.Heart size={24} weight="bold" />
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        className="track-server-download-btn"
+                        disabled={
+                          Boolean(downloadingTracks[item.id]) ||
+                          item.downloadStatus === "queued" ||
+                          item.downloadStatus === "downloading"
+                        }
+                        title={
+                          item.downloadStatus === "downloading"
+                            ? "Baixando no servidor..."
+                            : item.downloadStatus === "queued"
+                              ? "Na fila de download"
+                              : "Baixar no servidor"
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDownloadSingleTrack(item);
+                        }}
+                      >
+                        {downloadingTracks[item.id] ? (
+                          <Ph.CircleNotch size={18} weight="bold" className="spin" />
+                        ) : item.downloadStatus === "downloading" ? (
+                          <Ph.Spinner size={18} weight="bold" className="spin" />
+                        ) : item.downloadStatus === "queued" ? (
+                          <Ph.Clock size={18} weight="bold" />
+                        ) : (
+                          <Ph.CloudArrowDown size={18} weight="bold" />
+                        )}
+                      </button>
                     ) : (
                       <>
                         {/* 3 Pontos da Faixa */}

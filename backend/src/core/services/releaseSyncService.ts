@@ -5,6 +5,7 @@ import {
   nowSeconds,
 } from "../../infrastructure/database/client.js";
 import { getReleaseProvider } from "../../infrastructure/releases/index.js";
+import { upsertCatalogAlbumsFromProvider } from "./persistentCatalogService.js";
 import { TidalReleaseProvider } from "../../infrastructure/releases/tidalReleaseProvider.js";
 import { DeezerReleaseProvider } from "../../infrastructure/releases/deezerReleaseProvider.js";
 import {
@@ -526,6 +527,31 @@ export async function syncSingleArtistReleases(
         externalArtistId,
         windowCutoffIso,
       );
+
+      if (recent.length > 0 && activeProvider.name === "tidal") {
+        const prefixedArtistId = externalArtistId.startsWith("td:")
+          ? externalArtistId
+          : `td:${externalArtistId}`;
+        upsertCatalogAlbumsFromProvider(
+          db,
+          prefixedArtistId,
+          artist.name,
+          recent.map((rel) => ({
+            externalId: rel.externalId.startsWith("td:")
+              ? rel.externalId
+              : `td:${rel.externalId}`,
+            title: rel.title,
+            artist: artist.name,
+            albumType: rel.releaseType === "album" ? "album" : rel.releaseType === "ep" ? "ep" : "single",
+            year: rel.releaseDate
+              ? parseInt(rel.releaseDate.slice(0, 4), 10) || undefined
+              : undefined,
+            releaseDate: rel.releaseDate,
+            image: rel.coverUrl,
+            totalTracks: rel.trackCount,
+          })),
+        );
+      }
 
       let insertedReleases = 0;
       if (recent.length > 0) {

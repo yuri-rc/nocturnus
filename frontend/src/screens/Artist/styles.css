@@ -263,6 +263,70 @@
     align-items: center;
     gap: 4px;
   }
+
+  .artist-discography-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .artist-discography-filters {
+    display: flex;
+    gap: 8px;
+  }
+
+  .artist-filter-chip {
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: 1px solid #2a2a2a;
+    background: #202020;
+    color: #ffffff;
+    font-family: "Outfit", sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+
+    &.active {
+      background: #521a41;
+      border-color: #fd59ca;
+      color: #ffffff;
+    }
+  }
+
+  .artist-discography-grid {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  .artist-album-remote {
+    .nocturnus-card-cover,
+    .nocturnus-card-cover-placeholder {
+      opacity: 0.42;
+      filter: saturate(0.35);
+    }
+
+    .nocturnus-card-title {
+      color: #888888;
+    }
+  }
+
+  .artist-load-more-sentinel {
+    padding: 16px 0;
+    color: #888888;
+    font-size: 13px;
+    text-align: center;
+  }
+}
+
+@keyframes artistSyncSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @keyframes artistSyncSpin {

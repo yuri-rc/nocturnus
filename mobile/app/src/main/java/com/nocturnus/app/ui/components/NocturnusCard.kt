@@ -24,7 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +53,8 @@ fun NocturnusCardCover(
     contentDescription: String? = null,
     shape: NocturnusCoverShape = NocturnusCoverShape.Square,
     size: Dp = 152.dp,
+    isDimmed: Boolean = false,
+    dimmedAlpha: Float = 0.42f,
     modifier: Modifier = Modifier
 ) {
     val coverShape = when (shape) {
@@ -76,11 +81,20 @@ fun NocturnusCardCover(
     var srcFailed by remember(normalizedSrc) { mutableStateOf(false) }
     var firstCoverFailed by remember(distinctCovers) { mutableStateOf(false) }
 
+    val coverFilter = remember(isDimmed) {
+        if (isDimmed) {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0.35f) })
+        } else {
+            null
+        }
+    }
+
     Box(
         modifier = modifier
             .size(size)
             .clip(coverShape)
-            .background(SurfaceElevated),
+            .background(SurfaceElevated)
+            .then(if (isDimmed) Modifier.alpha(dimmedAlpha) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         when {
@@ -89,6 +103,7 @@ fun NocturnusCardCover(
                     model = normalizedSrc,
                     contentDescription = contentDescription,
                     contentScale = ContentScale.Crop,
+                    colorFilter = coverFilter,
                     onError = { srcFailed = true },
                     modifier = Modifier.fillMaxSize()
                 )
@@ -195,6 +210,8 @@ fun NocturnusCard(
     shape: NocturnusCoverShape = NocturnusCoverShape.Square,
     coverSize: Dp = 152.dp,
     alignCenter: Boolean = (shape == NocturnusCoverShape.Circle),
+    isDimmed: Boolean = false,
+    dimmedAlpha: Float = 0.42f,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -215,7 +232,9 @@ fun NocturnusCard(
             covers = covers,
             contentDescription = title,
             shape = shape,
-            size = coverSize
+            size = coverSize,
+            isDimmed = isDimmed,
+            dimmedAlpha = dimmedAlpha
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -224,7 +243,7 @@ fun NocturnusCard(
             fontSize = 16.sp,
             fontWeight = FontWeight.SemiBold,
             lineHeight = 22.sp,
-            color = TextPrimary,
+            color = if (isDimmed) TextSecondary else TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = textAlign,

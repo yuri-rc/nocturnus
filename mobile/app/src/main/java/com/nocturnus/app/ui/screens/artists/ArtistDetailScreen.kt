@@ -17,17 +17,22 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -174,13 +179,25 @@ fun ArtistDetailScreen(
         state.likedTrackIds.count { it in likedTrackIds }
     }
     val releases = state.releases
+    val fullAlbums = remember(albums) {
+        albums.filter { it.albumType == null || it.albumType == "album" }
+    }
+    val singlesAndEps = remember(albums) {
+        albums.filter { it.albumType == "single" || it.albumType == "ep" }
+    }
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+    @OptIn(ExperimentalMaterial3Api::class)
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshingCatalog,
+        onRefresh = { viewModel.load(silent = true, forceRefresh = true) },
         modifier = modifier
             .fillMaxSize()
             .background(BackgroundBase)
             .statusBarsPadding(),
+    ) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -195,9 +212,14 @@ fun ArtistDetailScreen(
                 onBack = onBack,
                 horizontalPadding = 0.dp,
                 showActions = isServerReachable,
+                showSyncReleases = artist.isLocal,
+                showRefreshCatalog = artist.externalId != null,
                 isSyncingReleases = state.isSyncingReleases,
                 onSyncReleases = {
                     viewModel.syncReleases { msg -> onShowFeedback?.invoke(msg) }
+                },
+                onRefreshCatalog = {
+                    viewModel.load(silent = true, forceRefresh = true)
                 },
             )
         }
@@ -280,8 +302,24 @@ fun ArtistDetailScreen(
                     color = TextPrimary,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
+                val fullAlbumsCount = remember(albums) {
+                    albums.count { it.albumType == null || it.albumType == "album" }
+                }
+                val singlesEpsCount = remember(albums) {
+                    albums.count { it.albumType == "single" || it.albumType == "ep" }
+                }
+                val countText = remember(fullAlbumsCount, singlesEpsCount) {
+                    buildList {
+                        if (fullAlbumsCount > 0) {
+                            add(if (fullAlbumsCount == 1) "1 álbum" else "$fullAlbumsCount álbuns")
+                        }
+                        if (singlesEpsCount > 0) {
+                            add(if (singlesEpsCount == 1) "1 single/EP" else "$singlesEpsCount singles e EPs")
+                        }
+                    }.joinToString(" • ").ifEmpty { "0 álbuns" }
+                }
                 Text(
-                    text = if (albums.size == 1) "1 álbum" else "${albums.size} álbuns",
+                    text = countText,
                     style = NocturnusTypography.bodyMedium,
                     color = TextSecondary,
                 )
@@ -410,6 +448,7 @@ fun ArtistDetailScreen(
             }
         }
 
+        if (artist.isLocal) {
         item(key = "radio_title", span = { GridItemSpan(2) }) {
             Text(
                 text = "Rádio",
@@ -462,16 +501,16 @@ fun ArtistDetailScreen(
                 }
             }
         }
-
-        item(key = "albums_title", span = { GridItemSpan(2) }) {
-            Text(
-                text = "Álbuns",
-                style = NocturnusTypography.titleLarge,
-                color = TextPrimary,
-            )
         }
 
         if (albums.isEmpty()) {
+            item(key = "albums_title", span = { GridItemSpan(2) }) {
+                Text(
+                    text = "Álbuns",
+                    style = NocturnusTypography.titleLarge,
+                    color = TextPrimary,
+                )
+            }
             item(key = "empty_albums", span = { GridItemSpan(2) }) {
                 Box(
                     modifier = Modifier
@@ -488,37 +527,133 @@ fun ArtistDetailScreen(
                 }
             }
         } else {
-            items(
-                items = albums,
-                key = { it.id },
-                contentType = { "album_card" },
-            ) { album ->
-                val coverUrl = remember(album.id, album.coverPath) {
-                    ApiClient.coverUrl(album.coverPath, albumId = album.id)
+            if (fullAlbums.isNotEmpty()) {
+                item(key = "albums_title", span = { GridItemSpan(2) }) {
+                    Text(
+                        text = "Álbuns",
+                        style = NocturnusTypography.titleLarge,
+                        color = TextPrimary,
+                    )
                 }
-                val onClick = remember(album.id) { { onAlbumClick(album.id) } }
-                NocturnusCard(
-                    title = album.title,
-                    subtitle = album.year?.takeIf { it > 0 }?.toString() ?: "Álbum",
-                    src = coverUrl,
-                    shape = NocturnusCoverShape.Square,
-                    onClick = onClick,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                item(key = "albums_carousel", span = { GridItemSpan(2) }) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(
+                            items = fullAlbums,
+                            key = { it.id },
+                            contentType = { "album_card" },
+                        ) { album ->
+                            val isRemote = album.availability == "remote"
+                            val targetId = album.localAlbumId ?: album.externalId ?: album.id
+                            val coverUrl = remember(album.id, album.coverPath) {
+                                album.coverPath?.takeIf { it.isNotBlank() }?.let { ApiClient.coverUrl(it) }
+                                    ?: if (!album.id.startsWith("td:") && !album.id.startsWith("dz:")) {
+                                        ApiClient.coverUrl(albumId = album.id)
+                                    } else {
+                                        null
+                                    }
+                            }
+                            val onClick = remember(targetId) { { onAlbumClick(targetId) } }
+                            NocturnusCard(
+                                title = album.title,
+                                subtitle = album.year?.takeIf { it > 0 }?.toString() ?: "Álbum",
+                                src = coverUrl,
+                                shape = NocturnusCoverShape.Square,
+                                coverSize = 148.dp,
+                                isDimmed = isRemote,
+                                dimmedAlpha = 0.42f,
+                                onClick = onClick,
+                            )
+                        }
+                    }
+                }
             }
+
+            if (singlesAndEps.isNotEmpty()) {
+                item(key = "singles_eps_title", span = { GridItemSpan(2) }) {
+                    Text(
+                        text = "Singles e EPs",
+                        style = NocturnusTypography.titleLarge,
+                        color = TextPrimary,
+                    )
+                }
+                item(key = "singles_eps_carousel", span = { GridItemSpan(2) }) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(
+                            items = singlesAndEps,
+                            key = { it.id },
+                            contentType = { "album_card" },
+                        ) { album ->
+                            val isRemote = album.availability == "remote"
+                            val targetId = album.localAlbumId ?: album.externalId ?: album.id
+                            val coverUrl = remember(album.id, album.coverPath) {
+                                album.coverPath?.takeIf { it.isNotBlank() }?.let { ApiClient.coverUrl(it) }
+                                    ?: if (!album.id.startsWith("td:") && !album.id.startsWith("dz:")) {
+                                        ApiClient.coverUrl(albumId = album.id)
+                                    } else {
+                                        null
+                                    }
+                            }
+                            val onClick = remember(targetId) { { onAlbumClick(targetId) } }
+                            NocturnusCard(
+                                title = album.title,
+                                subtitle = album.year?.takeIf { it > 0 }?.toString()
+                                    ?: if (album.albumType == "ep") "EP" else "Single",
+                                src = coverUrl,
+                                shape = NocturnusCoverShape.Square,
+                                coverSize = 148.dp,
+                                isDimmed = isRemote,
+                                dimmedAlpha = 0.42f,
+                                onClick = onClick,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (artist.hasMore) {
+                item(key = "load_more", span = { GridItemSpan(2) }) {
+                    LaunchedEffect(artist.nextCursor) {
+                        viewModel.loadMoreAlbums()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (state.isLoadingMore) {
+                            Text(
+                                text = "Carregando mais...",
+                                style = NocturnusTypography.labelMedium,
+                                color = TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArtistTopBar(
     onBack: () -> Unit,
     horizontalPadding: androidx.compose.ui.unit.Dp = 8.dp,
     showActions: Boolean = false,
+    showSyncReleases: Boolean = true,
+    showRefreshCatalog: Boolean = false,
     isSyncingReleases: Boolean = false,
     onSyncReleases: (() -> Unit)? = null,
+    onRefreshCatalog: (() -> Unit)? = null,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    var sheetExpanded by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -544,52 +679,90 @@ private fun ArtistTopBar(
                 modifier = Modifier.size(24.dp),
             )
         }
-        if (showActions && onSyncReleases != null) {
-            Box {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { menuExpanded = true },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(NocturnusIcons.DotsThreeBold),
-                        contentDescription = "Mais opções",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(24.dp),
-                    )
+        if (showActions && ((showSyncReleases && onSyncReleases != null) || (showRefreshCatalog && onRefreshCatalog != null))) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { sheetExpanded = true },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
+                    contentDescription = "Mais opções",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    }
+
+    if (sheetExpanded) {
+        ModalBottomSheet(
+            onDismissRequest = { sheetExpanded = false },
+            sheetState = sheetState,
+            containerColor = SurfaceElevated,
+            contentColor = TextPrimary,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 24.dp),
+            ) {
+                if (showSyncReleases && onSyncReleases != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clickable(enabled = !isSyncingReleases) {
+                                sheetExpanded = false
+                                onSyncReleases()
+                            }
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.BroadcastBold),
+                            contentDescription = null,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text(
+                            text = if (isSyncingReleases) "Verificando lançamentos..." else "Verificar lançamentos",
+                            style = NocturnusTypography.bodyLarge,
+                            color = TextPrimary,
+                        )
+                    }
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    modifier = Modifier.background(SurfaceElevated),
-                ) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = if (isSyncingReleases) "Verificando..." else "Verificar lançamentos",
-                                style = NocturnusTypography.bodyMedium,
-                                color = TextPrimary,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(NocturnusIcons.ArrowCounterClockwiseBold),
-                                contentDescription = null,
-                                tint = TextPrimary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        },
-                        enabled = !isSyncingReleases,
-                        onClick = {
-                            menuExpanded = false
-                            onSyncReleases()
-                        },
-                    )
+                if (showRefreshCatalog && onRefreshCatalog != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .clickable {
+                                sheetExpanded = false
+                                onRefreshCatalog()
+                            }
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(NocturnusIcons.ArrowCounterClockwiseBold),
+                            contentDescription = null,
+                            tint = TextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(16.dp))
+                        Text(
+                            text = "Atualizar catálogo",
+                            style = NocturnusTypography.bodyLarge,
+                            color = TextPrimary,
+                        )
+                    }
                 }
             }
         }

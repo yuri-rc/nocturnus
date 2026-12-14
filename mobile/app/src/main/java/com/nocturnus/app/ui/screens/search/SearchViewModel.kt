@@ -39,8 +39,8 @@ data class LocalSearchTrack(
 @Immutable
 data class SearchUiState(
     val query: String = "",
-    val externalEnabled: Boolean = false,
     val isLoading: Boolean = false,
+    val isLoadingExternal: Boolean = false,
     val error: String? = null,
     val localArtists: List<SearchItem.ArtistItem> = emptyList(),
     val localAlbums: List<SearchItem.AlbumItem> = emptyList(),
@@ -63,11 +63,13 @@ class SearchViewModel(
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
-    private var searchJob: Job? = null
+    private var localSearchJob: Job? = null
+    private var externalSearchJob: Job? = null
     private var pollingJob: Job? = null
 
-    fun onQueryChange(newQuery: String) {
-        searchJob?.cancel()
+    fun onQueryChange(newQuery: String, isServerReachable: Boolean = true) {
+        localSearchJob?.cancel()
+        externalSearchJob?.cancel()
         val trimmed = newQuery.trim()
         if (trimmed.isEmpty()) {
             pollingJob?.cancel()
@@ -75,6 +77,7 @@ class SearchViewModel(
                 it.copy(
                     query = newQuery,
                     isLoading = false,
+                    isLoadingExternal = false,
                     error = null,
                     localArtists = emptyList(),
                     localAlbums = emptyList(),
@@ -96,6 +99,7 @@ class SearchViewModel(
             it.copy(
                 query = newQuery,
                 isLoading = true,
+                isLoadingExternal = isServerReachable,
                 error = null,
                 localArtists = emptyList(),
                 localAlbums = emptyList(),
@@ -108,30 +112,39 @@ class SearchViewModel(
             )
         }
 
-        searchJob = viewModelScope.launch {
-            delay(400L)
-            executeSearch(trimmed)
+        localSearchJob = viewModelScope.launch {
+            delay(180L)
+            executeLocalSearch(trimmed)
+        }
+
+        if (isServerReachable) {
+            externalSearchJob = viewModelScope.launch {
+                delay(450L)
+                executeExternalSearch(trimmed)
+            }
         }
     }
 
-    fun submitSearch() {
+    fun submitSearch(isServerReachable: Boolean = true) {
         val trimmed = _uiState.value.query.trim()
         if (trimmed.isEmpty()) return
-        searchJob?.cancel()
+        localSearchJob?.cancel()
+        externalSearchJob?.cancel()
         _uiState.update {
             it.copy(
                 isLoading = true,
+                isLoadingExternal = isServerReachable,
                 error = null,
             )
         }
-        searchJob = viewModelScope.launch {
-            executeSearch(trimmed)
+        localSearchJob = viewModelScope.launch {
+            executeLocalSearch(trimmed)
         }
-    }
-
-    fun setExternalEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(externalEnabled = enabled) }
-        syncPolling()
+        if (isServerReachable) {
+            externalSearchJob = viewModelScope.launch {
+                executeExternalSearch(trimmed)
+            }
+        }
     }
 
     fun playLocalTrack(
@@ -261,19 +274,14 @@ class SearchViewModel(
         }
     }
 
-    private suspend fun executeSearch(trimmedQuery: String) {
-        repository.search(trimmedQuery)
-            .onSuccess { payload ->
-                val localArtists = payload.local.items.filterIsInstance<SearchItem.ArtistItem>()
-                val localAlbums = payload.local.items.filterIsInstance<SearchItem.AlbumItem>()
-                val localTracks = payload.local.items.filterIsInstance<SearchItem.TrackItem>()
+    private suspend fun executeLocalSearch(trimmedQuery: String) {
+        repository.searchLocal(trimmedQuery)
+            .onSuccess { localPayload ->
+                val localArtists = localPayload.items.filterIsInstance<SearchItem.ArtistItem>()
+                val localAlbums = localPayload.items.filterIsInstance<SearchItem.AlbumItem>()
+                val localTracks = localPayload.items.filterIsInstance<SearchItem.TrackItem>()
                     .map { LocalSearchTrack(item = it, track = it.toTrack()) }
-                val localOrder = SearchSectionKey.normalizeOrder(payload.local.sectionOrder)
-
-                val externalArtists = payload.external.items.filterIsInstance<SearchItem.ArtistItem>()
-                val externalAlbums = payload.external.items.filterIsInstance<SearchItem.AlbumItem>()
-                val externalTracks = payload.external.items.filterIsInstance<SearchItem.TrackItem>()
-                val externalOrder = SearchSectionKey.normalizeOrder(payload.external.sectionOrder)
+                val localOrder = SearchSectionKey.normalizeOrder(localPayload.sectionOrder)
 
                 _uiState.update {
                     it.copy(
@@ -283,6 +291,33 @@ class SearchViewModel(
                         localAlbums = localAlbums,
                         localTracks = localTracks,
                         localSectionOrder = localOrder,
+                    )
+                }
+            }
+            .onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        error = err.message ?: "Não foi possível realizar a busca.",
+                        localArtists = emptyList(),
+                        localAlbums = emptyList(),
+                        localTracks = emptyList(),
+                    )
+                }
+            }
+    }
+
+    private suspend fun executeExternalSearch(trimmedQuery: String) {
+        repository.searchExternal(trimmedQuery)
+            .onSuccess { externalPayload ->
+                val externalArtists = externalPayload.items.filterIsInstance<SearchItem.ArtistItem>()
+                val externalAlbums = externalPayload.items.filterIsInstance<SearchItem.AlbumItem>()
+                val externalTracks = externalPayload.items.filterIsInstance<SearchItem.TrackItem>()
+                val externalOrder = SearchSectionKey.normalizeOrder(externalPayload.sectionOrder)
+
+                _uiState.update {
+                    it.copy(
+                        isLoadingExternal = false,
                         externalArtists = externalArtists,
                         externalAlbums = externalAlbums,
                         externalTracks = externalTracks,
@@ -293,25 +328,13 @@ class SearchViewModel(
                 }
                 syncPolling()
             }
-            .onFailure { err ->
-                pollingJob?.cancel()
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        error = err.message ?: "Não foi possível realizar a busca.",
-                        localArtists = emptyList(),
-                        localAlbums = emptyList(),
-                        localTracks = emptyList(),
-                        externalArtists = emptyList(),
-                        externalAlbums = emptyList(),
-                        externalTracks = emptyList(),
-                    )
-                }
+            .onFailure {
+                _uiState.update { it.copy(isLoadingExternal = false) }
             }
     }
 
     private fun hasActiveDownloads(state: SearchUiState): Boolean {
-        if (!state.externalEnabled || state.query.isBlank()) return false
+        if (state.query.isBlank()) return false
         if (state.queuedKeys.isNotEmpty()) return true
         return state.externalAlbums.any {
             it.downloadStatus == "queued" || it.downloadStatus == "downloading"
@@ -333,7 +356,7 @@ class SearchViewModel(
             while (isActive) {
                 val current = _uiState.value
                 val trimmed = current.query.trim()
-                if (!current.externalEnabled || trimmed.isEmpty()) break
+                if (trimmed.isEmpty()) break
 
                 try {
                     val sessions = repository.getDownloadSessions()
@@ -343,10 +366,10 @@ class SearchViewModel(
                     _uiState.update { it.copy(sessionStatusMap = statusMap) }
 
                     if (!stillActive) {
-                        repository.search(trimmed).onSuccess { payload ->
-                            val extArtists = payload.external.items.filterIsInstance<SearchItem.ArtistItem>()
-                            val extAlbums = payload.external.items.filterIsInstance<SearchItem.AlbumItem>()
-                            val extTracks = payload.external.items.filterIsInstance<SearchItem.TrackItem>()
+                        repository.searchExternal(trimmed).onSuccess { externalPayload ->
+                            val extArtists = externalPayload.items.filterIsInstance<SearchItem.ArtistItem>()
+                            val extAlbums = externalPayload.items.filterIsInstance<SearchItem.AlbumItem>()
+                            val extTracks = externalPayload.items.filterIsInstance<SearchItem.TrackItem>()
                             _uiState.update {
                                 it.copy(
                                     externalArtists = extArtists,
@@ -395,7 +418,8 @@ class SearchViewModel(
 
     override fun onCleared() {
         super.onCleared()
-        searchJob?.cancel()
+        localSearchJob?.cancel()
+        externalSearchJob?.cancel()
         pollingJob?.cancel()
     }
 }

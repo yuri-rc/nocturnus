@@ -342,6 +342,10 @@
   cursor: default;
 }
 
+.play-album-button.is-busy:disabled {
+  opacity: 1;
+}
+
 .album-disc-group {
   display: flex;
   flex-direction: column;
@@ -394,4 +398,21 @@
 
 .track-server-download-btn:disabled {
   cursor: default;
+}
+
+.album-artist-row.clickable {
+  cursor: pointer;
+}
+
+.spin {
+  animation: albumSpin 0.8s linear infinite;
+}
+
+@keyframes albumSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }

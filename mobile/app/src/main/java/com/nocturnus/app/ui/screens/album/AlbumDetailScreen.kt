@@ -26,12 +26,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -216,7 +218,13 @@ fun AlbumDetailScreen(
 
     val source = remember(album.id) { PlaybackSource("album", album.id) }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    @OptIn(ExperimentalMaterial3Api::class)
+    PullToRefreshBox(
+        isRefreshing = state.isRefreshingCatalog,
+        onRefresh = { viewModel.load(silent = true, forceRefresh = true) },
+        modifier = modifier.fillMaxSize(),
+    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -364,6 +372,38 @@ fun AlbumDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    if (state.availability == "remote") {
+                        val isBusy = state.isSubmittingWholeAlbum || state.hasActiveDownloads
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .alpha(if (isServerReachable) 1f else 0.4f)
+                                .background(Brush.verticalGradient(listOf(BrandPink, BrandPurple)))
+                                .clickable(
+                                    enabled = !isBusy && isServerReachable,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {
+                                        viewModel.downloadWholeAlbumOnServer { msg -> showFeedback(msg) }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    when {
+                                        tracks.any { it.downloadStatus == "downloading" } -> NocturnusIcons.SpinnerBold
+                                        isBusy -> NocturnusIcons.ClockBold
+                                        else -> NocturnusIcons.CloudArrowDownBold
+                                    },
+                                ),
+                                contentDescription = "Baixar no servidor",
+                                tint = TextPrimary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
+                    } else {
                     Box(
                         modifier = Modifier
                             .size(48.dp)
@@ -446,6 +486,7 @@ fun AlbumDetailScreen(
                             tint = if (album.isSaved) BrandPink else TextPrimary,
                             modifier = Modifier.size(20.dp),
                         )
+                    }
                     }
                 }
 
@@ -569,6 +610,13 @@ fun AlbumDetailScreen(
                         isDownloading = isPlayable && inProgressTrackIds.contains(track.id),
                         downloadProgress = if (isPlayable && activeDownloadTrackId == track.id) activeDownloadProgress else null,
                         enabled = isRowEnabled,
+                        serverDownloadStatus = track.downloadStatus,
+                        isSubmittingServerDownload = state.submittingTrackIds.contains(track.id),
+                        onServerDownloadClick = if (!isPlayable && isServerReachable) {
+                            { viewModel.downloadTrackOnServer(track) { msg -> showFeedback(msg) } }
+                        } else {
+                            null
+                        },
                         onClick = onRowClick,
                         onLikeClick = onLike,
                         onMoreClick = onMore,
@@ -585,6 +633,7 @@ fun AlbumDetailScreen(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 16.dp),
         )
+    }
     }
 }
 

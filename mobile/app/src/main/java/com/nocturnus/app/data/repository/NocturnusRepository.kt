@@ -133,15 +133,26 @@ class NocturnusRepository {
             if (rawArtistCover.startsWith("http")) rawArtistCover else ApiClient.coverUrl(rawArtistCover)
         } else null
 
-        val coverPath = if (!coverPathRaw.isNullOrBlank()) {
-            ApiClient.coverUrl(coverPathRaw)
-        } else {
-            ApiClient.coverUrl(albumId = id)
+        val coverPath = when {
+            !coverPathRaw.isNullOrBlank() -> ApiClient.coverUrl(coverPathRaw)
+            !json.optNullableString("image").isNullOrBlank() -> json.optNullableString("image")
+            !id.startsWith("td:") && !id.startsWith("dz:") -> ApiClient.coverUrl(albumId = id)
+            else -> null
         }
 
         val isSaved = json.optBoolean("is_saved", false) ||
             json.optBoolean("isSaved", false) ||
             json.optInt("is_saved", 0) == 1
+
+        val externalId = json.optNullableString("external_id") ?: json.optNullableString("externalId")
+        val localAlbumId = json.optNullableString("local_album_id") ?: json.optNullableString("localAlbumId")
+        val albumType = json.optNullableString("album_type") ?: json.optNullableString("albumType")
+        val availability = json.optNullableString("availability")
+        val downloadStatus = json.optNullableString("downloadStatus")
+        val missingTracksCount = json.optNullableInt("missing_tracks_count")
+        val releaseDate = json.optNullableString("release_date") ?: json.optNullableString("releaseDate")
+        val totalTracks = json.optNullableInt("total_tracks")
+        val downloadedTracks = json.optNullableInt("downloaded_tracks")
 
         return Album(
             id = id,
@@ -153,9 +164,18 @@ class NocturnusRepository {
             artist = ArtistRef(
                 id = artistId,
                 name = artistName,
-                coverPath = artistCover
+                coverPath = artistCover ?: json.optNullableString("artist_image")
             ),
             isSaved = isSaved,
+            externalId = externalId,
+            localAlbumId = localAlbumId,
+            albumType = albumType,
+            availability = availability,
+            downloadStatus = downloadStatus,
+            missingTracksCount = missingTracksCount,
+            releaseDate = releaseDate,
+            totalTracks = totalTracks,
+            downloadedTracks = downloadedTracks,
         )
     }
 
@@ -310,13 +330,13 @@ class NocturnusRepository {
         return col.toAlbum(artistCoverPath = artistCover).copy(isSaved = isSaved)
     }
 
-    suspend fun getAlbum(id: String): Album? = withContext(Dispatchers.IO) {
+    suspend fun getAlbum(id: String, refresh: Boolean = false): Album? = withContext(Dispatchers.IO) {
         if (!isReachable()) {
             return@withContext getOfflineAlbum(id)
         }
         try {
             ensureArtists()
-            val res = api.getAlbum(id)
+            val res = api.getAlbum(id, refresh = if (refresh) true else null)
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 return@withContext parseAlbum(res.body()!!)
@@ -342,13 +362,13 @@ class NocturnusRepository {
             )
     }
 
-    suspend fun getAlbumTracks(albumId: String): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun getAlbumTracks(albumId: String, refresh: Boolean = false): List<Track> = withContext(Dispatchers.IO) {
         if (!isReachable()) {
             return@withContext getOfflineAlbumTracks(albumId)
         }
         try {
-            val album = getAlbum(albumId)
-            val res = api.getAlbumTracks(albumId)
+            val album = getAlbum(albumId, refresh = refresh)
+            val res = api.getAlbumTracks(albumId, refresh = if (refresh) true else null)
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val array = res.body()?.getAsJsonArray("tracks") ?: return@withContext emptyList()
@@ -373,15 +393,15 @@ class NocturnusRepository {
         emptyList()
     }
 
-    suspend fun getAlbumWithTracks(albumId: String): Pair<Album?, List<Track>> = withContext(Dispatchers.IO) {
+    suspend fun getAlbumWithTracks(albumId: String, refresh: Boolean = false): Pair<Album?, List<Track>> = withContext(Dispatchers.IO) {
         if (!isReachable()) {
             return@withContext Pair(getOfflineAlbum(albumId), getOfflineAlbumTracks(albumId))
         }
         coroutineScope {
-            val albumDeferred = async { getAlbum(albumId) }
+            val albumDeferred = async { getAlbum(albumId, refresh = refresh) }
             val tracksResDeferred = async {
                 try {
-                    val r = api.getAlbumTracks(albumId)
+                    val r = api.getAlbumTracks(albumId, refresh = if (refresh) true else null)
                     markSuccess()
                     r
                 } catch (e: Exception) {
@@ -529,45 +549,76 @@ class NocturnusRepository {
         emptyList()
     }
 
-    suspend fun getArtistAlbums(artistId: String): List<Album> = withContext(Dispatchers.IO) {
-        if (!isReachable()) return@withContext getOfflineAlbums(artistId)
+    suspend fun getArtistAlbumsPage(
+        artistId: String,
+        refresh: Boolean = false,
+        cursor: String? = null,
+    ): ArtistAlbumsPage = withContext(Dispatchers.IO) {
+        if (!isReachable()) return@withContext ArtistAlbumsPage(getOfflineAlbums(artistId))
         try {
-            val res = api.getArtistAlbums(artistId)
+            val res = api.getArtistAlbums(
+                artistId = artistId,
+                refresh = if (refresh) true else null,
+                cursor = cursor,
+            )
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
-                val array = res.body()?.getAsJsonArray("albums") ?: return@withContext emptyList()
-                return@withContext array.mapNotNull {
+                val body = res.body()!!
+                val array = body.getAsJsonArray("albums")
+                val albums = array?.mapNotNull {
                     if (it.isJsonObject) parseAlbum(it.asJsonObject) else null
-                }
+                } ?: emptyList()
+                val nextCursor = body.optNullableString("nextCursor")
+                val hasMore = body.optBoolean("hasMore", false)
+                return@withContext ArtistAlbumsPage(albums, nextCursor, hasMore)
             }
         } catch (e: Exception) {
             markFailureIfNetwork(e)
-            return@withContext getOfflineAlbums(artistId)
+            return@withContext ArtistAlbumsPage(getOfflineAlbums(artistId))
         }
-        emptyList()
+        ArtistAlbumsPage(emptyList())
     }
 
-    suspend fun getArtist(id: String): Artist? = withContext(Dispatchers.IO) {
+    suspend fun getArtistAlbums(artistId: String): List<Album> =
+        getArtistAlbumsPage(artistId).albums
+
+    suspend fun getArtist(id: String, refresh: Boolean = false): Artist? = withContext(Dispatchers.IO) {
         if (!isReachable()) return@withContext getOfflineArtist(id)
         try {
-            val res = api.getArtist(id)
+            val res = api.getArtist(id, refresh = if (refresh) true else null)
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val obj = res.body()!!
+                val resolvedId = obj.optString("id").ifBlank { id }
                 val name = obj.optString("name")
                 val rawCover = obj.optNullableString("cover_path")
-                cacheArtistMetadata(id, name, rawCover)
-                val cover = if (!rawCover.isNullOrBlank()) ApiClient.coverUrl(rawCover) else null
+                val externalImage = obj.optNullableString("image")
+                val isLocal = obj.optBoolean("is_local", true)
+                if (isLocal) {
+                    cacheArtistMetadata(resolvedId, name, rawCover)
+                }
+                val cover = when {
+                    !externalImage.isNullOrBlank() -> externalImage
+                    !rawCover.isNullOrBlank() -> ApiClient.coverUrl(rawCover)
+                    else -> null
+                }
                 val isFollowed = obj.optBoolean("is_followed", false) ||
                     obj.optBoolean("isFollowed", false) ||
                     obj.optInt("is_followed", 0) == 1
-                val albums = getArtistAlbums(id)
+                val externalId = obj.optNullableString("externalId")
+                val nextCursor = obj.optNullableString("nextCursor")
+                val hasMore = obj.optBoolean("hasMore", false)
+                val albumsPage = getArtistAlbumsPage(resolvedId, refresh = refresh)
                 return@withContext Artist(
-                    id = id,
+                    id = resolvedId,
                     name = name,
                     coverPath = cover,
-                    albums = albums,
+                    albums = albumsPage.albums,
                     isFollowed = isFollowed,
+                    externalId = externalId,
+                    isLocal = isLocal,
+                    nextCursor = albumsPage.nextCursor ?: nextCursor,
+                    hasMore = albumsPage.hasMore || hasMore,
                 )
             }
         } catch (e: Exception) {
@@ -1841,38 +1892,55 @@ class NocturnusRepository {
         }
     }
 
-    suspend fun getExternalArtist(
-        externalId: String,
-        cursor: String? = null,
-    ): Result<ExternalArtistDetail> = withContext(Dispatchers.IO) {
+    suspend fun searchLocal(query: String): Result<SearchGroupPayload> = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext searchOffline(query).map { it.local }
+        }
         try {
-            val res = api.getExternalArtist(externalId, cursor)
+            val res = api.searchLocal(query)
             markSuccess()
-            val body = res.body()
-            if (res.isSuccessful && body != null) {
-                Result.success(body)
-            } else {
-                Result.failure(IllegalStateException("Erro HTTP ${res.code()} ao carregar artista externo"))
+            if (res.isSuccessful && res.body() != null) {
+                val body = res.body()!!
+                val localGroup = if (body.has("local") && body.get("local").isJsonObject) body.getAsJsonObject("local") else null
+                return@withContext Result.success(parseSearchGroup(localGroup, isLocal = true))
             }
+            Result.failure(IllegalStateException("Erro HTTP ${res.code()} na busca local"))
+        } catch (e: Exception) {
+            markFailureIfNetwork(e)
+            if (e is IOException && AppDependencies.isOfflineInitialized) {
+                return@withContext searchOffline(query).map { it.local }
+            }
+            Result.failure(e)
+        }
+    }
+
+    suspend fun searchExternal(query: String): Result<SearchGroupPayload> = withContext(Dispatchers.IO) {
+        if (!isReachable()) {
+            return@withContext Result.success(SearchGroupPayload(emptyList()))
+        }
+        try {
+            val res = api.searchExternal(query)
+            markSuccess()
+            if (res.isSuccessful && res.body() != null) {
+                val body = res.body()!!
+                val externalGroup = if (body.has("external") && body.get("external").isJsonObject) body.getAsJsonObject("external") else null
+                return@withContext Result.success(parseSearchGroup(externalGroup, isLocal = false))
+            }
+            Result.failure(IllegalStateException("Erro HTTP ${res.code()} na busca externa"))
         } catch (e: Exception) {
             markFailureIfNetwork(e)
             Result.failure(e)
         }
     }
 
-    suspend fun getExternalAlbum(externalId: String): Result<ExternalAlbumDetail> = withContext(Dispatchers.IO) {
+    suspend fun downloadMissingAlbumTracks(albumId: String): Boolean = withContext(Dispatchers.IO) {
         try {
-            val res = api.getExternalAlbum(externalId)
+            val res = api.downloadMissingAlbumTracks(albumId)
             markSuccess()
-            val body = res.body()
-            if (res.isSuccessful && body != null) {
-                Result.success(body)
-            } else {
-                Result.failure(IllegalStateException("Erro HTTP ${res.code()} ao carregar álbum externo"))
-            }
+            res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
-            Result.failure(e)
+            false
         }
     }
 
@@ -1895,7 +1963,7 @@ class NocturnusRepository {
                 val id = a.optNullableString("id")
                 val externalId = a.optNullableString("externalId")
                 val name = a.optString("name")
-                val rawImg = a.optNullableString("cover_path") ?: a.optNullableString("image")
+                val rawImg = a.optNullableString("image")?.takeIf { it.isNotBlank() } ?: a.optNullableString("cover_path")
                 val img = if (!rawImg.isNullOrBlank()) ApiClient.coverUrl(rawImg) else null
                 val isFollowed = a.optBoolean("is_followed", false) || a.optBoolean("isFollowed", false)
                 items.add(
@@ -2566,32 +2634,20 @@ class NocturnusRepository {
     }
 
     suspend fun getAutoplayTracks(
-        seedTrackIds: List<String>,
-        excludeIds: List<String> = emptyList(),
+        seedTrackId: String,
+        excludeIds: List<String>,
         limit: Int = 10,
-    ): List<Track>? = withContext(Dispatchers.IO) {
-        val cleanSeeds = seedTrackIds
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .take(100)
-        if (cleanSeeds.isEmpty() || !isReachable()) {
-            return@withContext null
-        }
-
-        val cleanExclude = excludeIds
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .takeLast(5000)
-
+    ): List<Track> = withContext(Dispatchers.IO) {
         try {
-            val res = api.getAutoplayTracksPost(
-                com.nocturnus.app.data.api.AutoplayRequest(
-                    seedTrackIds = cleanSeeds,
-                    excludeIds = cleanExclude,
-                    limit = limit,
-                ),
+            val excludeParam = excludeIds
+                .takeLast(50)
+                .filter { it.isNotBlank() }
+                .joinToString(",")
+                .ifBlank { null }
+            val res = api.getAutoplayTracks(
+                seedTrackId = seedTrackId,
+                exclude = excludeParam,
+                limit = limit,
             )
             val body = res.body()
             if (res.isSuccessful && body != null) {
@@ -2614,7 +2670,7 @@ class NocturnusRepository {
         } catch (e: Exception) {
             markFailureIfNetwork(e)
         }
-        null
+        emptyList()
     }
 
     suspend fun generateArtistRadio(artistId: String): Result<ArtistRadioResponse> =
@@ -2932,42 +2988,58 @@ class NocturnusRepository {
         }
     }
 
-    suspend fun followArtist(artistId: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun followArtistResolvingId(
+        artistId: String,
+        name: String? = null,
+        image: String? = null,
+    ): String? = withContext(Dispatchers.IO) {
         val uid = ApiClient.userId
-        if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
-            AppDependencies.offlineDb.addFollowedArtistToCache(uid, artistId)
+        val isExternal = artistId.startsWith("td:") || artistId.startsWith("dz:")
+        if (!isExternal && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            val hasOfflineTracks = getOfflineAlbums(artistId).isNotEmpty()
+            if (hasOfflineTracks) {
+                AppDependencies.offlineDb.addFollowedArtistToCache(uid, artistId)
+            }
         }
         if (!isReachable()) {
-            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            if (!isExternal && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = true)
                 invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
-                return@withContext true
+                return@withContext artistId
             }
-            return@withContext false
+            return@withContext null
         }
         try {
-            val res = api.followArtist(artistId)
+            val body = buildMap<String, String> {
+                if (!name.isNullOrBlank()) put("name", name)
+                if (!image.isNullOrBlank()) put("image", image)
+            }.takeIf { it.isNotEmpty() }
+            val res = api.followArtist(artistId, body)
             markSuccess()
             if (res.isSuccessful) {
                 invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
-                return@withContext true
+                val resolvedId = res.body()?.optNullableString("artistId") ?: artistId
+                return@withContext resolvedId
             }
-            if (res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            if (!isExternal && res.code() >= 500 && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = true)
                 invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
-                return@withContext true
+                return@withContext artistId
             }
-            false
+            null
         } catch (e: Exception) {
             markFailureIfNetwork(e)
-            if (AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
+            if (!isExternal && AppDependencies.isOfflineInitialized && uid.isNotBlank()) {
                 AppDependencies.outboxManager.enqueueArtistFollow(uid, artistId, follow = true)
                 invalidate(DataDomain.LIBRARY, DataDomain.RELEASES, DataDomain.DISCOVER_WEEKLY)
-                return@withContext true
+                return@withContext artistId
             }
-            false
+            null
         }
     }
+
+    suspend fun followArtist(artistId: String): Boolean =
+        followArtistResolvingId(artistId) != null
 
     suspend fun unfollowArtist(artistId: String): Boolean = withContext(Dispatchers.IO) {
         val uid = ApiClient.userId

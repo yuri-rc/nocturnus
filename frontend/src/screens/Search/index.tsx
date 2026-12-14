@@ -5,9 +5,9 @@ import { PlaylistContext } from "../../context/PlaylistContext";
 import { SearchContext } from "../../context/SearchContext";
 import {
   getTrack,
-  getSearch,
+  searchExternal,
   getDownloadSessions,
-  downloadExternalAlbum,
+  downloadAlbum,
   downloadTrack,
   type SearchItem,
   type SearchSectionKey,
@@ -27,12 +27,12 @@ export function Search() {
   const { setPlaying, setPlaybackSource } = useContext(PlaylistContext);
   const {
     query,
-    externalEnabled,
     localResults,
     externalResults,
     localSectionOrder,
     externalSectionOrder,
     loading,
+    loadingExternal,
     error,
   } = useContext(SearchContext);
 
@@ -49,13 +49,57 @@ export function Search() {
   }, [externalResults, query]);
 
   const effectiveExternal = refreshedExternal ?? externalResults;
-  const items = externalEnabled ? effectiveExternal : localResults;
-  const activeSectionOrder: SearchSectionKey[] = externalEnabled
-    ? externalSectionOrder
-    : localSectionOrder;
-  const albums = items.filter((i) => i.kind === "album");
-  const tracks = items.filter((i) => i.kind === "track");
-  const artists = items.filter((i) => i.kind === "artist");
+
+  const { artists, albums, tracks, activeSectionOrder } = useMemo(() => {
+    const localArtists = localResults.filter((i) => i.kind === "artist");
+    const localAlbums = localResults.filter((i) => i.kind === "album");
+    const localTracks = localResults.filter((i) => i.kind === "track");
+
+    const localArtistIds = new Set(localArtists.map((a) => a.id).filter(Boolean));
+    const localArtistNames = new Set(localArtists.map((a) => norm(a.name)));
+    const localAlbumIds = new Set(localAlbums.map((a) => a.id).filter(Boolean));
+    const localAlbumKeys = new Set(
+      localAlbums.map((a) => `${norm(a.artist)}::${norm(a.title)}`),
+    );
+    const localTrackIds = new Set(localTracks.map((t) => t.id).filter(Boolean));
+    const localTrackIsrcs = new Set(
+      localTracks.map((t) => (t.kind === "track" ? norm(t.isrc) : "")).filter(Boolean),
+    );
+    const localTrackKeys = new Set(
+      localTracks.map((t) => `${norm(t.artist)}::${norm(t.title)}`),
+    );
+
+    const dedupedExtArtists = effectiveExternal.filter((i) => {
+      if (i.kind !== "artist") return false;
+      if (localArtistNames.has(norm(i.name))) return false;
+      return !(i as any).localArtistId || !localArtistIds.has((i as any).localArtistId);
+    });
+
+    const dedupedExtAlbums = effectiveExternal.filter((i) => {
+      if (i.kind !== "album") return false;
+      if (i.localAlbumId && localAlbumIds.has(i.localAlbumId)) return false;
+      if (localAlbumKeys.has(`${norm(i.artist)}::${norm(i.title)}`)) return false;
+      return true;
+    });
+
+    const dedupedExtTracks = effectiveExternal.filter((i) => {
+      if (i.kind !== "track") return false;
+      if (i.localTrackId && localTrackIds.has(i.localTrackId)) return false;
+      if (i.isrc && localTrackIsrcs.has(norm(i.isrc))) return false;
+      if (localTrackKeys.has(`${norm(i.artist)}::${norm(i.title)}`)) return false;
+      return true;
+    });
+
+    return {
+      artists: [...localArtists, ...dedupedExtArtists],
+      albums: [...localAlbums, ...dedupedExtAlbums],
+      tracks: [...localTracks, ...dedupedExtTracks],
+      activeSectionOrder:
+        localResults.length > 0 ? localSectionOrder : externalSectionOrder,
+    };
+  }, [localResults, effectiveExternal, localSectionOrder, externalSectionOrder]);
+
+  const itemsCount = artists.length + albums.length + tracks.length;
 
   const playTrack = async (id?: string) => {
     if (!id) return;
@@ -75,17 +119,16 @@ export function Search() {
   };
 
   const hasActiveDownloads = useMemo(() => {
-    if (!externalEnabled) return false;
     if (Object.keys(queuedKeys).length > 0) return true;
     return effectiveExternal.some(
       (i) =>
         i.kind !== "artist" &&
         (i.downloadStatus === "queued" || i.downloadStatus === "downloading"),
     );
-  }, [externalEnabled, queuedKeys, effectiveExternal]);
+  }, [queuedKeys, effectiveExternal]);
 
   useEffect(() => {
-    if (!externalEnabled || !query.trim() || !hasActiveDownloads) return;
+    if (!query.trim() || !hasActiveDownloads) return;
 
     let cancelled = false;
     const poll = async () => {
@@ -98,7 +141,7 @@ export function Search() {
           (s) => s.pending > 0 || s.running > 0,
         );
         if (!stillActive) {
-          const fresh = await getSearch(query.trim());
+          const fresh = await searchExternal(query.trim());
           if (!cancelled) {
             setRefreshedExternal(fresh.external);
             setQueuedKeys({});
@@ -115,7 +158,7 @@ export function Search() {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [externalEnabled, query, hasActiveDownloads]);
+  }, [query, hasActiveDownloads]);
 
   const sessionStatusByKey = useMemo(() => {
     const map = new Map<string, ExternalDownloadStatus>();
@@ -172,12 +215,8 @@ export function Search() {
 
     setSubmittingKeys((prev) => ({ ...prev, [itemKey]: true }));
     try {
-      if (item.kind === "album") {
-        await downloadExternalAlbum({
-          externalId: item.externalId,
-          title: item.title,
-          artist: item.artist,
-        });
+      if (item.kind === "album" && item.externalId) {
+        await downloadAlbum(item.externalId);
       } else if (item.kind === "track") {
         await downloadTrack({
           artist: item.artist,
@@ -222,9 +261,9 @@ export function Search() {
     const handleCardClick = () => {
       if (!item.local) {
         if (item.kind === "artist" && externalTargetId) {
-          navigate(`/external/artists/${encodeURIComponent(externalTargetId)}`);
+          navigate(`/artists/${encodeURIComponent(externalTargetId)}`);
         } else if (item.kind === "album" && externalTargetId) {
-          navigate(`/external/albums/${encodeURIComponent(externalTargetId)}`);
+          navigate(`/albums/${encodeURIComponent(externalTargetId)}`);
         }
         return;
       }
@@ -265,12 +304,15 @@ export function Search() {
       (item.kind === "track" || (item.kind === "album" && item.id));
 
     return (
-      <Card
+      <div
         key={key}
-        asDiv
-        ariaLabel={label}
-        onClick={isCardClickable ? handleCardClick : undefined}
+        className={!item.local ? "search-item-external" : undefined}
       >
+        <Card
+          asDiv
+          ariaLabel={label}
+          onClick={isCardClickable ? handleCardClick : undefined}
+        >
         <div className="search-cover-wrapper">
           <Card.Cover
             shape={isArtist ? "circle" : "square"}
@@ -326,7 +368,8 @@ export function Search() {
             </Card.Extra>
           )}
         </Card.Content>
-      </Card>
+        </Card>
+      </div>
     );
   };
 
@@ -341,7 +384,7 @@ export function Search() {
 
       {error && <p className="search-error">{error}</p>}
       {loading && <p className="search-hint">Buscando...</p>}
-      {!loading && !error && query.trim() && items.length === 0 && (
+      {!loading && !loadingExternal && !error && query.trim() && itemsCount === 0 && (
         <p className="search-hint">
           Nenhum resultado encontrado para "{query}".
         </p>

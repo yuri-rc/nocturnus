@@ -1,9 +1,7 @@
 package com.nocturnus.app.data.api
 
 import com.google.gson.JsonObject
-import com.nocturnus.app.data.model.ExternalAlbumDetail
 import com.nocturnus.app.data.model.ArtistReleaseSyncResponse
-import com.nocturnus.app.data.model.ExternalArtistDetail
 import com.nocturnus.app.data.model.RetrospectiveAvailableResponse
 import com.nocturnus.app.data.model.RetrospectiveDetailResponse
 import com.nocturnus.app.data.model.RetrospectivePayload
@@ -26,10 +24,19 @@ interface NocturnusApiService {
     ): Response<JsonObject>
 
     @GET("api/albums/{id}")
-    suspend fun getAlbum(@Path("id") id: String): Response<JsonObject>
+    suspend fun getAlbum(
+        @Path("id") id: String,
+        @Query("refresh") refresh: Boolean? = null,
+    ): Response<JsonObject>
 
     @GET("api/albums/{id}/tracks")
-    suspend fun getAlbumTracks(@Path("id") id: String): Response<JsonObject>
+    suspend fun getAlbumTracks(
+        @Path("id") id: String,
+        @Query("refresh") refresh: Boolean? = null,
+    ): Response<JsonObject>
+
+    @POST("api/albums/{id}/download-missing")
+    suspend fun downloadMissingAlbumTracks(@Path("id") id: String): Response<JsonObject>
 
     @DELETE("api/albums/{id}")
     suspend fun deleteAlbum(@Path("id") id: String): Response<Unit>
@@ -44,13 +51,23 @@ interface NocturnusApiService {
     suspend fun getArtists(@Query("limit") limit: Int = 1000): Response<JsonObject>
 
     @GET("api/artists/{id}")
-    suspend fun getArtist(@Path("id") id: String): Response<JsonObject>
+    suspend fun getArtist(
+        @Path("id") id: String,
+        @Query("refresh") refresh: Boolean? = null,
+    ): Response<JsonObject>
 
     @GET("api/artists/{id}/albums")
-    suspend fun getArtistAlbums(@Path("id") artistId: String): Response<JsonObject>
+    suspend fun getArtistAlbums(
+        @Path("id") artistId: String,
+        @Query("refresh") refresh: Boolean? = null,
+        @Query("cursor") cursor: String? = null,
+    ): Response<JsonObject>
 
     @POST("api/artists/{id}/follow")
-    suspend fun followArtist(@Path("id") artistId: String): Response<Unit>
+    suspend fun followArtist(
+        @Path("id") artistId: String,
+        @Body body: Map<String, String>? = null,
+    ): Response<JsonObject>
 
     @DELETE("api/artists/{id}/follow")
     suspend fun unfollowArtist(@Path("id") artistId: String): Response<Unit>
@@ -139,14 +156,11 @@ interface NocturnusApiService {
     @GET("api/search")
     suspend fun search(@Query("q") query: String): Response<JsonObject>
 
-    @GET("api/search/external/artists/{externalId}")
-    suspend fun getExternalArtist(
-        @Path("externalId") externalId: String,
-        @Query("cursor") cursor: String? = null,
-    ): Response<ExternalArtistDetail>
+    @GET("api/search/local")
+    suspend fun searchLocal(@Query("q") query: String): Response<JsonObject>
 
-    @GET("api/search/external/albums/{externalId}")
-    suspend fun getExternalAlbum(@Path("externalId") externalId: String): Response<ExternalAlbumDetail>
+    @GET("api/search/external")
+    suspend fun searchExternal(@Query("q") query: String): Response<JsonObject>
 
     @GET("api/downloads/sessions")
     suspend fun getDownloadSessions(): Response<JsonObject>
@@ -267,15 +281,4 @@ interface NocturnusApiService {
         @Query("exclude") exclude: String? = null,
         @Query("limit") limit: Int = 10,
     ): Response<JsonObject>
-
-    @POST("api/radio/autoplay")
-    suspend fun getAutoplayTracksPost(
-        @Body body: AutoplayRequest,
-    ): Response<JsonObject>
 }
-
-data class AutoplayRequest(
-    val seedTrackIds: List<String>,
-    val excludeIds: List<String>,
-    val limit: Int = 10,
-)

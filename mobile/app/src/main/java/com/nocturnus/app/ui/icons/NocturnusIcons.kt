@@ -18,6 +18,7 @@ object NocturnusIcons {
     @DrawableRes val CheckCircleBold = R.drawable.ic_ph_check_circle_bold
     @DrawableRes val CircleNotchBold = R.drawable.ic_ph_circle_notch_bold
     @DrawableRes val ClockBold = R.drawable.ic_ph_clock_bold
+    @DrawableRes val CloudArrowDownBold = R.drawable.ic_ph_cloud_arrow_down_bold
     @DrawableRes val DeviceMobileBold = R.drawable.ic_ph_device_mobile_bold
     @DrawableRes val DotsSixVerticalBold = R.drawable.ic_ph_dots_six_vertical_bold
     @DrawableRes val DotsThreeBold = R.drawable.ic_ph_dots_three_bold
