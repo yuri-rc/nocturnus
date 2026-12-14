@@ -24,6 +24,14 @@ import {
   restoreUnshuffledQueue,
   insertPlayNext,
 } from "../utils/queuePlayback";
+import {
+  AutoplaySession,
+  createEmptyAutoplaySession,
+  resetAutoplaySessionState,
+  addToAutoplayBlacklist,
+  filterAndRecordAutoplayBatch,
+  markAutoplayExhaustedState,
+} from "../utils/autoplaySession";
 
 export interface PlaybackSource {
   type:
@@ -76,6 +84,12 @@ interface PlaylistContextType {
   favoriteIds: Set<string>;
   toggleFavorite: (trackId: string) => Promise<void>;
   isFavorite: (trackId: string) => boolean;
+  resetAutoplaySession: (tracks: Track[] | string[]) => void;
+  getAutoplaySession: () => AutoplaySession;
+  appendAutoplayTracks: (sessionId: number, tracks: Track[]) => Track[];
+  markAutoplayExhausted: (sessionId: number) => void;
+  isAutoplayTrack: (trackId: string) => boolean;
+  consumePendingResetAutoplayWs: () => boolean;
 }
 interface PlaylistProviderProps {
   children: ReactNode;
@@ -112,6 +126,65 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   playlistRef.current = playlist;
   const playingRef = useRef<Track | undefined>(playing);
   playingRef.current = playing;
+  const autoplaySessionRef = useRef<AutoplaySession>(
+    createEmptyAutoplaySession(),
+  );
+  const pendingResetAutoplayWsRef = useRef(false);
+
+  const resetAutoplaySession = (tracks: Track[] | string[]) => {
+    autoplaySessionRef.current = resetAutoplaySessionState(
+      autoplaySessionRef.current,
+      tracks,
+    );
+  };
+
+  const getAutoplaySession = () => autoplaySessionRef.current;
+
+  const appendAutoplayTracks = (
+    targetSessionId: number,
+    candidates: Track[],
+  ): Track[] => {
+    const playable = candidates.filter((t) => Boolean(t.filePath));
+    const added = filterAndRecordAutoplayBatch(
+      autoplaySessionRef.current,
+      targetSessionId,
+      playable,
+    );
+    if (added.length === 0) return [];
+    setPlaylist((prev) => {
+      const existing = new Set(prev.map((t) => t.id));
+      const unique = added.filter((t) => !existing.has(t.id));
+      if (unique.length === 0) return prev;
+      return [...prev, ...unique];
+    });
+    if (originalPlaylistRef.current !== null) {
+      const existingSnap = new Set(
+        originalPlaylistRef.current.map((t) => t.id),
+      );
+      const uniqueSnap = added.filter((t) => !existingSnap.has(t.id));
+      if (uniqueSnap.length > 0) {
+        originalPlaylistRef.current = [
+          ...originalPlaylistRef.current,
+          ...uniqueSnap,
+        ];
+      }
+    }
+    return added;
+  };
+
+  const markAutoplayExhausted = (targetSessionId: number) => {
+    markAutoplayExhaustedState(autoplaySessionRef.current, targetSessionId);
+  };
+
+  const isAutoplayTrack = (trackId: string): boolean => {
+    return autoplaySessionRef.current.autoplayTrackIds.has(trackId);
+  };
+
+  const consumePendingResetAutoplayWs = (): boolean => {
+    const val = pendingResetAutoplayWsRef.current;
+    pendingResetAutoplayWsRef.current = false;
+    return val;
+  };
 
   const showQueueFeedback = (message: string) => {
     setQueueFeedback(message);
@@ -150,6 +223,13 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
       if (prev[0]?.id === playing.id) return prev;
       return [playing, ...prev.filter((t) => t.id !== playing.id)].slice(0, 50);
     });
+
+    if (isAutoplayTrack(playing.id)) {
+      if (playbackSource !== null) {
+        setPlaybackSource(null);
+      }
+      return;
+    }
 
     if (
       playbackSource &&
@@ -217,6 +297,8 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   ) => {
     const playable = tracks.filter((t) => Boolean(t.filePath));
     if (!playable.length) return;
+    resetAutoplaySession(playable);
+    pendingResetAutoplayWsRef.current = true;
     if (isShuffle) {
       originalPlaylistRef.current = [...playable];
       setShuffleEnabled(true);
@@ -240,6 +322,8 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     const targetId = tracks[startIndex]?.id;
     const playable = tracks.filter((t) => Boolean(t.filePath));
     if (!playable.length) return;
+    resetAutoplaySession(playable);
+    pendingResetAutoplayWsRef.current = true;
     const safeIdx = targetId
       ? Math.max(0, playable.findIndex((t) => t.id === targetId))
       : 0;
@@ -299,6 +383,16 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
       Boolean(t.filePath),
     );
     if (trackList.length === 0) return;
+    const wasEmpty = playlistRef.current.length === 0 && !playingRef.current;
+    if (wasEmpty) {
+      resetAutoplaySession(trackList);
+      pendingResetAutoplayWsRef.current = true;
+    } else {
+      addToAutoplayBlacklist(
+        autoplaySessionRef.current,
+        trackList.map((t) => t.id),
+      );
+    }
     setPlaylist((prev) => {
       const existingIds = new Set(prev.map((t) => t.id));
       const newItems = trackList.filter((t) => !existingIds.has(t.id));
@@ -323,6 +417,8 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     if (prev.length === 0 || !currentPlaying) {
       const { queue: started, insertedCount } = insertPlayNext([], -1, trackList);
       if (insertedCount === 0) return;
+      resetAutoplaySession(started);
+      pendingResetAutoplayWsRef.current = true;
       setPlaylist(started);
       setPlaying(started[0]);
       if (isController) {
@@ -340,6 +436,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
           duration: first.duration || 0,
           currentTime: 0,
           queue: ids,
+          resetAutoplay: true,
         });
       }
       showQueueFeedback(
@@ -349,6 +446,11 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
       );
       return;
     }
+
+    addToAutoplayBlacklist(
+      autoplaySessionRef.current,
+      trackList.map((t) => t.id),
+    );
 
     const currentIndex = prev.findIndex((t) => t.id === currentPlaying.id);
     const { queue: updated, insertedCount } = insertPlayNext(
@@ -442,6 +544,12 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
         favoriteIds,
         toggleFavorite,
         isFavorite,
+        resetAutoplaySession,
+        getAutoplaySession,
+        appendAutoplayTracks,
+        markAutoplayExhausted,
+        isAutoplayTrack,
+        consumePendingResetAutoplayWs,
       }}
     >
       {children}

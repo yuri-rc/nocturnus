@@ -21,6 +21,7 @@ import {
   resolveNextIndex,
   resolvePrevIndex,
 } from "../../utils/queuePlayback";
+import { shouldPrefetchAutoplay } from "../../utils/autoplaySession";
 
 export function Player() {
   const navigate = useNavigate();
@@ -43,6 +44,11 @@ export function Player() {
     setShuffleMode,
     toggleRepeat,
     setRepeatMode,
+    resetAutoplaySession,
+    getAutoplaySession,
+    appendAutoplayTracks,
+    markAutoplayExhausted,
+    consumePendingResetAutoplayWs,
   } = useContext(PlaylistContext);
 
   const {
@@ -139,6 +145,128 @@ export function Player() {
   const playingRef = useRef(playing);
   playingRef.current = playing;
   const autoplayInFlightRef = useRef(false);
+  const autoplayLastErrorAtRef = useRef(0);
+  const playNextAfterPrefetchRef = useRef(false);
+
+  const stopPlaybackNormally = (
+    fallbackTrack?: Track,
+    fallbackDuration?: number,
+  ) => {
+    setIsPlaying(false);
+    const targetTrack = fallbackTrack ?? playingRef.current;
+    const targetDuration = fallbackDuration ?? duration;
+    if (sessionId && !isController) {
+      sendStateUpdate({
+        currentTrack: targetTrack
+          ? buildTrackPayload(targetTrack, targetDuration)
+          : undefined,
+        currentTime: 0,
+        isPlaying: false,
+        queue: playlistRef.current.map((t) => t.id),
+        repeatMode: repeatModeRef.current,
+        shuffleEnabled: shuffleEnabledRef.current,
+      });
+    }
+  };
+
+  const triggerAutoplayFetch = (mode: "prefetch" | "ended") => {
+    const session = getAutoplaySession();
+    const isOnline =
+      typeof navigator === "undefined" ? true : navigator.onLine !== false;
+
+    if (mode === "prefetch") {
+      if (Date.now() - autoplayLastErrorAtRef.current < 15_000) return;
+      const shouldFetch = shouldPrefetchAutoplay({
+        queueLength: playlistRef.current.length,
+        currentIndex: currentIndexRef.current,
+        repeatModeOff: repeatModeRef.current === "off",
+        isController,
+        isOnline,
+        inFlight: autoplayInFlightRef.current,
+        hasSeed: session.seedTrackIds.length > 0,
+        exhausted: session.exhausted,
+      });
+      if (!shouldFetch) return;
+    } else {
+      if (
+        isController ||
+        !playingRef.current ||
+        repeatModeRef.current !== "off" ||
+        !isOnline ||
+        session.seedTrackIds.length === 0 ||
+        session.exhausted
+      ) {
+        stopPlaybackNormally();
+        return;
+      }
+      if (autoplayInFlightRef.current) {
+        playNextAfterPrefetchRef.current = true;
+        return;
+      }
+    }
+
+    const reqSessionId = session.sessionId;
+    const seedTrackIds = [...session.seedTrackIds];
+    const excludeIds = Array.from(session.blacklist);
+    const endedTrack = playingRef.current;
+    const endedDuration = duration;
+
+    autoplayInFlightRef.current = true;
+    if (mode === "ended") {
+      playNextAfterPrefetchRef.current = true;
+    }
+
+    getAutoplayTracks(seedTrackIds, excludeIds, 10)
+      .then((result) => {
+        if (result === null) {
+          autoplayLastErrorAtRef.current = Date.now();
+          if (playNextAfterPrefetchRef.current) {
+            playNextAfterPrefetchRef.current = false;
+            if (playingRef.current?.id === endedTrack?.id) {
+              stopPlaybackNormally(endedTrack, endedDuration);
+            }
+          }
+          return;
+        }
+
+        if (result.length === 0) {
+          markAutoplayExhausted(reqSessionId);
+          if (playNextAfterPrefetchRef.current) {
+            playNextAfterPrefetchRef.current = false;
+            if (playingRef.current?.id === endedTrack?.id) {
+              stopPlaybackNormally(endedTrack, endedDuration);
+            }
+          }
+          return;
+        }
+
+        const added = appendAutoplayTracks(reqSessionId, result);
+        if (added.length === 0) {
+          markAutoplayExhausted(reqSessionId);
+          if (playNextAfterPrefetchRef.current) {
+            playNextAfterPrefetchRef.current = false;
+            if (playingRef.current?.id === endedTrack?.id) {
+              stopPlaybackNormally(endedTrack, endedDuration);
+            }
+          }
+          return;
+        }
+
+        if (playNextAfterPrefetchRef.current) {
+          playNextAfterPrefetchRef.current = false;
+          if (!endedTrack || playingRef.current?.id === endedTrack.id) {
+            setPlaying(added[0]);
+          }
+        }
+      })
+      .finally(() => {
+        autoplayInFlightRef.current = false;
+      });
+  };
+
+  useEffect(() => {
+    triggerAutoplayFetch("prefetch");
+  }, [currentIndex, playlist.length, playing?.id, repeatMode, isController]);
 
   const displayTrack =
     isController && remoteState?.currentTrack
@@ -548,6 +676,17 @@ export function Player() {
       audioRef.current?.pause();
       setIsPlaying(false);
     } else if (action === "PLAY") {
+      if (payload?.resetAutoplay === true) {
+        const seedIds =
+          Array.isArray(payload?.queue) && payload.queue.length > 0
+            ? payload.queue.map((id: any) => String(id))
+            : payload?.trackId
+              ? [String(payload.trackId)]
+              : [];
+        if (seedIds.length > 0) {
+          resetAutoplaySession(seedIds);
+        }
+      }
       if (Array.isArray(payload?.queue) && payload.queue.length > 0) {
         syncQueueFromIds(payload.queue, payload?.trackId ? payload : undefined);
       }
@@ -738,10 +877,12 @@ export function Player() {
 
     if (sessionId && !isApplyingRemote.current) {
       const trackPayload = buildTrackPayload(playing, duration);
+      const shouldResetAutoplay = consumePendingResetAutoplayWs();
       sendCommand("PLAY", {
         ...trackPayload,
         currentTime: 0,
         queue: playlist.map((t) => t.id),
+        ...(shouldResetAutoplay ? { resetAutoplay: true } : {}),
       });
     }
   }, [playing?.id, isController]);
@@ -1018,63 +1159,10 @@ export function Player() {
           );
           if (nextIdx !== null && playlist[nextIdx]) {
             setPlaying(playlist[nextIdx]);
-          } else if (
-            !isController &&
-            playing &&
-            repeatMode === "off" &&
-            !autoplayInFlightRef.current
-          ) {
-            const seedTrack = playing;
-            const excludeIds = playlist.slice(-30).map((t) => t.id);
-            const fallbackDuration = duration;
-            autoplayInFlightRef.current = true;
-
-            const stopPlaybackNormally = () => {
-              setIsPlaying(false);
-              if (sessionId && !isController) {
-                sendStateUpdate({
-                  currentTrack: buildTrackPayload(seedTrack, fallbackDuration),
-                  currentTime: 0,
-                  isPlaying: false,
-                  queue: playlistRef.current.map((t) => t.id),
-                  repeatMode: repeatModeRef.current,
-                  shuffleEnabled: shuffleEnabledRef.current,
-                });
-              }
-            };
-
-            getAutoplayTracks(seedTrack.id, excludeIds)
-              .then((tracks) => {
-                if (playingRef.current?.id !== seedTrack.id) return;
-                if (tracks.length > 0) {
-                  setPlaylist((prev) => [...prev, ...tracks]);
-                  setPlaying(tracks[0]);
-                } else {
-                  stopPlaybackNormally();
-                }
-              })
-              .catch(() => {
-                if (playingRef.current?.id === seedTrack.id) {
-                  stopPlaybackNormally();
-                }
-              })
-              .finally(() => {
-                autoplayInFlightRef.current = false;
-              });
+          } else if (!isController && playing && repeatMode === "off") {
+            triggerAutoplayFetch("ended");
           } else {
-            setIsPlaying(false);
-            if (sessionId && !isController) {
-              sendStateUpdate({
-                currentTrack: playing
-                  ? buildTrackPayload(playing, duration)
-                  : undefined,
-                currentTime: 0,
-                isPlaying: false,
-                queue: playlist.map((t) => t.id),
-                repeatMode,
-                shuffleEnabled,
-              });
-            }
+            stopPlaybackNormally();
           }
         }}
       />

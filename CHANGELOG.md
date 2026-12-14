@@ -17,6 +17,17 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 </details>
 
+### Changed
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Upgraded continuous Autoplay (`SPEC-40`) to anchor on the full original play context (`POST /api/radio/autoplay` with multi-seed weighted similarity aggregation and up to 5000 `excludeIds`, keeping `GET /api/radio/autoplay` backwards compatible), added cumulative session blacklisting across queue navigation/edits (`autoplaySession.ts` / `AutoplaySessionState.kt`), gapless background prefetching when 2 or fewer tracks remain (`remaining <= 2`), clean exhaustion handling, `playbackSource` cleanup on autoplay tracks, and strict offline termination.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Alterado
+- **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/`):** Evoluído o Autoplay contínuo (`SPEC-40`) para ancorar no contexto inteiro do play original (`POST /api/radio/autoplay` com agregação ponderada de múltiplas sementes e `excludeIds` até 5000, mantendo `GET /api/radio/autoplay` retrocompatível), adicionada blacklist cumulativa de sessão preservada em navegação/edições da fila (`autoplaySession.ts` / `AutoplaySessionState.kt`), pré-carregamento antecipado em background quando faltarem 2 ou menos faixas (`remaining <= 2`), exaustão limpa, limpeza de `playbackSource` ao entrar em faixas de autoplay e encerramento estrito no modo offline.
+
+</details>
+
 ## [1.4.1] - 2026-12-10
 ### Changed
 - **Desktop & Mobile (`frontend/`, `mobile/`):** Moved server URL configuration into the global **Settings → Server** section with a redesigned inline form (**Test connection** and **Save and connect** with equal-height buttons and plain inline feedback without pills), removed the server modal/sheet (`ServerConfigModal` / `ServerConfigSheet`) and the server shortcut from `DeviceModal` / `DeviceSheet`, and restricted `ProfileSelector` to redirecting to Settings → Server only when the server is unreachable.

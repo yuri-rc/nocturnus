@@ -177,6 +177,108 @@ class PlaybackManager private constructor(
     private var originalQueueSnapshot: List<Track>? = null
     @Volatile
     private var autoplayInFlight: Boolean = false
+    private val autoplaySession = AutoplaySessionState()
+    @Volatile
+    private var playNextAfterPrefetch: Boolean = false
+    @Volatile
+    private var lastAutoplayNetworkErrorMs: Long = 0L
+
+    private fun isOnlineForAutoplay(): Boolean =
+        !AppDependencies.isOfflineInitialized ||
+            AppDependencies.reachabilityMonitor.isServerReachable.value
+
+    private fun maybePrefetchAutoplay(playWhenReadyAtEnd: Boolean = false) {
+        val isOnline = isOnlineForAutoplay()
+        val q = _queue.value
+        val idx = _currentIndex.value
+        if (playWhenReadyAtEnd) {
+            if (isController || !isOnline || autoplaySession.seedTrackIds.isEmpty() || autoplaySession.exhausted) {
+                _isPlaying.value = false
+                broadcastStateToWs()
+                return
+            }
+            if (autoplayInFlight) {
+                playNextAfterPrefetch = true
+                return
+            }
+            playNextAfterPrefetch = true
+        } else {
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - lastAutoplayNetworkErrorMs < 15_000L) return
+            val shouldFetch = autoplaySession.shouldPrefetch(
+                queueSize = q.size,
+                currentIndex = idx,
+                repeatModeOff = _repeatMode.value == Player.REPEAT_MODE_OFF,
+                isController = isController,
+                isOnline = isOnline,
+                inFlight = autoplayInFlight,
+            )
+            if (!shouldFetch) return
+        }
+
+        val reqSessionId = autoplaySession.sessionId
+        val seedIds = autoplaySession.seedTrackIds
+        val excludeIds = autoplaySession.blacklistSnapshot()
+        if (seedIds.isEmpty()) return
+
+        autoplayInFlight = true
+        scope.launch {
+            try {
+                val fetched = repository.getAutoplayTracks(seedIds, excludeIds, limit = 10)
+                if (fetched == null) {
+                    lastAutoplayNetworkErrorMs = System.currentTimeMillis()
+                    if (playNextAfterPrefetch) {
+                        playNextAfterPrefetch = false
+                        if (controller?.playbackState == Player.STATE_ENDED || !_isPlaying.value) {
+                            _isPlaying.value = false
+                            broadcastStateToWs()
+                        }
+                    }
+                    return@launch
+                }
+
+                val added = autoplaySession.filterAndRecordAutoplayBatch(reqSessionId, fetched)
+                if (added.isEmpty()) {
+                    autoplaySession.markExhausted(reqSessionId)
+                    if (playNextAfterPrefetch) {
+                        playNextAfterPrefetch = false
+                        _isPlaying.value = false
+                        broadcastStateToWs()
+                    }
+                    return@launch
+                }
+
+                added.forEach { if (!isStubTrack(it)) trackMetadataCache[it.id] = it }
+                val startIdx = _queue.value.size
+                val updated = _queue.value + added
+                _queue.value = updated
+                if (_shuffleEnabled.value && originalQueueSnapshot != null) {
+                    originalQueueSnapshot = originalQueueSnapshot!! + added
+                }
+
+                val shouldStartNext = playNextAfterPrefetch &&
+                    (controller?.playbackState == Player.STATE_ENDED || !_isPlaying.value || _currentIndex.value == startIdx - 1)
+                playNextAfterPrefetch = false
+
+                if (shouldStartNext) {
+                    playQueueIndex(startIdx, fromRemoteCommand = false)
+                } else {
+                    syncExoPlayerQueuePreservingCurrent()
+                    syncQueueWithBackend(_currentIndex.value, updated)
+                    broadcastStateToWs()
+                }
+            } catch (_: Exception) {
+                lastAutoplayNetworkErrorMs = System.currentTimeMillis()
+                if (playNextAfterPrefetch) {
+                    playNextAfterPrefetch = false
+                    _isPlaying.value = false
+                    broadcastStateToWs()
+                }
+            } finally {
+                autoplayInFlight = false
+            }
+        }
+    }
 
     @Volatile private var activePlayTrackId: String? = null
     @Volatile private var activePlayDurationMs: Long = 0L
@@ -459,6 +561,9 @@ class PlaybackManager private constructor(
                     _playbackPosition.value = 0L
                     _duration.value = ((targetTrack.duration ?: 0.0) * 1000.0).toLong()
                     loadLyricsForTrack(targetTrack.id)
+                    if (autoplaySession.isAutoplayTrack(targetTrack.id)) {
+                        _playbackSource.value = null
+                    }
                     val source = _playbackSource.value
                     resetAndStartActivePlay(targetTrack, source?.type)
                     recordPlayback(
@@ -468,6 +573,7 @@ class PlaybackManager private constructor(
                     )
                     syncQueueWithBackend(idx, q)
                     broadcastStateToWs()
+                    maybePrefetchAutoplay()
                 }
                 if (QueueWindowSync.shouldSlideWindow(q.size, exoWindowStartIndex, ctrl.mediaItemCount, idx)) {
                     syncExoPlayerQueuePreservingCurrent(ctrl)
@@ -494,43 +600,14 @@ class PlaybackManager private constructor(
             }
             else -> {
                 flushActivePlay(final = true)
-                val seed = _currentTrack.value
-                val isOnline = !AppDependencies.isOfflineInitialized ||
-                    AppDependencies.reachabilityMonitor.isServerReachable.value
-                if (isController || autoplayInFlight || seed == null || !isOnline) {
+                val isOnline = isOnlineForAutoplay()
+                if (isController || !isOnline || autoplaySession.exhausted) {
                     _isPlaying.value = false
                     broadcastStateToWs()
+                } else if (autoplayInFlight) {
+                    playNextAfterPrefetch = true
                 } else {
-                    autoplayInFlight = true
-                    val excludeIds = q.takeLast(30).map { it.id }
-                    scope.launch {
-                        try {
-                            val nextTracks = repository.getAutoplayTracks(seed.id, excludeIds)
-                            if (
-                                !isController &&
-                                _currentTrack.value?.id == seed.id &&
-                                _currentIndex.value == idx &&
-                                nextTracks.isNotEmpty()
-                            ) {
-                                val startIdx = _queue.value.size
-                                _queue.value = _queue.value + nextTracks
-                                if (_shuffleEnabled.value && originalQueueSnapshot != null) {
-                                    originalQueueSnapshot = originalQueueSnapshot!! + nextTracks
-                                }
-                                playQueueIndex(startIdx, fromRemoteCommand = false)
-                            } else if (_currentTrack.value?.id == seed.id && _currentIndex.value == idx) {
-                                _isPlaying.value = false
-                                broadcastStateToWs()
-                            }
-                        } catch (_: Exception) {
-                            if (_currentTrack.value?.id == seed.id && _currentIndex.value == idx) {
-                                _isPlaying.value = false
-                                broadcastStateToWs()
-                            }
-                        } finally {
-                            autoplayInFlight = false
-                        }
-                    }
+                    maybePrefetchAutoplay(playWhenReadyAtEnd = true)
                 }
             }
         }
@@ -853,6 +930,12 @@ class PlaybackManager private constructor(
                 val trackId = map?.get("trackId") as? String
                 val currentTimeSec = (map?.get("currentTime") as? Number)?.toDouble()
                 val queueIds = (map?.get("queue") as? List<*>)?.mapNotNull { it as? String }
+                if (map?.get("resetAutoplay") == true) {
+                    val seedIds = queueIds?.takeIf { it.isNotEmpty() } ?: listOfNotNull(trackId)
+                    if (seedIds.isNotEmpty()) {
+                        autoplaySession.resetFromIds(seedIds, queueIds ?: seedIds)
+                    }
+                }
                 val willSwitchTrack = !trackId.isNullOrBlank() &&
                     (trackId != _currentTrack.value?.id || isStubTrack(_currentTrack.value))
 
@@ -1052,6 +1135,7 @@ class PlaybackManager private constructor(
         }
         val targetTrack = list[initialIndex]
         list.forEach { if (!isStubTrack(it)) trackMetadataCache[it.id] = it }
+        autoplaySession.reset(list)
         _playbackSource.value = source
         _queue.value = list
         _currentIndex.value = initialIndex
@@ -1060,7 +1144,10 @@ class PlaybackManager private constructor(
         _playbackPosition.value = 0L
         _duration.value = ((targetTrack.duration ?: 0.0) * 1000.0).toLong()
         _isPlaying.value = true
-        resetAndStartActivePlay(targetTrack)
+        if (autoplaySession.isAutoplayTrack(targetTrack.id)) {
+            _playbackSource.value = null
+        }
+        resetAndStartActivePlay(targetTrack, _playbackSource.value?.type)
         loadLyricsForTrack(targetTrack.id)
 
         if (isController) {
@@ -1077,6 +1164,7 @@ class PlaybackManager private constructor(
                     "duration" to (targetTrack.duration ?: 0.0),
                     "currentTime" to 0.0,
                     "queue" to ids,
+                    "resetAutoplay" to true,
                 ),
             )
             return
@@ -1092,6 +1180,7 @@ class PlaybackManager private constructor(
             trackId = targetTrack.id,
         )
         broadcastStateToWs()
+        maybePrefetchAutoplay()
     }
 
     fun playShuffle(tracks: List<Track>, source: PlaybackSource? = null) {
@@ -1331,6 +1420,9 @@ class PlaybackManager private constructor(
         if (!isController) {
             applyRepeatModeToController()
             broadcastStateToWs(force = forceBroadcast)
+            if (mode == Player.REPEAT_MODE_OFF) {
+                maybePrefetchAutoplay()
+            }
         }
     }
 
@@ -1349,7 +1441,13 @@ class PlaybackManager private constructor(
 
     fun addToQueue(track: Track) {
         if (!canEnqueueTrack(track)) return
+        val wasEmpty = _queue.value.isEmpty()
         val updated = _queue.value + track
+        if (wasEmpty) {
+            autoplaySession.reset(updated)
+        } else {
+            autoplaySession.addToBlacklist(listOf(track.id))
+        }
         _queue.value = updated
         if (isController) {
             wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to updated.map { it.id }))
@@ -1363,7 +1461,13 @@ class PlaybackManager private constructor(
     fun addAllToQueue(tracks: List<Track>) {
         val playable = tracks.filter(::canEnqueueTrack)
         if (playable.isEmpty()) return
+        val wasEmpty = _queue.value.isEmpty()
         val updated = _queue.value + playable
+        if (wasEmpty) {
+            autoplaySession.reset(updated)
+        } else {
+            autoplaySession.addToBlacklist(playable.map { it.id })
+        }
         _queue.value = updated
         if (isController) {
             wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to updated.map { it.id }))
@@ -1402,6 +1506,7 @@ class PlaybackManager private constructor(
 
         _queue.value = result.queue
         _currentIndex.value = result.currentIndex
+        autoplaySession.addToBlacklist(playable.map { it.id })
 
         if (_shuffleEnabled.value && originalQueueSnapshot != null) {
             val snap = originalQueueSnapshot!!
@@ -1430,7 +1535,10 @@ class PlaybackManager private constructor(
         _playbackPosition.value = 0L
         _duration.value = ((targetTrack.duration ?: 0.0) * 1000.0).toLong()
         _isPlaying.value = true
-        resetAndStartActivePlay(targetTrack)
+        if (autoplaySession.isAutoplayTrack(targetTrack.id)) {
+            _playbackSource.value = null
+        }
+        resetAndStartActivePlay(targetTrack, _playbackSource.value?.type)
         loadLyricsForTrack(targetTrack.id)
 
         if (isController) {
@@ -1464,6 +1572,7 @@ class PlaybackManager private constructor(
             trackId = targetTrack.id,
         )
         broadcastStateToWs()
+        maybePrefetchAutoplay()
     }
 
     fun removeFromQueue(index: Int) {
@@ -1508,6 +1617,7 @@ class PlaybackManager private constructor(
         syncExoPlayerQueuePreservingCurrent()
         syncQueueWithBackend(newIdx, list)
         broadcastStateToWs()
+        maybePrefetchAutoplay()
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -1532,6 +1642,7 @@ class PlaybackManager private constructor(
         syncExoPlayerQueuePreservingCurrent()
         syncQueueWithBackend(newIdx, mutable)
         broadcastStateToWs()
+        maybePrefetchAutoplay()
     }
 
     fun toggleLike(track: Track) {
