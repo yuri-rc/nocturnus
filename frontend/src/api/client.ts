@@ -1775,24 +1775,34 @@ export async function debugGenerateDiscoverWeekly(
 }
 
 export async function getAutoplayTracks(
-  seedTrackId: string,
-  excludeIds: string[],
+  seedTrackIds: string[],
+  excludeIds: string[] = [],
   limit = 10,
-): Promise<AppTrack[]> {
-  const params = new URLSearchParams({
-    seedTrackId,
-    limit: String(limit),
-  });
-  if (excludeIds.length > 0) {
-    params.set("exclude", excludeIds.slice(-50).join(","));
+): Promise<AppTrack[] | null> {
+  const cleanSeeds = Array.from(
+    new Set(seedTrackIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ).slice(0, 100);
+  if (cleanSeeds.length === 0) return null;
+
+  const cleanExclude = Array.from(
+    new Set(excludeIds.map((id) => String(id || "").trim()).filter(Boolean)),
+  ).slice(-5000);
+
+  try {
+    const { data } = await http.post("/api/radio/autoplay", {
+      seedTrackIds: cleanSeeds,
+      excludeIds: cleanExclude,
+      limit,
+    });
+    const rawTracks = Array.isArray(data?.tracks) ? data.tracks : [];
+    return rawTracks.map((t: any) =>
+      mapTrack(t, {
+        artistName: t.artist_name || "Desconhecido",
+        albumTitle: t.album_title || "",
+        artistCoverPath: t.artist_cover ? coverUrl(t.artist_cover) : undefined,
+      }),
+    );
+  } catch {
+    return null;
   }
-  const { data } = await http.get(`/api/radio/autoplay?${params.toString()}`);
-  const rawTracks = Array.isArray(data?.tracks) ? data.tracks : [];
-  return rawTracks.map((t: any) =>
-    mapTrack(t, {
-      artistName: t.artist_name || "Desconhecido",
-      albumTitle: t.album_title || "",
-      artistCoverPath: t.artist_cover ? coverUrl(t.artist_cover) : undefined,
-    }),
-  );
 }

@@ -281,4 +281,15 @@ interface NocturnusApiService {
         @Query("exclude") exclude: String? = null,
         @Query("limit") limit: Int = 10,
     ): Response<JsonObject>
+
+    @POST("api/radio/autoplay")
+    suspend fun getAutoplayTracksPost(
+        @Body body: AutoplayRequest,
+    ): Response<JsonObject>
 }
+
+data class AutoplayRequest(
+    val seedTrackIds: List<String>,
+    val excludeIds: List<String>,
+    val limit: Int = 10,
+)
