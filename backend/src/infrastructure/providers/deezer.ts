@@ -74,30 +74,30 @@ async function deezerFetchJson(url: string): Promise<any> {
 
 export async function deezerSearchArtists(
   name: string,
-  limit = 5,
+  limit = 15,
 ): Promise<any[]> {
   const data = await deezerFetchJson(
-    `${BASE}/search/artist?q=${encodeURIComponent(name)}&limit=${limit}`,
+    `${BASE}/search/artist?q=${encodeURIComponent(name)}&limit=${limit}&order=RANKING`,
   );
   return Array.isArray(data?.data) ? data.data : [];
 }
 
 export async function deezerSearchAlbums(
   query: string,
-  limit = 10,
+  limit = 15,
 ): Promise<any[]> {
   const data = await deezerFetchJson(
-    `${BASE}/search/album?q=${encodeURIComponent(query)}&limit=${limit}`,
+    `${BASE}/search/album?q=${encodeURIComponent(query)}&limit=${limit}&order=RANKING`,
   );
   return Array.isArray(data?.data) ? data.data : [];
 }
 
 export async function deezerSearchTracks(
   query: string,
-  limit = 10,
+  limit = 15,
 ): Promise<any[]> {
   const data = await deezerFetchJson(
-    `${BASE}/search/track?q=${encodeURIComponent(query)}&limit=${limit}`,
+    `${BASE}/search/track?q=${encodeURIComponent(query)}&limit=${limit}&order=RANKING`,
   );
   return Array.isArray(data?.data) ? data.data : [];
 }
