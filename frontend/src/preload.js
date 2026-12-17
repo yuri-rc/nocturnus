@@ -12,4 +12,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.removeAllListeners('window-maximized');
     ipcRenderer.removeAllListeners('window-unmaximized');
   },
+  updateMediaState: (state) => ipcRenderer.send('mpris-update', state),
+  onMediaCommand: (cb) => {
+    const handler = (_event, cmd) => cb(cmd);
+    ipcRenderer.on('mpris-command', handler);
+    return () => ipcRenderer.removeListener('mpris-command', handler);
+  },
 });

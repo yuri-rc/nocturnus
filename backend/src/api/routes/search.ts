@@ -485,6 +485,16 @@ function runLocalSearch(
   });
 }
 
+function stripInternalRankingFields<T extends Record<string, any>>(item: T): T {
+  const {
+    providerRank: _providerRank,
+    artistPopularity: _artistPopularity,
+    isTopHit: _isTopHit,
+    ...rest
+  } = item;
+  return rest as T;
+}
+
 async function runExternalSearch(
   db: ReturnType<typeof getDb>,
   userId: string,
@@ -504,11 +514,18 @@ async function runExternalSearch(
   const rawTracks = tr.status === "fulfilled" ? tr.value : [];
   const enriched = enrichExternalResults(db, rawAlbums, rawTracks);
 
-  return rankSearchGroup(trimmedQ, {
+  const ranked = rankSearchGroup(trimmedQ, {
     artists: rawArtists,
     albums: enriched.albums,
     tracks: enriched.tracks,
   });
+
+  return {
+    artists: ranked.artists.map(stripInternalRankingFields),
+    albums: ranked.albums.map(stripInternalRankingFields),
+    tracks: ranked.tracks.map(stripInternalRankingFields),
+    sectionOrder: ranked.sectionOrder,
+  };
 }
 
 export async function searchRoutes(app: FastifyInstance) {

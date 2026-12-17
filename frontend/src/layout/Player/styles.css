@@ -3,19 +3,20 @@
 .main-footer {
   color: var(--color-primary-text);
   display: flex;
-  padding: 0 32px;
+  padding: 0 24px;
   background-color: #1a1a1a;
   justify-content: space-between;
-  height: 148px;
+  height: var(--player-height, 92px);
+  box-sizing: border-box;
   gap: 16px;
 
   img {
-    box-shadow: 0 5px 20px 5px #fd59ca26;
-    border-radius: 8px;
-    width: 100px;
-    height: 100px;
-    min-width: 100px;
-    min-height: 100px;
+    box-shadow: 0 4px 16px 2px #fd59ca26;
+    border-radius: 6px;
+    width: 58px;
+    height: 58px;
+    min-width: 58px;
+    min-height: 58px;
     aspect-ratio: 1 / 1;
     object-fit: cover;
     flex-shrink: 0;
@@ -23,8 +24,24 @@
 
   > section {
     display: flex;
-    gap: 16px;
+    gap: 12px;
     align-items: center;
+    min-width: 0;
+
+    h2 {
+      font-size: 15px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    p {
+      font-size: 13px;
+      color: var(--color-secondary-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   }
 
   .player-control {
@@ -37,7 +54,7 @@
 
     div {
       display: flex;
-      gap: 24px;
+      gap: 18px;
       align-items: center;
     }
 
@@ -52,7 +69,7 @@
 
     .play-button-container {
       background-color: var(--color-primary-text);
-      padding: 8px;
+      padding: 7px;
       border-radius: 100%;
 
       > svg {
@@ -67,9 +84,13 @@
     .slider-container {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       width: 100%;
-      margin-top: 8px;
+      margin-top: 4px;
+
+      p {
+        font-size: 12px;
+      }
 
       .progress-bar {
         flex: 1;

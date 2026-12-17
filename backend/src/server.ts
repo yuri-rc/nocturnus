@@ -11,6 +11,7 @@ import {
   startJobWorker,
   scheduleDiscNumberBackfill,
 } from "./core/services/jobQueueService.js";
+import { scheduleArtistMetadataBackfill } from "./core/services/radioService.js";
 import {
   initCacheDir,
   initCoversCacheDir,
@@ -155,6 +156,7 @@ async function start() {
     await loadDownloadAdapter();
     startJobWorker();
     scheduleDiscNumberBackfill();
+    scheduleArtistMetadataBackfill();
     startCleanupScheduler();
     startRetrospectiveScheduler(db);
     startReleaseScheduler(db);

@@ -210,6 +210,8 @@
     gap: 8px;
     overflow-x: scroll;
     min-height: fit-content;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
   }
 
   .item {

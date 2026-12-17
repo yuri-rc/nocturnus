@@ -244,7 +244,9 @@
 
 .create-modal {
   width: 672px;
+  max-width: 90vw;
   height: 394px;
+  max-height: 85vh;
   background: #1a1a1a;
   border-radius: 16px;
   padding: 24px;
