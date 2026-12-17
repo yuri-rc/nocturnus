@@ -2,6 +2,7 @@ import crypto from "crypto";
 import type Database from "better-sqlite3";
 import type { ExternalAlbumType } from "../../infrastructure/providers/index.js";
 import { parseDiscNumber } from "./discNumber.js";
+import { enqueueArtistMetadataWarmup } from "./radioService.js";
 import { canonicalAlbumKey, deduplicateCanonicalAlbums } from "./albumDedup.js";
 
 export function isExternalRef(ref: string): boolean {
@@ -315,6 +316,8 @@ export function materializeArtistForAction(
     }
   });
   tx();
+
+  enqueueArtistMetadataWarmup(params.name, artistId);
 
   return artistId;
 }

@@ -7,13 +7,6 @@ import {
   tidalGetAlbumWithTracks,
   type TidalSearchResult,
 } from "./tidal.js";
-import {
-  lastfmSearchArtist,
-  lastfmSearchAlbum,
-  lastfmSearchTrack,
-  lastfmGetSimilarArtists,
-  lastfmGetTopTracks,
-} from "./lastfm.js";
 import { mbSearchRecording, mbGetRecordingByIsrc } from "./musicbrainz.js";
 import { lrclibGetLyrics } from "./lrclib.js";
 import {
@@ -36,7 +29,6 @@ import {
 export * from "./tidal.js";
 export * from "./lrclib.js";
 export * from "./musicbrainz.js";
-export * from "./lastfm.js";
 export * from "./deezer.js";
 export * from "./scrobble.js";
 export * from "./acoustid.js";
@@ -225,23 +217,6 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
     } catch {}
   }
 
-  if (map.size === 0) {
-    const lastfm = await lastfmSearchArtist(q).catch(() => []);
-    for (const l of lastfm) {
-      const k = l.name.toLowerCase();
-      if (map.has(k)) continue;
-      const img = l.image
-        ? l.image.find((i: any) => i.size === "large")?.["#text"]
-        : undefined;
-      map.set(k, {
-        name: l.name,
-        lastfmName: l.name,
-        image: img,
-        popularity: normalizeLastfmListeners(l.listeners),
-      });
-    }
-  }
-
   const topArtists = Array.from(map.values()).slice(0, 5);
   await Promise.allSettled(
     topArtists.map(async (a) => {
@@ -410,13 +385,6 @@ export async function getRelatedArtists(
   _sid?: string,
 ): Promise<UnifiedArtist[]> {
   try {
-    const lf = await lastfmGetSimilarArtists(name, 30);
-    if (lf.length > 0) {
-      return lf.map((a) => ({ name: a.name, lastfmName: a.name }));
-    }
-  } catch {}
-
-  try {
     const found = await deezerSearchArtists(name, 3);
     const dzId = Number(found?.[0]?.id);
     if (Number.isFinite(dzId) && dzId > 0) {
@@ -446,17 +414,6 @@ export async function getTopTracks(
           albumImage: t.albumImage || undefined,
         }));
       }
-    }
-  } catch {}
-
-  try {
-    const lf = await lastfmGetTopTracks(name, 15);
-    if (lf.length > 0) {
-      return lf.map((t) => ({
-        title: t.title,
-        artist: t.artist || name,
-        duration: t.duration,
-      }));
     }
   } catch {}
 

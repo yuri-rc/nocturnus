@@ -6,7 +6,6 @@ import {
 import {
   deezerSearchArtists,
   deezerGetArtistTopTracks,
-  lastfmGetTopTracks,
 } from "../../infrastructure/providers/index.js";
 import { config } from "../../config/index.js";
 import { enqueueJob } from "./jobQueueService.js";
@@ -780,30 +779,6 @@ export async function generateWeeklyDiscoveryForUser(
             album: tr.album || "Single",
             duration: tr.duration || undefined,
             albumCoverUrl: tr.albumImage || undefined,
-            score:
-              sim.weightedScore * artistPenalty * (0.85 + Math.random() * 0.3),
-            trackKey: key,
-          });
-        }
-      } else if (config.lastfmApiKey) {
-        const top = await lastfmGetTopTracks(sim.targetName, 6);
-        for (const tr of top) {
-          const key = normalizeTrackKey(sim.targetName, tr.title);
-          if (recentWeeklyTrackKeys.has(key) || playedTrackKeys30d.has(key)) {
-            continue;
-          }
-          const existingId = diskTrackIdByKey.get(key);
-          const artistPenalty = recentWeeklyArtists.has(sim.targetArtistNorm)
-            ? 0.45
-            : 1.0;
-          discoveryPool.push({
-            source: existingId ? "local_rediscovery" : "discovery",
-            trackId: existingId,
-            artistName: tr.artist || sim.targetName,
-            artistNameNorm: sim.targetArtistNorm,
-            title: tr.title,
-            album: "Single",
-            duration: tr.duration || undefined,
             score:
               sim.weightedScore * artistPenalty * (0.85 + Math.random() * 0.3),
             trackKey: key,
