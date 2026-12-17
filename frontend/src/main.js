@@ -3,10 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { createRequire } from 'node:module';
 import started from 'electron-squirrel-startup';
-
-const require = createRequire(import.meta.url);
 
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
@@ -57,10 +54,11 @@ if (started) {
 let mainWindow = null;
 let mprisPlayer = null;
 
-function setupMprisService() {
+async function setupMprisService() {
   if (process.platform !== 'linux' || mprisPlayer) return;
   try {
-    const MprisPlayer = require('mpris-service');
+    const mprisModule = await import('mpris-service');
+    const MprisPlayer = mprisModule.default || mprisModule;
     const player = MprisPlayer({
       name: 'nocturnus',
       identity: 'Nocturnus',
