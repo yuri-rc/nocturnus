@@ -50,8 +50,10 @@ export function QueuePanel() {
 
   const openMenu = (e: React.MouseEvent, id: string, queue: boolean) => {
     const r = e.currentTarget.getBoundingClientRect();
+    const clampedY = Math.max(16, Math.min(r.bottom, window.innerHeight - 160));
+    const clampedX = Math.max(256, Math.min(r.right, window.innerWidth - 16));
     setMenu((cur) =>
-      cur?.id === id ? null : { id, x: r.right, y: r.bottom, queue },
+      cur?.id === id ? null : { id, x: clampedX, y: clampedY, queue },
     );
   };
 

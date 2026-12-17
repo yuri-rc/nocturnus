@@ -71,6 +71,14 @@ export function parseIsoDurationToSeconds(raw?: string | null): number | undefin
   return total > 0 ? total : undefined;
 }
 
+export function normalizeTidalPopularity(raw?: unknown): number | undefined {
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) {
+    return undefined;
+  }
+  if (raw <= 1) return raw;
+  return Math.min(1, raw / 100);
+}
+
 export function sanitizeTidalSearchQuery(q: string): string {
   return String(q || "")
     .replace(/[/?#%&+\\]+/g, " ")
@@ -375,12 +383,18 @@ function resolveIncludedArtworks(
 function resolveArtistNamesFromResource(
   resource: any,
   includedMap: Map<string, any>,
-): { names: string[]; firstArtistId?: string; firstArtistImage?: string } {
+): {
+  names: string[];
+  firstArtistId?: string;
+  firstArtistImage?: string;
+  maxArtistPopularity?: number;
+} {
   const rels = resource?.relationships?.artists?.data;
   if (!Array.isArray(rels)) return { names: [] };
   const names: string[] = [];
   let firstArtistId: string | undefined;
   let firstArtistImage: string | undefined;
+  let maxArtistPopularity: number | undefined;
 
   for (const r of rels) {
     if (r?.id === undefined) continue;
@@ -394,17 +408,27 @@ function resolveArtistNamesFromResource(
         );
       }
     }
+    const artistPop = normalizeTidalPopularity(artistRes?.attributes?.popularity);
+    if (
+      artistPop !== undefined &&
+      (maxArtistPopularity === undefined || artistPop > maxArtistPopularity)
+    ) {
+      maxArtistPopularity = artistPop;
+    }
     const name = artistRes?.attributes?.name;
     if (name) names.push(String(name));
   }
 
-  return { names, firstArtistId, firstArtistImage };
+  return { names, firstArtistId, firstArtistImage, maxArtistPopularity };
 }
 
 export interface TidalParsedArtist {
   id: string;
   name: string;
   image?: string;
+  popularity?: number;
+  isTopHit?: boolean;
+  providerRank?: number;
 }
 
 export interface TidalParsedAlbum {
@@ -417,6 +441,12 @@ export interface TidalParsedAlbum {
   releaseDate?: string;
   totalTracks?: number;
   image?: string;
+  popularity?: number;
+  artistPopularity?: number;
+  isTopHit?: boolean;
+  providerRank?: number;
+  explicit?: boolean;
+  mediaTags?: string[];
 }
 
 export interface TidalParsedTrack {
@@ -430,6 +460,9 @@ export interface TidalParsedTrack {
   trackNumber?: number;
   discNumber?: number;
   popularity?: number;
+  artistPopularity?: number;
+  isTopHit?: boolean;
+  providerRank?: number;
 }
 
 export interface TidalSearchResult {
@@ -451,6 +484,7 @@ function parseTidalArtistResource(
     id: String(res.id),
     name: String(res.attributes.name),
     image,
+    popularity: normalizeTidalPopularity(res?.attributes?.popularity),
   };
 }
 
@@ -472,7 +506,7 @@ function parseTidalAlbumResource(
 ): TidalParsedAlbum | null {
   if (!res?.id || !res?.attributes?.title) return null;
   const attrs = res.attributes;
-  const { names, firstArtistId, firstArtistImage } =
+  const { names, firstArtistId, firstArtistImage, maxArtistPopularity } =
     resolveArtistNamesFromResource(res, includedMap);
   const image = pickBestArtworkUrl(
     resolveIncludedArtworks(res, includedMap),
@@ -496,6 +530,12 @@ function parseTidalAlbumResource(
     releaseDate: attrs.releaseDate ? String(attrs.releaseDate).slice(0, 10) : undefined,
     totalTracks,
     image,
+    popularity: normalizeTidalPopularity(attrs.popularity),
+    artistPopularity: maxArtistPopularity,
+    explicit: typeof attrs.explicit === "boolean" ? attrs.explicit : undefined,
+    mediaTags: Array.isArray(attrs.mediaTags)
+      ? attrs.mediaTags.map(String)
+      : undefined,
   };
 }
 
@@ -507,7 +547,10 @@ function parseTidalTrackResource(
 ): TidalParsedTrack | null {
   if (!res?.id || !res?.attributes?.title) return null;
   const attrs = res.attributes;
-  const { names } = resolveArtistNamesFromResource(res, includedMap);
+  const { names, maxArtistPopularity } = resolveArtistNamesFromResource(
+    res,
+    includedMap,
+  );
   const albumRef = res?.relationships?.albums?.data?.[0];
   const albumRes =
     albumRef?.id !== undefined
@@ -533,26 +576,120 @@ function parseTidalTrackResource(
       Number(relMeta?.trackNumber ?? attrs.trackNumber) || undefined,
     discNumber:
       Number(relMeta?.volumeNumber ?? attrs.volumeNumber) || 1,
-    popularity:
-      typeof attrs.popularity === "number" ? attrs.popularity : undefined,
+    popularity: normalizeTidalPopularity(attrs.popularity),
+    artistPopularity: maxArtistPopularity,
   };
 }
 
-function collectRelationshipResources(
+export function collectRelationshipResources(
   relData: any,
   type: string,
   includedMap: Map<string, any>,
   fallbackIncluded: any[],
+  hasRelationshipKey: boolean,
 ): any[] {
-  if (Array.isArray(relData) && relData.length > 0) {
+  if (hasRelationshipKey) {
+    if (!Array.isArray(relData) || relData.length === 0) return [];
     const items: any[] = [];
     for (const ref of relData) {
       const found = includedMap.get(`${ref.type || type}:${String(ref.id)}`);
       if (found) items.push(found);
     }
-    if (items.length > 0) return items;
+    return items;
   }
   return fallbackIncluded.filter((item) => item?.type === type);
+}
+
+let tidalTopHitsSupported = true;
+
+export function resetTidalTopHitsSupportForTest(): void {
+  tidalTopHitsSupported = true;
+}
+
+export function parseTidalSearchPayload(payload: any): TidalSearchResult {
+  const included: any[] = Array.isArray(payload?.included) ? payload.included : [];
+  const includedMap = indexJsonApiIncluded(included);
+  const rootData = Array.isArray(payload?.data) ? payload.data[0] : payload?.data;
+  const hasRootRels = Boolean(rootData?.relationships);
+  const rels = rootData?.relationships || {};
+
+  const topHitKeys = new Set<string>();
+  const topHitRefs: Array<{ type?: string; id?: string | number }> = Array.isArray(
+    rels.topHits?.data,
+  )
+    ? rels.topHits.data
+    : [];
+  for (const ref of topHitRefs) {
+    if (ref?.type && ref?.id !== undefined) {
+      topHitKeys.add(`${ref.type}:${String(ref.id)}`);
+    }
+  }
+
+  const artistResources = collectRelationshipResources(
+    rels.artists?.data,
+    "artists",
+    includedMap,
+    included,
+    hasRootRels && rels.artists !== undefined,
+  );
+  const albumResources = collectRelationshipResources(
+    rels.albums?.data,
+    "albums",
+    includedMap,
+    included,
+    hasRootRels && rels.albums !== undefined,
+  );
+  const trackResources = collectRelationshipResources(
+    rels.tracks?.data,
+    "tracks",
+    includedMap,
+    included,
+    hasRootRels && rels.tracks !== undefined,
+  );
+
+  // Inject topHits items into their corresponding section if missing
+  for (const ref of [...topHitRefs].reverse()) {
+    if (!ref?.type || ref?.id === undefined) continue;
+    const key = `${ref.type}:${String(ref.id)}`;
+    const res = includedMap.get(key);
+    if (!res) continue;
+    if (ref.type === "artists" && !artistResources.some((r) => String(r.id) === String(res.id))) {
+      artistResources.unshift(res);
+    } else if (ref.type === "albums" && !albumResources.some((r) => String(r.id) === String(res.id))) {
+      albumResources.unshift(res);
+    } else if (ref.type === "tracks" && !trackResources.some((r) => String(r.id) === String(res.id))) {
+      trackResources.unshift(res);
+    }
+  }
+
+  const artists = artistResources
+    .map((r) => parseTidalArtistResource(r, includedMap))
+    .filter((x): x is TidalParsedArtist => x !== null)
+    .map((item, idx) => ({
+      ...item,
+      providerRank: idx,
+      isTopHit: topHitKeys.has(`artists:${item.id}`),
+    }));
+
+  const albums = albumResources
+    .map((r) => parseTidalAlbumResource(r, includedMap))
+    .filter((x): x is TidalParsedAlbum => x !== null)
+    .map((item, idx) => ({
+      ...item,
+      providerRank: idx,
+      isTopHit: topHitKeys.has(`albums:${item.id}`),
+    }));
+
+  const tracks = trackResources
+    .map((r) => parseTidalTrackResource(r, includedMap))
+    .filter((x): x is TidalParsedTrack => x !== null)
+    .map((item, idx) => ({
+      ...item,
+      providerRank: idx,
+      isTopHit: topHitKeys.has(`tracks:${item.id}`),
+    }));
+
+  return { artists, albums, tracks };
 }
 
 export async function tidalSearch(
@@ -564,48 +701,47 @@ export async function tidalSearch(
     return { artists: [], albums: [], tracks: [] };
   }
   const country = config.tidalCountryCode || "BR";
-  const path =
+  const baseInclude =
+    "artists,albums,tracks,artists.profileArt,albums.coverArt,albums.artists,tracks.artists,tracks.albums";
+  const buildPath = (withTopHits: boolean) =>
     `/searchResults` +
     `?filter[query]=${encodeURIComponent(sanitized)}` +
     `&countryCode=${encodeURIComponent(country)}` +
-    `&include=artists,albums,tracks,artists.profileArt,albums.coverArt,albums.artists,tracks.artists,tracks.albums`;
+    `&include=${withTopHits ? `topHits,${baseInclude}` : baseInclude}`;
 
-  const payload = await tidalFetchJson<any>(path, "searchResults", priority);
-  const included: any[] = Array.isArray(payload?.included) ? payload.included : [];
-  const includedMap = indexJsonApiIncluded(included);
-  const rootData = Array.isArray(payload?.data) ? payload.data[0] : payload?.data;
-  const rels = rootData?.relationships || {};
+  let payload: any;
+  if (tidalTopHitsSupported) {
+    try {
+      payload = await tidalFetchJson<any>(
+        buildPath(true),
+        "searchResults",
+        priority,
+      );
+    } catch (err: any) {
+      const msg = String(err?.message || "");
+      if (msg.includes("(400)") && /topHits|include|parameter/i.test(msg)) {
+        tidalTopHitsSupported = false;
+        console.warn(
+          "[tidal] topHits não suportado em searchResults (HTTP 400); desabilitando para próximas buscas.",
+        );
+        payload = await tidalFetchJson<any>(
+          buildPath(false),
+          "searchResults",
+          priority,
+        );
+      } else {
+        throw err;
+      }
+    }
+  } else {
+    payload = await tidalFetchJson<any>(
+      buildPath(false),
+      "searchResults",
+      priority,
+    );
+  }
 
-  const artistResources = collectRelationshipResources(
-    rels.artists?.data,
-    "artists",
-    includedMap,
-    included,
-  );
-  const albumResources = collectRelationshipResources(
-    rels.albums?.data,
-    "albums",
-    includedMap,
-    included,
-  );
-  const trackResources = collectRelationshipResources(
-    rels.tracks?.data,
-    "tracks",
-    includedMap,
-    included,
-  );
-
-  const artists = artistResources
-    .map((r) => parseTidalArtistResource(r, includedMap))
-    .filter((x): x is TidalParsedArtist => x !== null);
-  const albums = albumResources
-    .map((r) => parseTidalAlbumResource(r, includedMap))
-    .filter((x): x is TidalParsedAlbum => x !== null);
-  const tracks = trackResources
-    .map((r) => parseTidalTrackResource(r, includedMap))
-    .filter((x): x is TidalParsedTrack => x !== null);
-
-  return { artists, albums, tracks };
+  return parseTidalSearchPayload(payload);
 }
 
 export async function tidalGetArtist(
