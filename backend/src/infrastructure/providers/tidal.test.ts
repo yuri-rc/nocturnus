@@ -1,14 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  collectRelationshipResources,
   extractCursorFromNextLink,
   indexJsonApiIncluded,
+  normalizeTidalPopularity,
   parseIsoDurationToSeconds,
   parseRetryAfterSeconds,
+  parseTidalSearchPayload,
   pickBestArtworkUrl,
+  resetTidalTopHitsSupportForTest,
   sanitizeTidalSearchQuery,
   TidalPriorityQueue,
+  tidalSearch,
 } from "./tidal.js";
+import { config } from "../../config/index.js";
 
 test("parseIsoDurationToSeconds converte ISO-8601 corretamente", () => {
   assert.equal(parseIsoDurationToSeconds("PT3M45S"), 225);
@@ -106,4 +112,106 @@ test("TidalPriorityQueue drena interactive antes de background", async () => {
   await Promise.all([p1, p2, p3]);
 
   assert.deepEqual(order, ["bg-1", "int-1", "bg-2"]);
+});
+
+test("normalizeTidalPopularity aceita escalas 0..1, 0..100 e valores inválidos", () => {
+  assert.equal(normalizeTidalPopularity(0), 0);
+  assert.equal(normalizeTidalPopularity(0.85), 0.85);
+  assert.equal(normalizeTidalPopularity(75), 0.75);
+  assert.equal(normalizeTidalPopularity(150), 1);
+  assert.equal(normalizeTidalPopularity(-5), undefined);
+  assert.equal(normalizeTidalPopularity(NaN), undefined);
+  assert.equal(normalizeTidalPopularity("0.5"), undefined);
+});
+
+test("collectRelationshipResources não vaza artistas incidentais quando rels.artists.data é []", () => {
+  const included = [
+    { type: "artists", id: "99", attributes: { name: "Incidental Artist" } },
+    { type: "tracks", id: "1", attributes: { title: "Track" } },
+  ];
+  const map = indexJsonApiIncluded(included);
+  assert.deepEqual(collectRelationshipResources([], "artists", map, included, true), []);
+  assert.equal(collectRelationshipResources(undefined, "artists", map, included, false).length, 1);
+});
+
+test("parseTidalSearchPayload extrai popularity, artistPopularity, isTopHit e providerRank", () => {
+  const payload = {
+    data: {
+      type: "searchResults",
+      id: "numb",
+      relationships: {
+        topHits: { data: [{ type: "tracks", id: "t1" }] },
+        artists: { data: [{ type: "artists", id: "a1" }] },
+        albums: { data: [{ type: "albums", id: "al1" }] },
+        tracks: { data: [{ type: "tracks", id: "t1" }] },
+      },
+    },
+    included: [
+      { type: "artists", id: "a1", attributes: { name: "Linkin Park", popularity: 0.91 } },
+      {
+        type: "albums",
+        id: "al1",
+        attributes: { title: "Meteora", popularity: 0.88, explicit: true, mediaTags: ["LOSSLESS"] },
+        relationships: { artists: { data: [{ type: "artists", id: "a1" }] } },
+      },
+      {
+        type: "tracks",
+        id: "t1",
+        attributes: { title: "Numb", popularity: 0.95 },
+        relationships: {
+          artists: { data: [{ type: "artists", id: "a1" }] },
+          albums: { data: [{ type: "albums", id: "al1" }] },
+        },
+      },
+    ],
+  };
+
+  const parsed = parseTidalSearchPayload(payload);
+  assert.equal(parsed.artists[0].popularity, 0.91);
+  assert.equal(parsed.artists[0].providerRank, 0);
+  assert.equal(parsed.artists[0].isTopHit, false);
+
+  assert.equal(parsed.albums[0].popularity, 0.88);
+  assert.equal(parsed.albums[0].artistPopularity, 0.91);
+  assert.equal(parsed.albums[0].explicit, true);
+  assert.deepEqual(parsed.albums[0].mediaTags, ["LOSSLESS"]);
+
+  assert.equal(parsed.tracks[0].popularity, 0.95);
+  assert.equal(parsed.tracks[0].artistPopularity, 0.91);
+  assert.equal(parsed.tracks[0].isTopHit, true);
+  assert.equal(parsed.tracks[0].providerRank, 0);
+});
+
+test("tidalSearch faz fallback automático sem topHits quando TIDAL responde HTTP 400", async () => {
+  resetTidalTopHitsSupportForTest();
+  const prevId = config.tidalClientId;
+  const prevSecret = config.tidalClientSecret;
+  const origFetch = globalThis.fetch;
+  config.tidalClientId = "test-id";
+  config.tidalClientSecret = "test-secret";
+
+  const requestedUrls: string[] = [];
+  globalThis.fetch = (async (url: string | URL) => {
+    const s = String(url);
+    requestedUrls.push(s);
+    if (s.includes("auth.tidal.com")) {
+      return new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }), { status: 200 });
+    }
+    if (s.includes("topHits")) {
+      return new Response(JSON.stringify({ errors: [{ code: "400", detail: "Invalid include parameter topHits" }] }), { status: 400 });
+    }
+    return new Response(JSON.stringify({ data: { relationships: { artists: { data: [] }, albums: { data: [] }, tracks: { data: [] } } }, included: [] }), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    const res = await tidalSearch("test");
+    assert.deepEqual(res, { artists: [], albums: [], tracks: [] });
+    assert.ok(requestedUrls.some((u) => u.includes("topHits")));
+    assert.ok(requestedUrls.some((u) => !u.includes("topHits") && u.includes("/searchResults")));
+  } finally {
+    globalThis.fetch = origFetch;
+    config.tidalClientId = prevId;
+    config.tidalClientSecret = prevSecret;
+    resetTidalTopHitsSupportForTest();
+  }
 });

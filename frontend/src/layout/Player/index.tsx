@@ -1198,27 +1198,27 @@ export function Player() {
                 : "Ativar ordem aleatória"
             }
           >
-            <Ph.Shuffle size={32} weight="bold" />
+            <Ph.Shuffle size={20} weight="bold" />
           </button>
           <div>
             <button onClick={playPrevious} disabled={!canPrev}>
-              <Ph.SkipBack size={32} weight="fill" />
+              <Ph.SkipBack size={22} weight="fill" />
             </button>
             <button
               className="play-button-container"
               onClick={togglePlay}
               disabled={!displayTrack}
             >
-              {effectiveIsPlaying && <Ph.Pause size={32} weight="fill" />}
+              {effectiveIsPlaying && <Ph.Pause size={20} weight="fill" />}
               {!effectiveIsPlaying && !!displayTrack && (
-                <Ph.Play size={32} weight="fill" />
+                <Ph.Play size={20} weight="fill" />
               )}
               {!effectiveIsPlaying && !displayTrack && (
-                <Ph.Square size={32} weight="fill" />
+                <Ph.Square size={20} weight="fill" />
               )}
             </button>
             <button onClick={playNext} disabled={!canNext}>
-              <Ph.SkipForward size={32} weight="fill" />
+              <Ph.SkipForward size={22} weight="fill" />
             </button>
           </div>
           <button
@@ -1243,9 +1243,9 @@ export function Player() {
             }
           >
             {effectiveRepeatMode === "one" ? (
-              <Ph.RepeatOnce size={32} weight="bold" />
+              <Ph.RepeatOnce size={20} weight="bold" />
             ) : (
-              <Ph.Repeat size={32} weight="bold" />
+              <Ph.Repeat size={20} weight="bold" />
             )}
           </button>
         </div>

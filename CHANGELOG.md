@@ -6,6 +6,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Desktop (`frontend/`):** Added reusable `HorizontalCarousel` component with hover-only left/right navigation arrows (`CaretLeft`/`CaretRight`) across `Home`, `Artist`, `Albums`, and `Artists` horizontal rows.
+
+### Fixed & Changed
+- **Desktop (`frontend/`):** Compacted `Header`, `Menu` (`232px` width, `overflow-y: auto`), and bottom `Player` (`92px` height), and updated `MainContent`, `QueuePanel`, `DeviceModal`, and `Playlists` modal bounds so footer buttons, queue close button (`X`), and context menus never overlap the Player or Header drag region.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Desktop (`frontend/`):** Adicionado componente reutilizável `HorizontalCarousel` com setas de navegação (`CaretLeft`/`CaretRight`) visíveis no hover nas fileiras horizontais de `Home`, `Artist`, `Albums` e `Artists`.
+
+### Corrigido e Alterado
+- **Desktop (`frontend/`):** Compactados `Header`, `Menu` (`232px` de largura e `overflow-y: auto`) e `Player` inferior (`92px` de altura), além de ajustados os limites de `MainContent`, `QueuePanel`, `DeviceModal` e modal de `Playlists` para evitar que botões de rodapé, o botão fechar (`X`) da fila e menus de contexto fiquem bloqueados pelo Player ou pela área de drag do Header.
+
+</details>
+
+### Changed
+- **Backend (`backend/` — SPEC-42):** Upgraded search ranking (`searchRanking.ts`, `tidal.ts`, `deezer.ts`, `providers/index.ts`, `routes/search.ts`) to combine textual proximity with normalized provider popularity (`attributes.popularity` on TIDAL v2 `0..1`, `nb_fan`/`rank` on Deezer), `topHits` inclusion with HTTP 400 fallback, `providerRank` decay, edition suffix stripping (`stripEditionSuffixes`), combined `<artist> <title>` matching (`scoreCombinedMatch`), contextual anti-noise penalties (`computeNoisePenalty`), tail noise filtering (`filterBottomNoise`), fame-aware section ordering, and light local affinity (`play_count`, `is_followed`, `is_saved`). Added canonical album deduplication (`albumDedup.ts`) across `searchAlbum`, `deduplicateArtistAlbums`, and `mergeArtistDiscography` (`catalogIdentityService.ts`) to collapse Deluxe/Expanded/Remastered/Clean/Dolby Atmos clones while preserving earliest release years and distinct works (`Live`, `Acoustic`, `Remix`, `Vol. 1/2`, 1-track singles).
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Alterado
+- **Backend (`backend/` — SPEC-42):** Evoluído o motor de ranqueamento da busca (`searchRanking.ts`, `tidal.ts`, `deezer.ts`, `providers/index.ts`, `routes/search.ts`) para combinar proximidade textual com popularidade normalizada dos provedores (`attributes.popularity` `0..1` na TIDAL API v2, `nb_fan`/`rank` no Deezer), suporte a `topHits` com fallback HTTP 400, decaimento por `providerRank`, limpeza de sufixos de edição (`stripEditionSuffixes`), match combinado `<artista> <título>` (`scoreCombinedMatch`), penalidade contextual anti-ruído (`computeNoisePenalty`), filtro de cauda (`filterBottomNoise`), ordenação de seções por fama e afinidade local leve (`play_count`, `is_followed`, `is_saved`). Adicionada deduplicação canônica de álbuns (`albumDedup.ts`) em `searchAlbum`, `deduplicateArtistAlbums` e `mergeArtistDiscography` (`catalogIdentityService.ts`) para colapsar variantes Deluxe/Expanded/Remastered/Clean/Dolby Atmos preservando o ano original mais antigo e obras distintas (`Live`, `Acoustic`, `Remix`, `Vol. 1/2`, singles de 1 faixa).
+
+</details>
 
 ### Changed
 - **Backend (`backend/` — SPEC-43):** Removed the broken Last.fm discovery/similarity dependency (`403 Pro Required`) by deleting `lastfm.ts`, making `LASTFM_API_KEY` optional in `config/index.ts`, and migrating `searchArtist`, `getRelatedArtists`, `getTopTracks`, `getSimilarArtistsCached`, `generateArtistRadio`, and `weeklyDiscoveryService.ts` to **Deezer**. Added `018_artist_tags_and_similarity_index` (`artist_enrichment_state`, `idx_artist_similarities_target`), background similarity backfill (`scheduleArtistMetadataBackfill` / `enqueueArtistMetadataWarmup`), and evolved `getAutoplayTracks` (`async` with `2500ms` on-demand warmup, bidirectional 1st-degree + 2nd-degree similarity graph, same-artist fallback, and complete removal of the blind global fallback). By product alignment, external genre/tag scraping (MusicBrainz / Deezer album genres) was omitted to avoid `503` instability and broad album-genre false positives.

@@ -22,7 +22,7 @@ export default function Menu() {
       <ul>
         <li className={isActive("/") ? "selected" : ""}>
           <button onClick={() => navigate("/")}>
-            <Ph.HouseLine size={24} weight="bold" />
+            <Ph.HouseLine size={20} weight="bold" />
             <p>Início</p>
           </button>
         </li>
@@ -31,37 +31,37 @@ export default function Menu() {
       <ul>
         <li>
           <button>
-            <Ph.MusicNoteSimple size={24} weight="bold" />
+            <Ph.MusicNoteSimple size={20} weight="bold" />
             <p>Músicas</p>
           </button>
         </li>
         <li className={isActive("/artists") ? "selected" : ""}>
           <button onClick={() => navigate("/artists")}>
-            <Ph.MicrophoneStage size={24} weight="bold" />
+            <Ph.MicrophoneStage size={20} weight="bold" />
             <p>Artistas</p>
           </button>
         </li>
         <li className={isActive("/albums") ? "selected" : ""}>
           <button onClick={() => navigate("/albums")}>
-            <Ph.MusicNotesSimple size={24} weight="bold" />
+            <Ph.MusicNotesSimple size={20} weight="bold" />
             <p>Álbuns</p>
           </button>
         </li>
         <li className={isActive("/playlists") ? "selected" : ""}>
           <button onClick={() => navigate("/playlists")}>
-            <Ph.Playlist size={24} weight="bold" />
+            <Ph.Playlist size={20} weight="bold" />
             <p>Playlists</p>
           </button>
         </li>
         <li className={isActive("/downloads") ? "selected" : ""}>
           <button onClick={() => navigate("/downloads")}>
-            <Ph.DownloadSimple size={24} weight="bold" />
+            <Ph.DownloadSimple size={20} weight="bold" />
             <p>Downloads</p>
           </button>
         </li>
         <li className={isActive("/retrospectives") ? "selected" : ""}>
           <button onClick={() => navigate("/retrospectives")}>
-            <Ph.Clock size={24} weight="bold" />
+            <Ph.Clock size={20} weight="bold" />
             <p>Retrospectivas</p>
           </button>
         </li>
@@ -71,7 +71,7 @@ export default function Menu() {
         <li className={isActive("/favorites") ? "selected" : ""}>
           <button onClick={() => navigate("/favorites")}>
             <div>
-              <Ph.Heart size={24} weight="fill" />
+              <Ph.Heart size={20} weight="fill" />
             </div>
             <p>Músicas favoritas</p>
           </button>
@@ -83,7 +83,7 @@ export default function Menu() {
           className={`menu-settings-btn ${isActive("/settings") ? "selected" : ""}`}
           onClick={() => navigate("/settings")}
         >
-          <Ph.GearSix size={20} weight="bold" />
+          <Ph.GearSix size={18} weight="bold" />
           <span>Configurações</span>
         </button>
         {activeProfile && (
