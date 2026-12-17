@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 
+### Changed
+- **Backend & Desktop (`backend/`, `frontend/`):** Hardened Deezer artist image lookup (`isDeezerPlaceholderImage` filtering empty hashes and the default Deezer user silhouette hash `8d4a9c65a7893eee1f962491aa762324`, ranking matches by `nb_fan`), kept **Deezer > TIDAL** priority for artist photos with `artistImageUrl` TIDAL fallback in `jobQueueService.ts`, added Nocturnus empty state fallback on Desktop `Artist` header (`Artist/index.tsx`), and changed Desktop Menu `Configurações` button text/icon color to `#ffffff` (`Menu/styles.css`).
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Alterado
+- **Backend & Desktop (`backend/`, `frontend/`):** Blindada a busca de foto de artista na Deezer (`isDeezerPlaceholderImage` filtrando URLs sem hash e o hash de silhueta padrão `8d4a9c65a7893eee1f962491aa762324`, com desempate por `nb_fan`), mantida a prioridade **Deezer > TIDAL** para fotos de artista com fallback para `artistImageUrl` do TIDAL no `jobQueueService.ts`, adicionado *empty state* oficial do Nocturnus no header da tela `Artist` no Desktop (`Artist/index.tsx`) e alterada a cor padrão do botão `Configurações` no Menu Desktop para `#ffffff` (`Menu/styles.css`).
+
+</details>
+
 ## [1.5.0] - 2026-12-14
 ### Added
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/` — SPEC-41):** Unified internal and external catalogs across search, artist discography, and album screens, backed by persistent SQLite caching (`017_persistent_external_catalog`, `catalog_artists`, `catalog_albums`, `catalog_tracks`, `albums.external_id`, `CATALOG_ARTIST_TTL_DAYS=14`) with stale-while-revalidate artist refresh and explicit `?refresh=true` force refresh. Split search into fast parallel `GET /api/search/local` and `GET /api/search/external`, removed the "Conteúdo externo" toggle and legacy `ExternalArtist`/`ExternalAlbum` screens/routes on Desktop and Android, unified `GET /api/artists/:id`, `GET /api/artists/:id/albums`, `POST /api/artists/:id/follow`, `GET /api/albums/:id`, `GET /api/albums/:id/tracks`, and added `POST /api/albums/:id/download-missing` with clean album headers and per-track `CloudArrowDown` server download actions.

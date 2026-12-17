@@ -16,6 +16,7 @@ import {
   unfollowArtist,
 } from "../../api/client";
 import { AlbumCard, Card } from "../../components/Card";
+import logomark from "../../assets/nocturnos_logomark.svg";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
 import { patchQueryData } from "../../data/queryCache";
@@ -115,12 +116,14 @@ export function ArtistComponent() {
   const [refreshingCatalog, setRefreshingCatalog] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [releaseSyncMessage, setReleaseSyncMessage] = useState("");
+  const [photoError, setPhotoError] = useState(false);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setIsFollowed(Boolean(artist?.isFollowed));
     setReleaseSyncMessage("");
-  }, [artist?.isFollowed, artistId]);
+    setPhotoError(false);
+  }, [artist?.isFollowed, artist?.coverPath, artistId]);
 
   const handleLoadMore = useCallback(async () => {
     if (!artistId || !hasMore || !nextCursor || loadingMore) return;
@@ -265,11 +268,22 @@ export function ArtistComponent() {
           title={isFollowed ? "Deixar de seguir" : "Seguir"}
           aria-label={isFollowed ? "Deixar de seguir" : "Seguir"}
         >
-          <img
-            className="artist-photo"
-            src={artist.coverPath || undefined}
-            alt={artist.name}
-          />
+          {artist.coverPath && !photoError ? (
+            <img
+              className="artist-photo"
+              src={artist.coverPath}
+              alt={artist.name}
+              onError={() => setPhotoError(true)}
+            />
+          ) : (
+            <div className="artist-photo artist-photo--empty">
+              <img
+                src={logomark}
+                alt="Nocturnus"
+                className="artist-photo-logomark"
+              />
+            </div>
+          )}
           <span className="artist-follow-badge" aria-hidden="true">
             {isFollowed ? (
               <Ph.Check size={16} weight="bold" color="#fd59ca" />
