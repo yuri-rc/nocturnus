@@ -7,19 +7,27 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Added
+- **Desktop (`frontend/`):** Added native Linux MPRIS2 integration (`org.mpris.MediaPlayer2.nocturnus` via `mpris-service` in `main.js`) and full `navigator.mediaSession` metadata, artwork, position state, and media key handlers (`play`, `pause`, `previoustrack`, `nexttrack`, `seekto`, `seekbackward`, `seekforward`) in `Player` for Windows SMTC and cross-platform media controls.
 - **Desktop (`frontend/`):** Added reusable `HorizontalCarousel` component with hover-only left/right navigation arrows (`CaretLeft`/`CaretRight`) across `Home`, `Artist`, `Albums`, and `Artists` horizontal rows.
 
 ### Fixed & Changed
 - **Desktop (`frontend/`):** Compacted `Header`, `Menu` (`232px` width, `overflow-y: auto`), and bottom `Player` (`92px` height), and updated `MainContent`, `QueuePanel`, `DeviceModal`, and `Playlists` modal bounds so footer buttons, queue close button (`X`), and context menus never overlap the Player or Header drag region.
 
+### Removed
+- **Desktop (`frontend/`):** Removed accidental `install` and `npm` runtime dependencies from `frontend/package.json` and regenerated `frontend/package-lock.json`.
+
 <details>
 <summary>🇧🇷 Português</summary>
 
 ### Adicionado
+- **Desktop (`frontend/`):** Adicionada integração nativa MPRIS2 no Linux (`org.mpris.MediaPlayer2.nocturnus` via `mpris-service` no `main.js`) e suporte completo a `navigator.mediaSession` (metadados, capa, posição e atalhos `play`, `pause`, `previoustrack`, `nexttrack`, `seekto`, `seekbackward`, `seekforward`) no `Player` para Windows SMTC e controles de mídia do sistema.
 - **Desktop (`frontend/`):** Adicionado componente reutilizável `HorizontalCarousel` com setas de navegação (`CaretLeft`/`CaretRight`) visíveis no hover nas fileiras horizontais de `Home`, `Artist`, `Albums` e `Artists`.
 
 ### Corrigido e Alterado
 - **Desktop (`frontend/`):** Compactados `Header`, `Menu` (`232px` de largura e `overflow-y: auto`) e `Player` inferior (`92px` de altura), além de ajustados os limites de `MainContent`, `QueuePanel`, `DeviceModal` e modal de `Playlists` para evitar que botões de rodapé, o botão fechar (`X`) da fila e menus de contexto fiquem bloqueados pelo Player ou pela área de drag do Header.
+
+### Removido
+- **Desktop (`frontend/`):** Removidas as dependências acidentais `install` e `npm` de `frontend/package.json` com regeneração de `frontend/package-lock.json`.
 
 </details>
 
