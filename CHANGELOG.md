@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Desktop (`frontend/`):** Added reusable `HorizontalCarousel` component with hover-only left/right navigation arrows (`CaretLeft`/`CaretRight`) across `Home`, `Artist`, `Albums`, and `Artists` horizontal rows.
 
 ### Fixed & Changed
+- **Backend & Desktop (`backend/`, `frontend/`):** Raised the `/api/albums` and `/api/artists` maximum `limit` from `100` to `1000` and passed `limit: 1000` in Desktop `getAlbums()`, preventing silent truncation of saved albums and followed artists.
 - **Mobile (`mobile/`):** Preserved `AutoplayRequest` fields from R8/ProGuard obfuscation in release builds (`mobile/app/proguard-rules.pro`).
 - **Desktop (`frontend/`):** Compacted `Header`, `Menu` (`232px` width, `overflow-y: auto`), and bottom `Player` (`92px` height), and updated `MainContent`, `QueuePanel`, `DeviceModal`, and `Playlists` modal bounds so footer buttons, queue close button (`X`), and context menus never overlap the Player or Header drag region.
 
@@ -25,6 +26,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Desktop (`frontend/`):** Adicionado componente reutilizável `HorizontalCarousel` com setas de navegação (`CaretLeft`/`CaretRight`) visíveis no hover nas fileiras horizontais de `Home`, `Artist`, `Albums` e `Artists`.
 
 ### Corrigido e Alterado
+- **Backend & Desktop (`backend/`, `frontend/`):** Elevado o teto de `limit` em `/api/albums` e `/api/artists` de `100` para `1000` e adicionado `limit: 1000` em `getAlbums()` no Desktop, evitando corte silencioso de álbuns salvos e artistas seguidos.
 - **Mobile (`mobile/`):** Preservados os campos de `AutoplayRequest` contra ofuscação do R8/ProGuard em builds Release (`mobile/app/proguard-rules.pro`).
 - **Desktop (`frontend/`):** Compactados `Header`, `Menu` (`232px` de largura e `overflow-y: auto`) e `Player` inferior (`92px` de altura), além de ajustados os limites de `MainContent`, `QueuePanel`, `DeviceModal` e modal de `Playlists` para evitar que botões de rodapé, o botão fechar (`X`) da fila e menus de contexto fiquem bloqueados pelo Player ou pela área de drag do Header.
 
