@@ -18,6 +18,7 @@ import {
 } from "../../infrastructure/providers/deezer.js";
 import { config } from "../../config/index.js";
 import { parseDiscNumber } from "./discNumber.js";
+import { enqueueArtistMetadataWarmup } from "./radioService.js";
 import { reconcileReleaseAfterTrackDownload } from "./releaseSyncService.js";
 import {
   onRadioTrackReady,
@@ -294,8 +295,12 @@ async function processJob(job: Job): Promise<void> {
       "INSERT INTO artists (id, name, origin, created_at) VALUES (?, ?, ?, ?)",
     ).run(artistId, query.artist, entityOrigin, nowSeconds());
     artist = { id: artistId, origin: entityOrigin };
+    if (!isRadioJob) {
+      enqueueArtistMetadataWarmup(query.artist, artistId);
+    }
   } else if (!isRadioJob && artist.origin === "radio") {
     db.prepare("UPDATE artists SET origin = 'library' WHERE id = ?").run(artist.id);
+    enqueueArtistMetadataWarmup(query.artist, artist.id);
   }
 
   const albumTitle = query.album || "Unknown";

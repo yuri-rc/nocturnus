@@ -46,7 +46,7 @@ export async function radioRoutes(app: FastifyInstance) {
       Math.min(20, parseInt(String(limit || "10"), 10) || 10),
     );
 
-    const tracks = getAutoplayTracks(
+    const tracks = await getAutoplayTracks(
       uid(req),
       [seedTrackId.trim()],
       excludeIds,
@@ -95,7 +95,7 @@ export async function radioRoutes(app: FastifyInstance) {
       Math.min(20, Math.floor(Number(body.limit) || 10)),
     );
 
-    const tracks = getAutoplayTracks(
+    const tracks = await getAutoplayTracks(
       uid(req),
       seedTrackIds,
       excludeIds,

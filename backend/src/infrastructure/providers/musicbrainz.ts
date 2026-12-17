@@ -1,6 +1,6 @@
 const BASE = "https://musicbrainz.org/ws/2";
 const HEADERS = {
-  "User-Agent": "MusicStreamingApp/1.0",
+  "User-Agent": "Nocturnus/1.5 (+https://github.com/yuri-rc/nocturnus)",
   Accept: "application/json",
 };
 

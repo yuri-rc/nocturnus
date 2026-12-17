@@ -7,13 +7,6 @@ import {
   tidalGetAlbumWithTracks,
   type TidalSearchResult,
 } from "./tidal.js";
-import {
-  lastfmSearchArtist,
-  lastfmSearchAlbum,
-  lastfmSearchTrack,
-  lastfmGetSimilarArtists,
-  lastfmGetTopTracks,
-} from "./lastfm.js";
 import { mbSearchRecording, mbGetRecordingByIsrc } from "./musicbrainz.js";
 import { lrclibGetLyrics } from "./lrclib.js";
 import {
@@ -33,7 +26,6 @@ import { scrobbleTrack } from "./scrobble.js";
 export * from "./tidal.js";
 export * from "./lrclib.js";
 export * from "./musicbrainz.js";
-export * from "./lastfm.js";
 export * from "./deezer.js";
 export * from "./scrobble.js";
 export * from "./acoustid.js";
@@ -163,23 +155,21 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
   }
 
   if (primaryArtists.length === 0) {
-    const lastfm = await lastfmSearchArtist(q).catch(() => []);
-    for (const l of lastfm) {
-      const k = l.name.toLowerCase();
-      const ex = map.get(k);
-      if (ex) {
-        ex.lastfmName = l.name;
-        if (!ex.image && l.image) {
-          const img = l.image.find((i: any) => i.size === "large");
-          ex.image = img?.["#text"] || l.image[0]?.["#text"];
-        }
-      } else {
-        const img = l.image
-          ? l.image.find((i: any) => i.size === "large")?.["#text"]
-          : undefined;
-        map.set(k, { name: l.name, lastfmName: l.name, image: img });
-      }
-    }
+    try {
+      const dz = await deezerSearchArtists(q, 10);
+      dz.forEach((d: any) => {
+        if (!d?.id || !d?.name) return;
+        const k = String(d.name).toLowerCase();
+        if (map.has(k)) return;
+        const dzId = `dz:${d.id}`;
+        const dzImg = d.picture_big || d.picture_medium || d.picture;
+        map.set(k, {
+          name: String(d.name),
+          externalId: dzId,
+          image: dzImg,
+        });
+      });
+    } catch {}
   }
 
   const topArtists = Array.from(map.values()).slice(0, 5);
@@ -363,13 +353,6 @@ export async function getRelatedArtists(
   _sid?: string,
 ): Promise<UnifiedArtist[]> {
   try {
-    const lf = await lastfmGetSimilarArtists(name, 30);
-    if (lf.length > 0) {
-      return lf.map((a) => ({ name: a.name, lastfmName: a.name }));
-    }
-  } catch {}
-
-  try {
     const found = await deezerSearchArtists(name, 3);
     const dzId = Number(found?.[0]?.id);
     if (Number.isFinite(dzId) && dzId > 0) {
@@ -399,17 +382,6 @@ export async function getTopTracks(
           albumImage: t.albumImage || undefined,
         }));
       }
-    }
-  } catch {}
-
-  try {
-    const lf = await lastfmGetTopTracks(name, 15);
-    if (lf.length > 0) {
-      return lf.map((t) => ({
-        title: t.title,
-        artist: t.artist || name,
-        duration: t.duration,
-      }));
     }
   } catch {}
 

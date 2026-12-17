@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 
+### Changed
+- **Backend (`backend/` — SPEC-43):** Removed the broken Last.fm discovery/similarity dependency (`403 Pro Required`) by deleting `lastfm.ts`, making `LASTFM_API_KEY` optional in `config/index.ts`, and migrating `searchArtist`, `getRelatedArtists`, `getTopTracks`, `getSimilarArtistsCached`, `generateArtistRadio`, and `weeklyDiscoveryService.ts` to **Deezer**. Added `018_artist_tags_and_similarity_index` (`artist_enrichment_state`, `idx_artist_similarities_target`), background similarity backfill (`scheduleArtistMetadataBackfill` / `enqueueArtistMetadataWarmup`), and evolved `getAutoplayTracks` (`async` with `2500ms` on-demand warmup, bidirectional 1st-degree + 2nd-degree similarity graph, same-artist fallback, and complete removal of the blind global fallback). By product alignment, external genre/tag scraping (MusicBrainz / Deezer album genres) was omitted to avoid `503` instability and broad album-genre false positives.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Alterado
+- **Backend (`backend/` — SPEC-43):** Removida a dependência quebrada do Last.fm para descoberta/similaridade (`403 Pro Required`) com a exclusão de `lastfm.ts`, `LASTFM_API_KEY` opcional em `config/index.ts` e migração de `searchArtist`, `getRelatedArtists`, `getTopTracks`, `getSimilarArtistsCached`, `generateArtistRadio` e `weeklyDiscoveryService.ts` para **Deezer**. Adicionada a migration `018_artist_tags_and_similarity_index` (`artist_enrichment_state`, `idx_artist_similarities_target`), backfill de similares em background (`scheduleArtistMetadataBackfill` / `enqueueArtistMetadataWarmup`) e novo `getAutoplayTracks` (`async` com warmup sob demanda de `2500ms`, grafo bidirecional de 1º grau + 2º grau, faixas do mesmo artista e fim do fallback cego global). Por alinhamento de produto, a coleta de tags por MusicBrainz/gêneros de álbum do Deezer foi omitida para evitar instabilidade `503` e falsos positivos de gêneros genéricos.
+
+</details>
 ## [1.5.0] - 2026-12-14
 ### Added
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/` — SPEC-41):** Unified internal and external catalogs across search, artist discography, and album screens, backed by persistent SQLite caching (`017_persistent_external_catalog`, `catalog_artists`, `catalog_albums`, `catalog_tracks`, `albums.external_id`, `CATALOG_ARTIST_TTL_DAYS=14`) with stale-while-revalidate artist refresh and explicit `?refresh=true` force refresh. Split search into fast parallel `GET /api/search/local` and `GET /api/search/external`, removed the "Conteúdo externo" toggle and legacy `ExternalArtist`/`ExternalAlbum` screens/routes on Desktop and Android, unified `GET /api/artists/:id`, `GET /api/artists/:id/albums`, `POST /api/artists/:id/follow`, `GET /api/albums/:id`, `GET /api/albums/:id/tracks`, and added `POST /api/albums/:id/download-missing` with clean album headers and per-track `CloudArrowDown` server download actions.

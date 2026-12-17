@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { CandidateTrack } from "./radioService.js";
 
-process.env.LASTFM_API_KEY ||= "test";
 process.env.ACOUST_ID_API_KEY ||= "test";
 
 const { interleaveByArtist, selectRadioCandidates } = await import(
