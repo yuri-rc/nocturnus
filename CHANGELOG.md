@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **Mobile (`mobile/`):** Preserved `AutoplayRequest` fields from R8/ProGuard obfuscation in release builds (`mobile/app/proguard-rules.pro`).
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Corrigido
+- **Mobile (`mobile/`):** Preservados os campos de `AutoplayRequest` contra ofuscação do R8/ProGuard em builds Release (`mobile/app/proguard-rules.pro`).
+
+</details>
 
 ## [1.5.0] - 2026-12-14
 ### Added
