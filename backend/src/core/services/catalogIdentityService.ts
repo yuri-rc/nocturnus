@@ -2,6 +2,8 @@ import crypto from "crypto";
 import type Database from "better-sqlite3";
 import type { ExternalAlbumType } from "../../infrastructure/providers/index.js";
 import { parseDiscNumber } from "./discNumber.js";
+import { enqueueArtistMetadataWarmup } from "./radioService.js";
+import { canonicalAlbumKey, deduplicateCanonicalAlbums } from "./albumDedup.js";
 
 export function isExternalRef(ref: string): boolean {
   return ref.startsWith("td:") || ref.startsWith("dz:");
@@ -315,6 +317,8 @@ export function materializeArtistForAction(
   });
   tx();
 
+  enqueueArtistMetadataWarmup(params.name, artistId);
+
   return artistId;
 }
 
@@ -397,6 +401,7 @@ export function mergeArtistDiscography(params: {
 
   const localByExtId = new Map<string, LocalAlbumSummary>();
   const localByLooseTitle = new Map<string, LocalAlbumSummary>();
+  const localByCanonicalTitle = new Map<string, LocalAlbumSummary>();
 
   for (const l of localAlbums) {
     if (l.external_id) {
@@ -406,21 +411,28 @@ export function mergeArtistDiscography(params: {
     if (key && !localByLooseTitle.has(key)) {
       localByLooseTitle.set(key, l);
     }
+    const canonKey = canonicalAlbumKey("", l.title, undefined, l.total_tracks);
+    if (canonKey && !localByCanonicalTitle.has(canonKey)) {
+      localByCanonicalTitle.set(canonKey, l);
+    }
   }
 
+  const dedupedCatalog = deduplicateCanonicalAlbums(catalogAlbums);
   const seenCatalogExtIds = new Set<string>();
-  const seenCatalogTitles = new Set<string>();
+  const seenCatalogCanonKeys = new Set<string>();
 
-  for (const cat of catalogAlbums) {
+  for (const cat of dedupedCatalog) {
     if (!cat.externalId || seenCatalogExtIds.has(cat.externalId)) continue;
     const titleKey = normLoose(cat.title);
-    if (titleKey && seenCatalogTitles.has(titleKey)) continue;
+    const canonKey = canonicalAlbumKey("", cat.title, cat.albumType, cat.totalTracks);
+    if (canonKey && seenCatalogCanonKeys.has(canonKey)) continue;
     seenCatalogExtIds.add(cat.externalId);
-    if (titleKey) seenCatalogTitles.add(titleKey);
+    if (canonKey) seenCatalogCanonKeys.add(canonKey);
 
     const localMatch =
       localByExtId.get(cat.externalId) ??
-      (titleKey ? localByLooseTitle.get(titleKey) : undefined);
+      (titleKey ? localByLooseTitle.get(titleKey) : undefined) ??
+      (canonKey ? localByCanonicalTitle.get(canonKey) : undefined);
 
     if (localMatch) {
       matchedLocalIds.add(localMatch.id);
