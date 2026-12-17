@@ -1,11 +1,14 @@
 .device-panel {
   position: fixed;
   right: 32px;
-  bottom: calc(148px + 24px);
+  bottom: calc(var(--player-height, 92px) + 16px);
   width: min(432px, calc(100vw - 64px));
   max-width: 432px;
   height: auto;
-  max-height: min(800px, calc(100vh - 196px));
+  max-height: min(
+    680px,
+    calc(100vh - var(--header-height, 76px) - var(--player-height, 92px) - 32px)
+  );
   display: flex;
   flex-direction: column;
   background-color: #1a1a1a;

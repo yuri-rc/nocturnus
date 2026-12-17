@@ -20,6 +20,7 @@ import {
   WeeklyDiscovery,
 } from "../../api/client";
 import { Card } from "../../components/Card";
+import { HorizontalCarousel } from "../../components/HorizontalCarousel";
 import { RetrospectiveBanner } from "../../components/Retrospective/RetrospectiveBanner";
 import {
   RetrospectiveStories,
@@ -353,7 +354,7 @@ export function Home() {
               Marcar tudo como visto
             </button>
           </div>
-          <div className="content-items">
+          <HorizontalCarousel>
             {releases.map((rel) => (
               <div key={rel.id} className="release-card-wrapper">
                 <Card
@@ -373,23 +374,23 @@ export function Home() {
                 <span className="release-card-badge">NOVO</span>
               </div>
             ))}
-          </div>
+          </HorizontalCarousel>
         </>
       )}
 
       {recentlyPlayed.length > 0 && (
         <>
           <h1>Reproduzidos recentemente</h1>
-          <div className="content-items">{recentlyPlayed.map(renderItem)}</div>
+          <HorizontalCarousel>{recentlyPlayed.map(renderItem)}</HorizontalCarousel>
         </>
       )}
 
       {frequentlyPlayed.length > 0 && (
         <>
           <h1>Reproduzidos com frequência</h1>
-          <div className="content-items">
+          <HorizontalCarousel>
             {frequentlyPlayed.map(renderItem)}
-          </div>
+          </HorizontalCarousel>
         </>
       )}
 
@@ -398,25 +399,25 @@ export function Home() {
           {discover.recentAlbums.length > 0 && (
             <>
               <h1>Adicionados recentemente</h1>
-              <div className="content-items">
+              <HorizontalCarousel>
                 {discover.recentAlbums.map(renderItem)}
-              </div>
+              </HorizontalCarousel>
             </>
           )}
           {discover.artists.length > 0 && (
             <>
               <h1>Artistas</h1>
-              <div className="content-items">
+              <HorizontalCarousel>
                 {discover.artists.map(renderItem)}
-              </div>
+              </HorizontalCarousel>
             </>
           )}
           {discover.sharedPlaylists.length > 0 && (
             <>
               <h1>Playlists compartilhadas</h1>
-              <div className="content-items">
+              <HorizontalCarousel>
                 {discover.sharedPlaylists.map(renderItem)}
-              </div>
+              </HorizontalCarousel>
             </>
           )}
           {loaded && !hasDiscover && (

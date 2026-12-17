@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Album } from "../Home";
 import { getAlbums } from "../../api/client";
 import { AlbumCard } from "../../components/Card";
+import { HorizontalCarousel } from "../../components/HorizontalCarousel";
 import { ProfileContext } from "../../context/ProfileContext";
 import { useCachedQuery } from "../../hooks/useCachedQuery";
 import "./styles.css";
@@ -30,7 +31,7 @@ export function AlbumsComponent() {
           </p>
         </div>
       ) : (
-        <div className="content-items">
+        <HorizontalCarousel>
           {albumList.map((album) => (
             <AlbumCard
               key={album.id}
@@ -41,7 +42,7 @@ export function AlbumsComponent() {
               }}
             />
           ))}
-        </div>
+        </HorizontalCarousel>
       )}
     </section>
   );
