@@ -11,6 +11,7 @@ import { mbSearchRecording, mbGetRecordingByIsrc } from "./musicbrainz.js";
 import { lrclibGetLyrics } from "./lrclib.js";
 import {
   deezerGetArtistImage,
+  isDeezerPlaceholderImage,
   deezerGetArtistDetail,
   deezerSearchArtists,
   deezerSearchAlbums,
@@ -205,7 +206,8 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
         const k = String(d.name).toLowerCase();
         if (map.has(k)) return;
         const dzId = `dz:${d.id}`;
-        const dzImg = d.picture_big || d.picture_medium || d.picture;
+        const rawDzImg = d.picture_big || d.picture_medium || d.picture;
+        const dzImg = isDeezerPlaceholderImage(rawDzImg) ? undefined : rawDzImg;
         map.set(k, {
           name: String(d.name),
           externalId: dzId,
@@ -227,7 +229,6 @@ export async function searchArtist(q: string): Promise<UnifiedArtist[]> {
       } catch {}
     }),
   );
-
   return Array.from(map.values());
 }
 
@@ -554,10 +555,12 @@ async function getDeezerArtistCatalog(
   const artistName = String(
     dzArtist?.name || rawAlbums[0]?.artist?.name || fallbackName || "",
   );
-  const artistImage =
+  const rawDzArtistImage =
     dzArtist?.picture_xl ||
     dzArtist?.picture_big ||
-    dzArtist?.picture_medium ||
+    dzArtist?.picture_medium;
+  const artistImage =
+    (!isDeezerPlaceholderImage(rawDzArtistImage) ? rawDzArtistImage : undefined) ||
     (artistName
       ? await deezerGetArtistImage(artistName).catch(() => undefined)
       : undefined);

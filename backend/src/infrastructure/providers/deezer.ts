@@ -15,6 +15,24 @@ function normalizeArtistNameForImage(raw: string): string {
     .trim();
 }
 
+const DEEZER_PLACEHOLDER_HASHES = new Set<string>([
+  // Ícone padrão de usuário da Deezer (silhueta branca/cinza)
+  "8d4a9c65a7893eee1f962491aa762324",
+]);
+
+export function isDeezerPlaceholderImage(url?: string | null): boolean {
+  if (!url) return true;
+  const trimmed = url.trim();
+  if (!trimmed) return true;
+  // URLs sem hash MD5 no caminho (ex.: /images/artist//500x500-...)
+  if (/\/images\/(?:artist|cover)\/\//.test(trimmed)) return true;
+  const match = trimmed.match(/\/images\/(?:artist|cover)\/([a-f0-9]+)\//i);
+  if (match && DEEZER_PLACEHOLDER_HASHES.has(match[1].toLowerCase())) {
+    return true;
+  }
+  return false;
+}
+
 export async function deezerGetArtistImage(
   name: string,
 ): Promise<string | undefined> {
@@ -27,19 +45,26 @@ export async function deezerGetArtistImage(
   }
 
   const res = await fetch(
-    `${BASE}/search/artist?q=${encodeURIComponent(name)}&limit=3`,
+    `${BASE}/search/artist?q=${encodeURIComponent(name)}&limit=10&order=RANKING`,
   );
   if (!res.ok) return undefined;
   const data = (await res.json()) as any;
   const candidates: any[] = Array.isArray(data?.data) ? data.data : [];
-  const matched = candidates.find(
-    (c) => normalizeArtistNameForImage(String(c?.name || "")) === normTarget,
-  );
-  const url =
-    matched?.picture_big ||
-    matched?.picture_medium ||
-    matched?.picture ||
-    undefined;
+  const matched = candidates
+    .filter(
+      (c) => normalizeArtistNameForImage(String(c?.name || "")) === normTarget,
+    )
+    .sort((a, b) => Number(b?.nb_fan || 0) - Number(a?.nb_fan || 0));
+
+  let url: string | undefined;
+  for (const c of matched) {
+    const candidateUrl =
+      c?.picture_big || c?.picture_medium || c?.picture || undefined;
+    if (!isDeezerPlaceholderImage(candidateUrl)) {
+      url = candidateUrl;
+      break;
+    }
+  }
 
   if (artistImageCache.size >= 500) {
     const first = artistImageCache.keys().next().value;

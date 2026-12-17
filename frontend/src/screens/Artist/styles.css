@@ -47,6 +47,19 @@
       border: 2px solid #ffffff;
       display: block;
       transition: border-color 0.15s ease;
+
+      &.artist-photo--empty {
+        background-color: #999999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .artist-photo-logomark {
+        width: 56px;
+        height: 56px;
+        filter: brightness(0) invert(1);
+      }
     }
 
     .artist-follow-badge {

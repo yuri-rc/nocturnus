@@ -442,7 +442,13 @@ async function processJob(job: Job): Promise<void> {
     const artistCoverFileName = `artist__${artist.id}.jpg`;
     const artistCoverPath = path.join(config.coversCacheDir, artistCoverFileName);
     try {
-      const artistImgUrl = await deezerGetArtistImage(query.artist);
+      // Deezer é prioridade para foto de artista (atualizada); TIDAL (payload.artistImageUrl) entra como fallback
+      const deezerImgUrl = await deezerGetArtistImage(query.artist);
+      const fallbackImgUrl =
+        typeof payload.artistImageUrl === "string" && payload.artistImageUrl.trim()
+          ? payload.artistImageUrl.trim()
+          : undefined;
+      const artistImgUrl = deezerImgUrl || fallbackImgUrl;
       if (artistImgUrl) {
         const res = await fetch(artistImgUrl);
         if (res.ok) {
