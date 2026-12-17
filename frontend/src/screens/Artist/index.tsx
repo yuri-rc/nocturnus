@@ -17,6 +17,7 @@ import {
 } from "../../api/client";
 import { AlbumCard, Card } from "../../components/Card";
 import logomark from "../../assets/nocturnos_logomark.svg";
+import { HorizontalCarousel } from "../../components/HorizontalCarousel";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { ProfileContext } from "../../context/ProfileContext";
 import { patchQueryData } from "../../data/queryCache";
@@ -386,7 +387,7 @@ export function ArtistComponent() {
       {isLocalArtist && (
         <>
           <h2>Rádio</h2>
-          <div className="content-items">
+          <HorizontalCarousel>
             <div className="artist-release-wrapper">
               <Card
                 onClick={() => navigate(`/artists/${artistId}/radio`)}
@@ -407,13 +408,13 @@ export function ArtistComponent() {
                 RÁDIO
               </span>
             </div>
-          </div>
+          </HorizontalCarousel>
         </>
       )}
       {releases.length > 0 && (
         <>
           <h2>Lançamentos</h2>
-          <div className="content-items">
+          <HorizontalCarousel>
             {releases.map((rel) => (
               <div key={rel.id} className="artist-release-wrapper">
                 <Card
@@ -441,7 +442,7 @@ export function ArtistComponent() {
                 </span>
               </div>
             ))}
-          </div>
+          </HorizontalCarousel>
         </>
       )}
       {(() => {
@@ -474,15 +475,15 @@ export function ArtistComponent() {
             {(fullAlbums.length > 0 || singlesAndEps.length === 0) && (
               <>
                 <h2>Álbuns</h2>
-                <div className="content-items">{renderAlbumCards(fullAlbums)}</div>
+                <HorizontalCarousel>{renderAlbumCards(fullAlbums)}</HorizontalCarousel>
               </>
             )}
             {singlesAndEps.length > 0 && (
               <>
                 <h2>Singles e EPs</h2>
-                <div className="content-items">
+                <HorizontalCarousel>
                   {renderAlbumCards(singlesAndEps)}
-                </div>
+                </HorizontalCarousel>
               </>
             )}
           </>

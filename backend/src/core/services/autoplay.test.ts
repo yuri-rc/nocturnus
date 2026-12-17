@@ -6,10 +6,8 @@ import { migration001 } from "../../infrastructure/database/migrations/001_initi
 import { migration005 } from "../../infrastructure/database/migrations/005_add_track_artist_name.js";
 import { migration011 } from "../../infrastructure/database/migrations/011_artist_radio_blacklist_and_gc.js";
 import { migration013 } from "../../infrastructure/database/migrations/013_tracks_disc_number.js";
+import { migration018 } from "../../infrastructure/database/migrations/018_artist_tags_and_similarity_index.js";
 
-process.env.SPOTIFY_CLIENT_ID ||= "test";
-process.env.SPOTIFY_CLIENT_SECRET ||= "test";
-process.env.LASTFM_API_KEY ||= "test";
 process.env.ACOUST_ID_API_KEY ||= "test";
 
 const { getAutoplayTracks, normalizeArtistName } = await import(
@@ -24,6 +22,7 @@ function createAutoplayTestDb() {
   migration005.up(db);
   migration011.up(db);
   migration013.up(db);
+  migration018.up(db);
 
   const now = Math.floor(Date.now() / 1000);
   db.prepare("INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)").run(
@@ -93,13 +92,13 @@ function insertSimilarity(
     normalizeArtistName(targetName),
     targetName,
     score,
-    "lastfm",
+    "deezer",
     now,
   );
 }
 
-describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
-  it("1. Contexto de álbum/faixa única: prioriza similares, depois outros álbuns do mesmo artista, depois fallback", () => {
+describe("SPEC-43 getAutoplayTracks & /api/radio/autoplay", () => {
+  it("1. Contexto de álbum/faixa única: prioriza similares, depois outros álbuns do mesmo artista, sem fallback cego", async () => {
     const { db, now } = createAutoplayTestDb();
 
     insertArtist(db, "ar-a", "Artist Alpha", now);
@@ -118,16 +117,15 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
 
     insertSimilarity(db, "Artist Alpha", "Artist Beta", 0.9, now);
 
-    const tracks = getAutoplayTracks("u1", ["tr-a1"], ["tr-a1"], 10, db);
+    const tracks = await getAutoplayTracks("u1", ["tr-a1"], ["tr-a1"], 10, db);
     const ids = tracks.map((t) => t.id);
 
     assert.equal(ids.includes("tr-a1"), false);
-    assert.deepEqual(new Set(ids), new Set(["tr-b1", "tr-a2", "tr-c1"]));
-    // Similar (Beta) deve vir antes do fallback (Gamma)
-    assert.ok(ids.indexOf("tr-b1") < ids.indexOf("tr-c1"));
+    assert.equal(ids.includes("tr-c1"), false);
+    assert.deepEqual(ids, ["tr-b1", "tr-a2"]);
   });
 
-  it("2. Playlist diversa (3+ artistas): agrega similares ponderados e prioriza interseção", () => {
+  it("2. Playlist diversa (3+ artistas): agrega similares ponderados e prioriza interseção", async () => {
     const { db, now } = createAutoplayTestDb();
 
     insertArtist(db, "ar-1", "Seed One", now);
@@ -148,14 +146,12 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
     insertTrack(db, "tr-shared-1", "al-shared", "Bridge 1", "Shared Bridge", now);
     insertTrack(db, "tr-solo-1", "al-solo", "Solo 1", "Solo Neighbor", now);
 
-    // Shared Bridge é similar a todos os 3 artistas da playlist
     insertSimilarity(db, "Seed One", "Shared Bridge", 0.7, now);
     insertSimilarity(db, "Seed Two", "Shared Bridge", 0.7, now);
     insertSimilarity(db, "Seed Three", "Shared Bridge", 0.7, now);
-    // Solo Neighbor é similar apenas a 1 artista com score baixo
     insertSimilarity(db, "Seed One", "Solo Neighbor", 0.5, now);
 
-    const tracks = getAutoplayTracks(
+    const tracks = await getAutoplayTracks(
       "u1",
       ["tr-s1", "tr-s2", "tr-s3"],
       [],
@@ -166,7 +162,7 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
     assert.equal(tracks[0].id, "tr-shared-1");
   });
 
-  it("3. Blacklist extensa (> 50 IDs): respeita mais de 120 IDs em excludeIds", () => {
+  it("3. Blacklist extensa (> 50 IDs): respeita mais de 120 IDs em excludeIds", async () => {
     const { db, now } = createAutoplayTestDb();
     insertArtist(db, "ar-1", "Artist One", now);
     insertAlbum(db, "al-1", "ar-1", "Big Album", now);
@@ -180,7 +176,7 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
       if (i <= 120) excludeIds.push(id);
     }
 
-    const tracks = getAutoplayTracks("u1", ["tr-1"], excludeIds, 10, db);
+    const tracks = await getAutoplayTracks("u1", ["tr-1"], excludeIds, 10, db);
     const ids = tracks.map((t) => t.id);
 
     assert.equal(ids.length, 5);
@@ -193,7 +189,7 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
     );
   });
 
-  it("4. Deduplicação por normalizeTrackKey: bloqueia versão deluxe/duplicada", () => {
+  it("4. Deduplicação por normalizeTrackKey: bloqueia versão deluxe/duplicada", async () => {
     const { db, now } = createAutoplayTestDb();
     insertArtist(db, "ar-1", "Band X", now);
     insertAlbum(db, "al-std", "ar-1", "Standard", now);
@@ -210,21 +206,21 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
     );
     insertTrack(db, "tr-other", "al-dlx", "Another Song", "Band X", now);
 
-    const tracks = getAutoplayTracks("u1", ["tr-std"], ["tr-std"], 10, db);
+    const tracks = await getAutoplayTracks("u1", ["tr-std"], ["tr-std"], 10, db);
     const ids = tracks.map((t) => t.id);
 
     assert.equal(ids.includes("tr-dlx"), false);
     assert.deepEqual(ids, ["tr-other"]);
   });
 
-  it("5. Exaustão total: retorna [] quando todas as faixas elegíveis estão excluídas", () => {
+  it("5. Exaustão total: retorna [] quando todas as faixas elegíveis estão excluídas", async () => {
     const { db, now } = createAutoplayTestDb();
     insertArtist(db, "ar-1", "Artist One", now);
     insertAlbum(db, "al-1", "ar-1", "Album One", now);
     insertTrack(db, "tr-1", "al-1", "Song 1", "Artist One", now);
     insertTrack(db, "tr-2", "al-1", "Song 2", "Artist One", now);
 
-    const tracks = getAutoplayTracks(
+    const tracks = await getAutoplayTracks(
       "u1",
       ["tr-1"],
       ["tr-1", "tr-2"],
@@ -234,7 +230,7 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
     assert.deepEqual(tracks, []);
   });
 
-  it("6. Zero faixas sem arquivo em disco (file_path IS NULL) e respeito a user_blocked_artists", () => {
+  it("6. Zero faixas sem arquivo em disco (file_path IS NULL) e respeito a user_blocked_artists", async () => {
     const { db, now } = createAutoplayTestDb();
     insertArtist(db, "ar-1", "Seed Artist", now);
     insertArtist(db, "ar-blocked", "Blocked Artist", now);
@@ -264,11 +260,14 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
     );
     insertTrack(db, "tr-ok", "al-ok", "Clean Song", "Clean Artist", now);
 
+    insertSimilarity(db, "Seed Artist", "Blocked Artist", 0.9, now);
+    insertSimilarity(db, "Seed Artist", "Clean Artist", 0.8, now);
+
     db.prepare(
       "INSERT INTO user_blocked_artists (user_id, artist_name_norm, artist_name, created_at) VALUES (?, ?, ?, ?)",
     ).run("u1", normalizeArtistName("Blocked Artist"), "Blocked Artist", now);
 
-    const tracks = getAutoplayTracks("u1", ["tr-seed"], [], 10, db);
+    const tracks = await getAutoplayTracks("u1", ["tr-seed"], [], 10, db);
     assert.deepEqual(
       tracks.map((t) => t.id),
       ["tr-ok"],
@@ -282,7 +281,7 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
     insertTrack(db, "tr-1", "al-1", "Track 1", "Solo Artist", now);
     insertTrack(db, "tr-2", "al-1", "Track 2", "Solo Artist", now);
 
-    const tracks = getAutoplayTracks("u1", "tr-1", [], 10, db);
+    const tracks = await getAutoplayTracks("u1", "tr-1", [], 10, db);
     assert.deepEqual(
       tracks.map((t) => t.id),
       ["tr-2"],
@@ -306,5 +305,62 @@ describe("SPEC-40 getAutoplayTracks & /api/radio/autoplay", () => {
     assert.equal(badGet.statusCode, 400);
 
     await app.close();
+  });
+
+  it("8. 1º grau reverso (B -> A): SOAD aponta para Linkin Park, semente LP recomenda SOAD", async () => {
+    const { db, now } = createAutoplayTestDb();
+    insertArtist(db, "ar-lp", "Linkin Park", now);
+    insertArtist(db, "ar-soad", "System of a Down", now);
+    insertAlbum(db, "al-lp", "ar-lp", "Meteora", now);
+    insertAlbum(db, "al-soad", "ar-soad", "Toxicity", now);
+    insertTrack(db, "tr-lp", "al-lp", "Numb", "Linkin Park", now);
+    insertTrack(db, "tr-soad", "al-soad", "Chop Suey", "System of a Down", now);
+
+    // Apenas SOAD -> Linkin Park existe no grafo
+    insertSimilarity(db, "System of a Down", "Linkin Park", 0.85, now);
+
+    const tracks = await getAutoplayTracks("u1", ["tr-lp"], ["tr-lp"], 10, db);
+    assert.deepEqual(
+      tracks.map((t) => t.id),
+      ["tr-soad"],
+    );
+  });
+
+  it("9. 2º grau (A -> X <- B): LP e BMTH compartilham vizinho X fora da biblioteca; semente LP recomenda BMTH", async () => {
+    const { db, now } = createAutoplayTestDb();
+    insertArtist(db, "ar-lp", "Linkin Park", now);
+    insertArtist(db, "ar-bmth", "Bring Me the Horizon", now);
+    insertAlbum(db, "al-lp", "ar-lp", "Hybrid Theory", now);
+    insertAlbum(db, "al-bmth", "ar-bmth", "Sempiternal", now);
+    insertTrack(db, "tr-lp", "al-lp", "In the End", "Linkin Park", now);
+    insertTrack(db, "tr-bmth", "al-bmth", "Can You Feel My Heart", "Bring Me the Horizon", now);
+
+    // Papa Roach (X) não está na biblioteca local, mas conecta LP e BMTH
+    insertSimilarity(db, "Linkin Park", "Papa Roach", 0.85, now);
+    insertSimilarity(db, "Bring Me the Horizon", "Papa Roach", 0.80, now);
+
+    const tracks = await getAutoplayTracks("u1", ["tr-lp"], ["tr-lp"], 10, db);
+    assert.deepEqual(
+      tracks.map((t) => t.id),
+      ["tr-bmth"],
+    );
+  });
+
+  it("10. Fim do fallback cego: biblioteca sem relação no grafo e sem faixas do mesmo artista retorna []", async () => {
+    const { db, now } = createAutoplayTestDb();
+    insertArtist(db, "ar-seed", "Bring Me The Horizon", now);
+    insertArtist(db, "ar-rap", "FBC", now);
+    insertArtist(db, "ar-pop", "BTS", now);
+
+    insertAlbum(db, "al-seed", "ar-seed", "Sempiternal", now);
+    insertAlbum(db, "al-rap", "ar-rap", "FBC Al", now);
+    insertAlbum(db, "al-pop", "ar-pop", "BTS Al", now);
+
+    insertTrack(db, "tr-seed", "al-seed", "Seed", "Bring Me The Horizon", now);
+    insertTrack(db, "tr-rap", "al-rap", "Rap Track", "FBC", now);
+    insertTrack(db, "tr-pop", "al-pop", "Pop Track", "BTS", now);
+
+    const tracks = await getAutoplayTracks("u1", ["tr-seed"], ["tr-seed"], 10, db);
+    assert.deepEqual(tracks, []);
   });
 });

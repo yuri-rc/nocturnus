@@ -91,7 +91,7 @@ export const config = {
   tidalClientSecret,
   tidalCountryCode:
     (env("TIDAL_COUNTRY_CODE", "BR").trim().slice(0, 2) || "BR").toUpperCase(),
-  lastfmApiKey: env("LASTFM_API_KEY"),
+  lastfmApiKey: env("LASTFM_API_KEY", ""),
   acoustidApiKey: env("ACOUST_ID_API_KEY"),
   audioVerifyEnabled: envBool("AUDIO_VERIFY_ENABLED", true),
   audioVerifyMinScore: Math.min(

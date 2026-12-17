@@ -95,7 +95,7 @@ export async function artistRoutes(app: FastifyInstance) {
     const { search, limit = "20", offset = "0" } = req.query as any;
     const db = getDb(),
       userId = uid(req),
-      lim = Math.min(parseInt(limit) || 20, 100),
+      lim = Math.min(parseInt(limit) || 20, 1000),
       off = parseInt(offset) || 0;
     let sql = `SELECT ar.*, 1 AS is_followed, ufa.created_at AS followed_at
        FROM artists ar
@@ -384,7 +384,7 @@ export async function artistRoutes(app: FastifyInstance) {
       return {
         query: q,
         results: await searchArtist(q),
-        source: "tidal+lastfm+deezer",
+        source: "tidal+deezer",
       };
     } catch (e) {
       const db = getDb();

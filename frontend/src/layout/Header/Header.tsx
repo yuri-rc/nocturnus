@@ -43,21 +43,21 @@ export default function Header() {
             title="Ir para trás"
             onClick={() => navigate(-1)}
           >
-            <Ph.CaretLeft size={32} weight="bold" />
+            <Ph.CaretLeft size={22} weight="bold" />
           </button>
           <button
             className="tb-btn"
             title="Ir para frente"
             onClick={() => navigate(1)}
           >
-            <Ph.CaretRight size={32} weight="bold" />
+            <Ph.CaretRight size={22} weight="bold" />
           </button>
           <button
             className="tb-btn"
             title="Recarregar"
             onClick={() => window.location.reload()}
           >
-            <Ph.ArrowCounterClockwise size={32} weight="bold" />
+            <Ph.ArrowCounterClockwise size={22} weight="bold" />
           </button>
         </nav>
       </div>
@@ -65,8 +65,8 @@ export default function Header() {
       {/* Centro: Input de Pesquisa (Figma Frame 2) */}
       <div className="titlebar-center-area">
         {/* Input de Pesquisa */}
-        <Input.Root size="lg" className="titlebar-search-box">
-          <Input.Icon icon={Ph.MagnifyingGlass} size={24} />
+        <Input.Root size="md" className="titlebar-search-box">
+          <Input.Icon icon={Ph.MagnifyingGlass} size={20} />
           <Input.Field
             placeholder="Pesquisar música/álbum/artista"
             value={query}
@@ -89,14 +89,14 @@ export default function Header() {
           onClick={() => window.electronAPI?.minimize?.()}
           title="Minimizar"
         >
-          <Ph.Minus size={24} />
+          <Ph.Minus size={20} />
         </button>
         <button
           className="tb-btn"
           onClick={() => window.electronAPI?.close?.()}
           title="Fechar"
         >
-          <Ph.X size={24} />
+          <Ph.X size={20} />
         </button>
       </section>
     </header>

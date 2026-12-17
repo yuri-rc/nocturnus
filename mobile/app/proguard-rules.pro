@@ -7,6 +7,7 @@
 # Preservar DTOs/Models serializados via Gson e Retrofit
 -keep class com.nocturnus.app.data.model.** { *; }
 -keep class com.nocturnus.app.data.api.BatchTracksRequest { *; }
+-keep class com.nocturnus.app.data.api.AutoplayRequest { *; }
 -keep class com.nocturnus.app.data.api.NocturnusApiService { *; }
 
 # Retrofit / OkHttp
