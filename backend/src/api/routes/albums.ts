@@ -65,7 +65,7 @@ export async function albumRoutes(app: FastifyInstance) {
     const { search, artistId, limit = "20", offset = "0" } = req.query as any;
     const db = getDb(),
       userId = uid(req),
-      lim = Math.min(parseInt(limit) || 20, 100),
+      lim = Math.min(parseInt(limit) || 20, 1000),
       off = parseInt(offset) || 0;
     let sql = `SELECT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
        1 AS is_saved, usa.created_at AS saved_at,

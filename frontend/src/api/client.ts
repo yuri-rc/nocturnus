@@ -395,7 +395,7 @@ export function mapTrack(
 
 export async function getAlbums(): Promise<AppAlbum[]> {
   await ensureArtists();
-  const { data } = await http.get("/api/albums");
+  const { data } = await http.get("/api/albums", { params: { limit: 1000 } });
   return (data.albums || []).map((a: any) => mapAlbum(a));
 }
 

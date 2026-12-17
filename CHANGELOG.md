@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **Backend & Desktop (`backend/`, `frontend/`):** Raised the `/api/albums` and `/api/artists` maximum `limit` from `100` to `1000` and passed `limit: 1000` in Desktop `getAlbums()`, preventing silent truncation of saved albums and followed artists.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Corrigido
+- **Backend & Desktop (`backend/`, `frontend/`):** Elevado o teto de `limit` em `/api/albums` e `/api/artists` de `100` para `1000` e adicionado `limit: 1000` em `getAlbums()` no Desktop, evitando corte silencioso de álbuns salvos e artistas seguidos.
+
+</details>
 
 ## [1.5.0] - 2026-12-14
 ### Added
