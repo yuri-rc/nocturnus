@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Desktop (`frontend/`):** Added native Linux MPRIS2 integration (`org.mpris.MediaPlayer2.nocturnus` via `mpris-service` in `main.js`) and full `navigator.mediaSession` metadata, artwork, position state, and media key handlers (`play`, `pause`, `previoustrack`, `nexttrack`, `seekto`, `seekbackward`, `seekforward`) in `Player` for Windows SMTC and cross-platform media controls.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Desktop (`frontend/`):** Adicionada integração nativa MPRIS2 no Linux (`org.mpris.MediaPlayer2.nocturnus` via `mpris-service` no `main.js`) e suporte completo a `navigator.mediaSession` (metadados, capa, posição e atalhos `play`, `pause`, `previoustrack`, `nexttrack`, `seekto`, `seekbackward`, `seekforward`) no `Player` para Windows SMTC e controles de mídia do sistema.
+
+</details>
 
 ## [1.5.0] - 2026-12-14
 ### Added

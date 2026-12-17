@@ -38,6 +38,7 @@
     "axios": "^1.12.2",
     "electron-squirrel-startup": "^1.0.1",
     "install": "^0.13.0",
+    "mpris-service": "^2.1.2",
     "npm": "^11.6.1",
     "phosphor-react": "^1.4.1",
     "react": "^19.1.1",
