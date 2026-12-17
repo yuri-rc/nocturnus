@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 
+### Changed
+- **Backend (`backend/` — SPEC-42):** Upgraded search ranking (`searchRanking.ts`, `tidal.ts`, `deezer.ts`, `providers/index.ts`, `routes/search.ts`) to combine textual proximity with normalized provider popularity (`attributes.popularity` on TIDAL v2 `0..1`, `nb_fan`/`rank` on Deezer), `topHits` inclusion with HTTP 400 fallback, `providerRank` decay, edition suffix stripping (`stripEditionSuffixes`), combined `<artist> <title>` matching (`scoreCombinedMatch`), contextual anti-noise penalties (`computeNoisePenalty`), tail noise filtering (`filterBottomNoise`), fame-aware section ordering, and light local affinity (`play_count`, `is_followed`, `is_saved`). Added canonical album deduplication (`albumDedup.ts`) across `searchAlbum`, `deduplicateArtistAlbums`, and `mergeArtistDiscography` (`catalogIdentityService.ts`) to collapse Deluxe/Expanded/Remastered/Clean/Dolby Atmos clones while preserving earliest release years and distinct works (`Live`, `Acoustic`, `Remix`, `Vol. 1/2`, 1-track singles).
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Alterado
+- **Backend (`backend/` — SPEC-42):** Evoluído o motor de ranqueamento da busca (`searchRanking.ts`, `tidal.ts`, `deezer.ts`, `providers/index.ts`, `routes/search.ts`) para combinar proximidade textual com popularidade normalizada dos provedores (`attributes.popularity` `0..1` na TIDAL API v2, `nb_fan`/`rank` no Deezer), suporte a `topHits` com fallback HTTP 400, decaimento por `providerRank`, limpeza de sufixos de edição (`stripEditionSuffixes`), match combinado `<artista> <título>` (`scoreCombinedMatch`), penalidade contextual anti-ruído (`computeNoisePenalty`), filtro de cauda (`filterBottomNoise`), ordenação de seções por fama e afinidade local leve (`play_count`, `is_followed`, `is_saved`). Adicionada deduplicação canônica de álbuns (`albumDedup.ts`) em `searchAlbum`, `deduplicateArtistAlbums` e `mergeArtistDiscography` (`catalogIdentityService.ts`) para colapsar variantes Deluxe/Expanded/Remastered/Clean/Dolby Atmos preservando o ano original mais antigo e obras distintas (`Live`, `Acoustic`, `Remix`, `Vol. 1/2`, singles de 1 faixa).
+
+</details>
+
 ## [1.5.0] - 2026-12-14
 ### Added
 - **Backend, Desktop & Mobile (`backend/`, `frontend/`, `mobile/` — SPEC-41):** Unified internal and external catalogs across search, artist discography, and album screens, backed by persistent SQLite caching (`017_persistent_external_catalog`, `catalog_artists`, `catalog_albums`, `catalog_tracks`, `albums.external_id`, `CATALOG_ARTIST_TTL_DAYS=14`) with stale-while-revalidate artist refresh and explicit `?refresh=true` force refresh. Split search into fast parallel `GET /api/search/local` and `GET /api/search/external`, removed the "Conteúdo externo" toggle and legacy `ExternalArtist`/`ExternalAlbum` screens/routes on Desktop and Android, unified `GET /api/artists/:id`, `GET /api/artists/:id/albums`, `POST /api/artists/:id/follow`, `GET /api/albums/:id`, `GET /api/albums/:id/tracks`, and added `POST /api/albums/:id/download-missing` with clean album headers and per-track `CloudArrowDown` server download actions.
