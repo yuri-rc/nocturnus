@@ -717,14 +717,20 @@ class PlaybackManager private constructor(
                 }
                 if (isControllerState.value) {
                     hydrateFromRemoteState(remoteState)
-                } else if (remoteState.isSync) {
-                    suppressBroadcastUntilMs = System.currentTimeMillis() + 800L
-                    hydrateFromRemoteState(remoteState)
-                    val ctrl = controller
-                    val q = _queue.value
-                    val idx = _currentIndex.value
-                    if (ctrl != null && q.isNotEmpty() && idx in q.indices) {
-                        setExoPlayerQueueWindow(ctrl, q, idx, _playbackPosition.value, autoPlay = remoteState.isPlaying)
+                } else {
+                    val remoteTrackId = remoteState.currentTrack?.trackId
+                    val trackChanged = !remoteTrackId.isNullOrBlank() && remoteTrackId != _currentTrack.value?.id
+                    val shouldApply = remoteState.isSync ||
+                        (trackChanged && System.currentTimeMillis() >= suppressBroadcastUntilMs)
+                    if (shouldApply) {
+                        suppressBroadcastUntilMs = System.currentTimeMillis() + 800L
+                        hydrateFromRemoteState(remoteState)
+                        val ctrl = controller
+                        val q = _queue.value
+                        val idx = _currentIndex.value
+                        if (ctrl != null && q.isNotEmpty() && idx in q.indices) {
+                            setExoPlayerQueueWindow(ctrl, q, idx, _playbackPosition.value, autoPlay = remoteState.isPlaying)
+                        }
                     }
                 }
             }
