@@ -1,17 +1,16 @@
 .profile-selector-overlay {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  z-index: var(--z-overlay-fullscreen);
   width: 100vw;
   height: 100vh;
-  background: linear-gradient(160deg, #151515 60%, #521a41 100%);
+  background: linear-gradient(160deg, var(--bg-app) 60%, var(--accent-surface) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 32px;
   box-sizing: border-box;
   overflow-y: auto;
-  font-family: "Outfit", sans-serif;
 }
 
 .profile-selector-container {
@@ -31,7 +30,7 @@
 .profile-selector-title {
   font-size: 28px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0 0 36px 0;
   text-align: center;
 }
@@ -39,7 +38,7 @@
 .profile-selector-subtitle {
   font-size: 14px;
   font-weight: 400;
-  color: #888888;
+  color: var(--text-secondary);
   margin: -24px 0 32px 0;
   text-align: center;
 }
@@ -79,19 +78,18 @@
   position: absolute;
   inset: 0;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--bg-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--border-subtle);
 }
 
 .profile-tile-name {
   width: 100%;
-  font-family: "Outfit", sans-serif;
   font-size: 15px;
   font-weight: 500;
-  color: #888888;
+  color: var(--text-secondary);
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
@@ -101,24 +99,24 @@
 
 .profile-tile:hover .profile-avatar,
 .profile-tile:focus-visible .profile-avatar {
-  border: 2px solid #fd59ca;
+  border: 2px solid var(--accent-primary);
 }
 
 .profile-tile:hover .profile-tile-name,
 .profile-tile:focus-visible .profile-tile-name {
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .profile-new-box {
   width: 128px;
   height: 128px;
   border-radius: 12px;
-  background-color: #202020;
-  border: 1px solid #2a2a2a;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #888888;
+  color: var(--text-secondary);
   box-sizing: border-box;
   transition:
     border-color 0.15s ease,
@@ -127,8 +125,8 @@
 
 .profile-tile--new:hover .profile-new-box,
 .profile-tile--new:focus-visible .profile-new-box {
-  border: 2px solid #fd59ca;
-  color: #ffffff;
+  border: 2px solid var(--accent-primary);
+  color: var(--text-primary);
 }
 
 .profile-tile-skeleton {
@@ -143,14 +141,14 @@
   width: 128px;
   height: 128px;
   border-radius: 12px;
-  background-color: #202020;
+  background-color: var(--bg-surface);
 }
 
 .profile-tile-skeleton-label {
   width: 80px;
   height: 16px;
   border-radius: 4px;
-  background-color: #202020;
+  background-color: var(--bg-surface);
 }
 
 .profile-selector-error {
@@ -158,17 +156,16 @@
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  color: #888888;
+  color: var(--text-secondary);
   font-size: 15px;
   text-align: center;
 }
 
 .profile-retry-btn {
-  background-color: #202020;
-  border: 1px solid #2a2a2a;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   border-radius: 22px;
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 500;
   padding: 10px 20px;
@@ -178,7 +175,7 @@
 .profile-error-server {
   margin: 0;
   font-size: 13px;
-  color: #888888;
+  color: var(--text-secondary);
 }
 
 .profile-error-actions {
@@ -194,9 +191,8 @@
   padding: 0 20px;
   border: none;
   border-radius: 20px;
-  background: linear-gradient(90deg, #fd59ca 0%, #9514d1 100%);
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -219,10 +215,9 @@
   height: 40px;
   padding: 0 20px;
   border-radius: 20px;
-  background-color: #202020;
-  border: 1px solid #2a2a2a;
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -231,8 +226,7 @@
 .profile-selector-cancel {
   background: transparent;
   border: none;
-  color: #888888;
-  font-family: "Outfit", sans-serif;
+  color: var(--text-secondary);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -240,29 +234,29 @@
 }
 
 .profile-selector-cancel:hover {
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 /* Modal Novo Perfil (alinhado ao create-modal oficial) */
 .profile-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: var(--bg-overlay);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10000;
+  z-index: var(--z-overlay-fullscreen);
   padding: 16px;
 }
 
 .profile-modal-card {
   width: 440px;
   max-width: 92vw;
-  background: #1a1a1a;
+  background: var(--bg-sidebar);
   border-radius: 16px;
   padding: 24px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--shadow-cover);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -277,16 +271,15 @@
 
 .profile-modal-header h2 {
   margin: 0;
-  font-family: "Outfit", sans-serif;
   font-size: 24px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .profile-modal-close {
   background: transparent;
   border: none;
-  color: #ffffff;
+  color: var(--text-primary);
   cursor: pointer;
   padding: 4px;
   border-radius: 50%;
@@ -317,7 +310,7 @@
 .profile-modal-hint {
   margin: 0;
   font-size: 13px;
-  color: #888888;
+  color: var(--text-secondary);
   text-align: center;
 }
 
@@ -329,14 +322,14 @@
 
 .profile-modal-counter {
   font-size: 12px;
-  color: #888888;
+  color: var(--text-secondary);
   flex-shrink: 0;
 }
 
 .profile-modal-error {
   margin: 0;
   font-size: 12px;
-  color: #888888;
+  color: var(--text-secondary);
   padding-left: 8px;
 }
 
@@ -351,9 +344,8 @@
   height: 44px;
   padding: 0 24px;
   border-radius: 22px;
-  background: linear-gradient(90deg, #fd59ca 0%, #9514d1 100%);
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
+  color: var(--text-primary);
   font-weight: 600;
   font-size: 15px;
   border: none;

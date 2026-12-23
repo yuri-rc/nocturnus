@@ -1,7 +1,5 @@
-@import "../../style/theme.css";
-
 .album-component {
-  overflow: scroll;
+  overflow-y: auto;
   overflow-x: hidden;
   width: 100%;
   gap: 24px;
@@ -25,7 +23,7 @@
   min-width: 260px;
   border-radius: 16px;
   object-fit: cover;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-cover);
 }
 
 .album-header-info {
@@ -36,20 +34,18 @@
 }
 
 .album-type-badge {
-  font-family: "Outfit", sans-serif;
   font-size: 14px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 1px;
-  color: #bbbbbb;
+  color: var(--text-secondary);
   margin: 0;
 }
 
 .album-title {
-  font-family: "Outfit", sans-serif;
   font-size: 38px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0;
   line-height: 1.15;
 }
@@ -71,17 +67,16 @@
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background-color: #333333;
+  background-color: var(--bg-surface-active);
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .album-artist-row h2 {
-  font-family: "Outfit", sans-serif;
   font-size: 16px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0;
 }
 
@@ -89,9 +84,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: "Outfit", sans-serif;
   font-size: 14px;
-  color: #999999;
+  color: var(--text-secondary);
 }
 
 .album-meta-row p {
@@ -101,7 +95,7 @@
 .album-dot {
   width: 4px;
   height: 4px;
-  background-color: #777777;
+  background-color: var(--text-secondary);
   border-radius: 50%;
 }
 
@@ -116,9 +110,9 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: linear-gradient(180deg, #fd59ca 0%, #9514d1 100%);
+  background: linear-gradient(180deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
   border: none;
-  color: #ffffff;
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -137,9 +131,9 @@
   width: 42px;
   height: 42px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--bg-surface-hover);
   border: none;
-  color: #ffffff;
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -150,13 +144,13 @@
 }
 
 .album-icon-button:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--bg-surface-hover);
   transform: scale(1.06);
 }
 
 .album-icon-button.saved {
-  background: rgba(82, 26, 65, 0.65);
-  border: 1px solid #fd59ca;
+  background: var(--accent-surface);
+  border: 1px solid var(--accent-primary);
 }
 
 .album-icon-button:disabled {
@@ -166,14 +160,13 @@
 
 .album-save-error {
   margin: 6px 0 0;
-  font-family: "Outfit", sans-serif;
   font-size: 13px;
-  color: #888888;
+  color: var(--text-secondary);
 }
 
 .album-divider {
   border: none;
-  border-top: 1px solid #242424;
+  border-top: 1px solid var(--border-strong);
   margin: 4px 0 8px 0;
 }
 
@@ -196,11 +189,11 @@
 }
 
 .track-row:hover {
-  background-color: #202020;
+  background-color: var(--bg-surface);
 }
 
 .track-row.active {
-  background-color: rgba(253, 89, 202, 0.08);
+  background-color: var(--accent-surface-subtle);
 }
 
 .track-number-col {
@@ -208,15 +201,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  font-family: "Outfit", sans-serif;
   font-size: 15px;
-  color: #888888;
+  color: var(--text-secondary);
 }
 
 .track-play-btn {
   background: transparent;
   border: none;
-  color: #ffffff;
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -227,7 +219,7 @@
 
 .track-play-btn:hover {
   transform: scale(1.15);
-  color: #fd59ca;
+  color: var(--accent-primary);
 }
 
 .track-index {
@@ -243,10 +235,9 @@
 }
 
 .track-title {
-  font-family: "Outfit", sans-serif;
   font-size: 16px;
   font-weight: 500;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -254,14 +245,13 @@
 }
 
 .track-title.highlight {
-  color: #fd59ca;
+  color: var(--accent-primary);
   font-weight: 600;
 }
 
 .track-artist {
-  font-family: "Outfit", sans-serif;
   font-size: 13px;
-  color: #888888;
+  color: var(--text-secondary);
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -275,9 +265,9 @@
 }
 
 .track-fav-btn {
-  background: #20202080;
+  background: var(--bg-control);
   border: none;
-  color: #888888;
+  color: var(--icon-default);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -292,31 +282,30 @@
 }
 
 .track-fav-btn:hover {
-  color: #ffffff;
-  background: #202020cc;
+  color: var(--text-primary);
+  background: var(--bg-control-hover);
   transform: scale(1.05);
 }
 
 .track-fav-btn.favorited {
-  color: #fd59ca;
+  color: var(--accent-primary);
 }
 
 .track-duration {
-  font-family: "Outfit", sans-serif;
   font-weight: 500;
   font-size: 16px;
   line-height: 100%;
   letter-spacing: 0%;
-  color: #ffffff;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   min-width: 40px;
   text-align: right;
 }
 
 .track-more-btn {
-  background: #20202080;
+  background: var(--bg-control);
   border: none;
-  color: #888888;
+  color: var(--icon-default);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -331,8 +320,8 @@
 }
 
 .track-more-btn:hover {
-  color: #ffffff;
-  background: #202020cc;
+  color: var(--text-primary);
+  background: var(--bg-control-hover);
   transform: scale(1.05);
 }
 
@@ -357,17 +346,17 @@
   gap: 8px;
   padding: 16px 16px 8px;
   margin-top: 8px;
-  border-bottom: 1px solid #2a2a2a;
-  font-family: "Outfit", sans-serif;
+  border-bottom: 1px solid var(--border-strong);
   font-size: 13px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #888888;
+  color: var(--text-primary);
 }
 
 .track-row-unplayable {
   cursor: default;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .track-row-unplayable:hover {
@@ -379,9 +368,9 @@
 }
 
 .track-server-download-btn {
-  background: #202020;
-  border: 1px solid #2a2a2a;
-  color: #ffffff;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -389,11 +378,14 @@
   height: 36px;
   border-radius: 50%;
   cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
 }
 
 .track-server-download-btn:hover:not(:disabled) {
-  color: #fd59ca;
-  border-color: #fd59ca;
+  color: var(--accent-primary);
+  border-color: var(--accent-primary);
 }
 
 .track-server-download-btn:disabled {
@@ -405,14 +397,5 @@
 }
 
 .spin {
-  animation: albumSpin 0.8s linear infinite;
-}
-
-@keyframes albumSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+  animation: spin 0.8s linear infinite;
 }

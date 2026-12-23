@@ -1,7 +1,5 @@
-@import "../../style/theme.css";
-
 .main-content {
-  color: var(--color-primary-text);
+  color: var(--text-primary);
   display: flex;
   gap: 20px;
   height: calc(100vh - (var(--header-height, 76px) + var(--player-height, 92px)));

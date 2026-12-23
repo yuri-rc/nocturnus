@@ -2,8 +2,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  color: var(--text-primary);
   font-weight: 700;
   user-select: none;
   flex-shrink: 0;
@@ -36,5 +35,5 @@
 }
 
 .profile-avatar--active {
-  border: 2px solid #fd59ca;
+  border: 2px solid var(--accent-primary);
 }

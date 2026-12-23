@@ -1,7 +1,7 @@
 .nocturnus-input-root {
   display: flex;
   align-items: center;
-  background: #202020;
+  background: var(--bg-surface);
   border: none;
   border-radius: 9999px;
   box-sizing: border-box;
@@ -15,12 +15,12 @@
 }
 
 .nocturnus-input-root:hover:not(.nocturnus-input-disabled) {
-  background: #262626;
+  background: var(--bg-surface-hover);
 }
 
 .nocturnus-input-root:focus-within:not(.nocturnus-input-disabled) {
-  background: #202020;
-  box-shadow: 0 0 0 1px rgba(253, 89, 202, 0.4);
+  background: var(--bg-surface);
+  box-shadow: 0 0 0 1px var(--border-accent);
 }
 
 .nocturnus-input-root.nocturnus-input-disabled {
@@ -55,7 +55,7 @@
 
 /* Slots */
 .nocturnus-input-icon {
-  color: #ffffff;
+  color: var(--text-primary);
   flex-shrink: 0;
 }
 
@@ -67,8 +67,7 @@
   background: transparent;
   border: none;
   outline: none;
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  color: var(--text-primary);
   font-size: 15px;
   font-weight: 400;
 }
@@ -83,14 +82,14 @@
 
 .nocturnus-input-field::placeholder,
 .nocturnus-input-textarea::placeholder {
-  color: #999999;
+  color: var(--text-secondary);
   font-weight: 400;
 }
 
 .nocturnus-input-clear {
   background: transparent;
   border: none;
-  color: #888888;
+  color: var(--text-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -102,5 +101,5 @@
 }
 
 .nocturnus-input-clear:hover {
-  color: #ffffff;
+  color: var(--text-primary);
 }

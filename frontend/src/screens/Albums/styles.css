@@ -1,5 +1,5 @@
 .albums {
-  overflow: scroll;
+  overflow-y: auto;
   overflow-x: hidden;
   width: 100%;
   gap: 24px;
@@ -9,7 +9,7 @@
   .content-items {
     display: flex;
     gap: 8px;
-    overflow-x: scroll;
+    overflow-x: auto;
     min-height: fit-content;
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -19,13 +19,14 @@
     padding: 8px;
     cursor: pointer;
     border-radius: 16px;
-    color: var(--color-primary-text);
+    color: var(--text-primary);
+    transition: background-color var(--duration-fast) var(--ease-standard);
     text-align: start;
     font-weight: 600;
     max-width: 261px;
 
     &:hover {
-      background-color: #202020;
+      background-color: var(--bg-surface);
     }
 
     img {
@@ -34,7 +35,7 @@
     }
 
     :last-child {
-      color: var(--color-secondary-text);
+      color: var(--text-secondary);
       margin-top: 4px;
 
       :hover {
@@ -53,16 +54,14 @@
 
 .library-empty-title {
   margin: 0;
-  font-family: "Outfit", sans-serif;
   font-size: 16px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .library-empty-subtitle {
   margin: 0;
-  font-family: "Outfit", sans-serif;
   font-size: 14px;
   font-weight: 400;
-  color: #888888;
+  color: var(--text-secondary);
 }

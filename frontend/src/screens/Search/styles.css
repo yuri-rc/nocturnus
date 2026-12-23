@@ -1,42 +1,53 @@
-@import "../../style/theme.css";
-
 .search {
-  overflow: scroll;
+  overflow-y: auto;
   overflow-x: hidden;
   width: 100%;
+  min-width: 0;
   gap: 24px;
   display: flex;
   flex-direction: column;
   padding-right: 32px;
+  padding-bottom: 24px;
 
   .search-hint {
-    color: var(--color-secondary-text);
+    color: var(--text-secondary);
   }
 
   .search-error {
-    color: #ff6b6b;
+    color: var(--text-primary);
   }
 
   .search-section {
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-
-  h1 {
-    font-size: 22px;
-    color: var(--color-primary-text);
-    margin: 8px 0 0;
+    min-width: 0;
   }
 
   .content-items {
     display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
     gap: 8px;
-    overflow-x: scroll;
-    flex-wrap: wrap;
+    overflow-x: auto;
+    overflow-y: hidden;
     min-height: fit-content;
     -ms-overflow-style: none;
     scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    > * {
+      flex-shrink: 0;
+    }
+  }
+
+  h1 {
+    font-size: var(--text-xl);
+    color: var(--text-primary);
+    margin: 8px 0 0;
   }
 
   .search-cover-wrapper {
@@ -56,51 +67,50 @@
     bottom: 10px;
     width: 38px;
     height: 38px;
-    border-radius: 50%;
+    border-radius: var(--radius-pill);
     border: none;
-    background: rgba(0, 0, 0, 0.72);
-    color: var(--color-primary-text);
+    background: var(--bg-overlay);
+    color: var(--icon-default);
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 0;
     cursor: pointer;
-    transition: background-color 0.15s ease;
+    transition:
+      background-color var(--duration-fast) var(--ease-standard),
+      color var(--duration-fast) var(--ease-standard),
+      transform var(--duration-fast) var(--ease-standard);
 
     &:hover:not(:disabled) {
-      background: #2a2a2a;
+      background: var(--bg-surface-hover);
+      transform: scale(1.06);
     }
 
     &:focus-visible {
       outline: none;
-      box-shadow: 0 0 0 2px var(--color-primary);
+      box-shadow: 0 0 0 2px var(--accent-primary);
     }
 
     &.queued {
-      color: var(--color-secondary-text);
+      color: var(--icon-default);
       cursor: default;
     }
 
-    &.downloading {
-      color: var(--color-primary);
-      cursor: default;
-    }
-
+    &.downloading,
     &.downloaded {
-      color: var(--color-primary);
+      color: var(--icon-active);
+      cursor: default;
     }
 
     &:disabled:not(.queued):not(.downloading):not(.downloaded) {
       opacity: 0.5;
       cursor: default;
     }
-
-    .spin {
-      animation: searchSpin 0.8s linear infinite;
-    }
   }
 
   .search-item-external {
+    flex-shrink: 0;
+
     .nocturnus-card-cover,
     .nocturnus-card-cover-placeholder {
       opacity: 0.45;
@@ -108,38 +118,7 @@
     }
 
     .nocturnus-card-title {
-      color: #888888;
+      color: var(--text-muted);
     }
-  }
-
-  .nocturnus-card .actions {
-    display: flex;
-    gap: 6px;
-    margin-top: 8px;
-    flex-wrap: wrap;
-
-    button {
-      padding: 6px 10px;
-      border-radius: 8px;
-      border: 1px solid #333;
-      background: #181818;
-      color: var(--color-primary-text);
-      cursor: pointer;
-      font-size: 12px;
-
-      &:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-    }
-  }
-}
-
-@keyframes searchSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
   }
 }

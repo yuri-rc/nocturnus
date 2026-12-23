@@ -29,12 +29,6 @@ export default function Menu() {
       </ul>
       <h2>Biblioteca</h2>
       <ul>
-        <li>
-          <button>
-            <Ph.MusicNoteSimple size={20} weight="bold" />
-            <p>Músicas</p>
-          </button>
-        </li>
         <li className={isActive("/artists") ? "selected" : ""}>
           <button onClick={() => navigate("/artists")}>
             <Ph.MicrophoneStage size={20} weight="bold" />

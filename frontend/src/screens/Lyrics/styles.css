@@ -16,7 +16,7 @@
 
   .lyric-line {
     font-size: 20px;
-    color: #888;
+    color: var(--text-secondary);
     text-align: center;
     transition: all 0.3s ease;
     padding: 8px 16px;
@@ -24,16 +24,16 @@
 
   .lyric-line.active {
     font-size: 28px;
-    color: #fff;
+    color: var(--text-primary);
     font-weight: bold;
   }
 
   .lyric-line.passed {
-    color: #555;
+    color: var(--text-secondary);
   }
 
   .lyrics-empty {
-    color: #666;
+    color: var(--bg-scrollbar-thumb);
     font-size: 18px;
     align-self: center;
   }
@@ -42,9 +42,9 @@
     margin-top: 12px;
     padding: 10px 20px;
     border-radius: 999px;
-    border: 1px solid #fd59ca;
+    border: 1px solid var(--accent-primary);
     background: transparent;
-    color: #fd59ca;
+    color: var(--accent-primary);
     font-weight: 600;
     cursor: pointer;
 

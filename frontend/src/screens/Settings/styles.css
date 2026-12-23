@@ -10,10 +10,9 @@
 }
 
 .settings-header h1 {
-  font-family: "Outfit", sans-serif;
   font-size: 32px;
   font-weight: 700;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 8px 0 0 0;
 }
 
@@ -25,8 +24,7 @@
   background: transparent;
   border: none;
   border-radius: 8px;
-  color: #888888;
-  font-family: "Outfit", sans-serif;
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -34,16 +32,16 @@
 }
 
 .settings-back-btn:hover {
-  color: #ffffff;
-  background-color: #202020;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
 }
 
 .settings-hub-list {
   display: flex;
   flex-direction: column;
   border-radius: 12px;
-  background-color: #202020;
-  border: 1px solid #2a2a2a;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   overflow: hidden;
 }
 
@@ -55,7 +53,7 @@
   padding: 16px;
   background: transparent;
   border: none;
-  border-bottom: 1px solid #2a2a2a;
+  border-bottom: 1px solid var(--border-strong);
   text-align: left;
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -66,7 +64,7 @@
 }
 
 .settings-hub-row:hover {
-  background-color: #262626;
+  background-color: var(--bg-surface-hover);
 }
 
 .settings-hub-icon {
@@ -85,17 +83,15 @@
 }
 
 .settings-hub-title {
-  font-family: "Outfit", sans-serif;
   font-size: 16px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-primary);
 }
 
 .settings-hub-subtitle {
-  font-family: "Outfit", sans-serif;
   font-size: 13px;
   font-weight: 400;
-  color: #888888;
+  color: var(--text-secondary);
 }
 
 .settings-section {
@@ -112,26 +108,23 @@
 }
 
 .settings-section-head h2 {
-  font-family: "Outfit", sans-serif;
   font-size: 20px;
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-primary);
   margin: 0;
 }
 
 .settings-section-desc {
-  font-family: "Outfit", sans-serif;
   font-size: 14px;
   font-weight: 400;
-  color: #888888;
+  color: var(--text-secondary);
   margin: 0;
 }
 
 .settings-empty-state {
-  font-family: "Outfit", sans-serif;
   font-size: 14px;
   font-weight: 500;
-  color: #888888;
+  color: var(--text-secondary);
   margin: 8px 0 0 0;
 }
 
@@ -139,8 +132,8 @@
   display: flex;
   flex-direction: column;
   border-radius: 12px;
-  background-color: #202020;
-  border: 1px solid #2a2a2a;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
   overflow: hidden;
 }
 
@@ -150,7 +143,7 @@
   justify-content: space-between;
   gap: 16px;
   padding: 14px 16px;
-  border-bottom: 1px solid #2a2a2a;
+  border-bottom: 1px solid var(--border-strong);
 }
 
 .settings-blocked-row:last-child {
@@ -158,10 +151,9 @@
 }
 
 .settings-blocked-name {
-  font-family: "Outfit", sans-serif;
   font-size: 16px;
   font-weight: 400;
-  color: #ffffff;
+  color: var(--text-primary);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -172,10 +164,9 @@
   height: 36px;
   padding: 0 14px;
   border-radius: 8px;
-  background-color: #202020;
-  border: 1px solid #2a2a2a;
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -184,7 +175,7 @@
 }
 
 .settings-unblock-btn:hover:not(:disabled) {
-  background-color: #2a2a2a;
+  background-color: var(--bg-surface-hover);
 }
 
 .settings-unblock-btn:disabled {
@@ -198,8 +189,8 @@
   gap: 20px;
   padding: 20px;
   border-radius: 12px;
-  background-color: #202020;
-  border: 1px solid #2a2a2a;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
 }
 
 .settings-server-field {
@@ -209,22 +200,20 @@
 }
 
 .settings-server-label {
-  font-family: "Outfit", sans-serif;
   font-size: 13px;
   font-weight: 500;
-  color: #888888;
+  color: var(--text-secondary);
 }
 
 .settings-server-feedback {
   margin: 2px 0 0 2px;
-  font-family: "Outfit", sans-serif;
   font-size: 13px;
   font-weight: 400;
-  color: #888888;
+  color: var(--text-secondary);
 }
 
 .settings-server-feedback.ok {
-  color: #fd59ca;
+  color: var(--accent-primary);
 }
 
 .settings-server-actions {
@@ -239,9 +228,8 @@
   padding: 0 24px;
   border: none;
   border-radius: 22px;
-  background: linear-gradient(90deg, #fd59ca 0%, #9514d1 100%);
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -261,10 +249,9 @@
   height: 44px;
   padding: 0 20px;
   border-radius: 22px;
-  background-color: #202020;
-  border: 1px solid #2a2a2a;
-  color: #ffffff;
-  font-family: "Outfit", sans-serif;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
@@ -272,7 +259,7 @@
 }
 
 .settings-server-secondary-btn:hover:not(:disabled) {
-  background-color: #2a2a2a;
+  background-color: var(--bg-surface-hover);
 }
 
 .settings-server-secondary-btn:disabled {
@@ -286,8 +273,8 @@
   max-height: 240px;
   overflow-y: auto;
   border-radius: 10px;
-  background-color: #151515;
-  border: 1px solid #2a2a2a;
+  background-color: var(--bg-app);
+  border: 1px solid var(--border-strong);
 }
 
 .settings-releases-artist-row {
@@ -299,7 +286,7 @@
   padding: 11px 14px;
   background: transparent;
   border: none;
-  border-bottom: 1px solid #2a2a2a;
+  border-bottom: 1px solid var(--border-strong);
   text-align: left;
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -310,9 +297,9 @@
 }
 
 .settings-releases-artist-row:hover {
-  background-color: #202020;
+  background-color: var(--bg-surface);
 }
 
 .settings-releases-artist-row.selected {
-  background-color: #521a41;
+  background-color: var(--accent-surface);
 }

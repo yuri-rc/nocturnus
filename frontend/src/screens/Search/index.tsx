@@ -15,6 +15,7 @@ import {
   type DownloadSession,
 } from "../../api/client";
 import { Card } from "../../components/Card";
+import { HorizontalCarousel } from "../../components/HorizontalCarousel";
 import "./styles.css";
 
 const norm = (s?: string | null) =>
@@ -271,13 +272,17 @@ export function Search() {
         navigate(`/albums/${item.id}`);
       } else if (item.kind === "artist" && item.id) {
         navigate(`/artists/${item.id}`);
+      } else if (item.kind === "track" && item.id) {
+        playTrack(item.id);
       }
     };
 
     const isCardClickable =
       (!item.local && Boolean(externalTargetId)) ||
       (item.local &&
-        (item.kind === "album" || item.kind === "artist") &&
+        (item.kind === "album" ||
+          item.kind === "artist" ||
+          item.kind === "track") &&
         Boolean(item.id));
 
     const isDownloadDisabled =
@@ -298,10 +303,6 @@ export function Search() {
             : item.kind === "album"
               ? "Baixar álbum"
               : "Baixar faixa";
-
-    const hasLocalActions =
-      item.local &&
-      (item.kind === "track" || (item.kind === "album" && item.id));
 
     return (
       <div
@@ -332,15 +333,15 @@ export function Search() {
               }}
             >
               {isSubmitting ? (
-                <Ph.CircleNotch size={18} weight="bold" className="spin" />
+                <Ph.CircleNotch size={18} weight="bold" className="nocturnus-spin" />
               ) : status === "downloading" ? (
-                <Ph.Spinner size={18} weight="bold" className="spin" />
+                <Ph.Spinner size={18} weight="bold" className="nocturnus-spin" />
               ) : status === "queued" ? (
                 <Ph.Clock size={18} weight="bold" />
               ) : status === "downloaded" ? (
                 <Ph.Check size={18} weight="bold" />
               ) : (
-                <Ph.DownloadSimple size={18} weight="bold" />
+                <Ph.CloudArrowDown size={18} weight="bold" />
               )}
             </button>
           )}
@@ -348,25 +349,6 @@ export function Search() {
         <Card.Content align={isArtist ? "center" : "left"}>
           <Card.Title>{label}</Card.Title>
           <Card.Subtitle>{sub}</Card.Subtitle>
-          {hasLocalActions && (
-            <Card.Extra>
-              <div className="actions">
-                {item.kind === "track" && item.local && (
-                  <button onClick={() => playTrack(item.id)}>▶ Tocar</button>
-                )}
-                {item.kind === "album" && item.local && item.id && (
-                  <button onClick={() => navigate(`/albums/${item.id}`)}>
-                    Abrir álbum
-                  </button>
-                )}
-                {item.kind === "track" && item.local && item.albumId && (
-                  <button onClick={() => navigate(`/albums/${item.albumId}`)}>
-                    Abrir álbum
-                  </button>
-                )}
-              </div>
-            </Card.Extra>
-          )}
         </Card.Content>
         </Card>
       </div>
@@ -396,7 +378,7 @@ export function Search() {
             return (
               <div key="artists" className="search-section">
                 <h1>Artistas</h1>
-                <div className="content-items">{artists.map(renderCard)}</div>
+                <HorizontalCarousel>{artists.map(renderCard)}</HorizontalCarousel>
               </div>
             );
           }
@@ -404,7 +386,7 @@ export function Search() {
             return (
               <div key="albums" className="search-section">
                 <h1>Álbuns</h1>
-                <div className="content-items">{albums.map(renderCard)}</div>
+                <HorizontalCarousel>{albums.map(renderCard)}</HorizontalCarousel>
               </div>
             );
           }
@@ -412,7 +394,7 @@ export function Search() {
             return (
               <div key="tracks" className="search-section">
                 <h1>Músicas</h1>
-                <div className="content-items">{tracks.map(renderCard)}</div>
+                <HorizontalCarousel>{tracks.map(renderCard)}</HorizontalCarousel>
               </div>
             );
           }

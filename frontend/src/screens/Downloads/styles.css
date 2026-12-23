@@ -7,9 +7,8 @@
   flex-direction: column;
   gap: 16px;
   padding: 24px;
-  background: #151515;
+  background: var(--bg-app);
   box-sizing: border-box;
-  font-family: "Outfit", sans-serif;
 
   .dl-header {
     display: flex;
@@ -20,10 +19,9 @@
 
     h1 {
       margin: 0;
-      font-family: "Outfit", sans-serif;
       font-size: 24px;
       font-weight: 700;
-      color: #ffffff;
+      color: var(--text-primary);
     }
   }
 
@@ -37,29 +35,29 @@
     font-size: 13px;
 
     &.on {
-      background: #521a41;
-      border: 1px solid #fd59ca;
-      color: #ffffff;
+      background: var(--accent-surface);
+      border: 1px solid var(--accent-primary);
+      color: var(--text-primary);
     }
 
     &.off {
-      background: #202020;
-      border: 1px solid #2a2a2a;
-      color: #888888;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
     }
   }
 
   .spin {
-    animation: dl-spin 1s linear infinite;
+    animation: spin 1s linear infinite;
   }
 
   .dl-msg {
     margin: 0;
     padding: 10px 14px;
     border-radius: 8px;
-    background: #202020;
-    border: 1px solid #2a2a2a;
-    color: #ffffff;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    color: var(--text-primary);
     font-size: 13px;
     display: flex;
     align-items: center;
@@ -71,8 +69,9 @@
   .dl-msg-close {
     background: transparent;
     border: none;
-    color: #888888;
+    color: var(--icon-default);
     cursor: pointer;
+    transition: color var(--duration-fast) var(--ease-standard);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -80,7 +79,7 @@
     border-radius: 4px;
 
     &:hover {
-      color: #ffffff;
+      color: var(--text-primary);
     }
   }
 
@@ -93,7 +92,7 @@
 
   .dl-hint {
     margin: 0;
-    color: #888888;
+    color: var(--text-secondary);
     font-size: 14px;
   }
 
@@ -106,8 +105,8 @@
   }
 
   .dl-master {
-    background: #202020;
-    border: 1px solid #2a2a2a;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
     border-radius: 12px;
     overflow-y: auto;
     padding: 8px;
@@ -128,19 +127,18 @@
     text-align: left;
     width: 100%;
     box-sizing: border-box;
-    font-family: "Outfit", sans-serif;
     transition:
       background 0.15s,
       border-color 0.15s;
 
     &:hover:not(.active) {
-      background: #151515;
-      border-color: #2a2a2a;
+      background: var(--bg-app);
+      border-color: var(--border-strong);
     }
 
     &.active {
-      background: #521a41;
-      border-color: #fd59ca;
+      background: var(--accent-surface);
+      border-color: var(--accent-primary);
     }
   }
 
@@ -162,7 +160,7 @@
     margin: 0;
     font-size: 14px;
     font-weight: 600;
-    color: #ffffff;
+    color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -172,7 +170,7 @@
     margin: 0;
     font-size: 12px;
     font-weight: 400;
-    color: #888888;
+    color: var(--text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -188,14 +186,14 @@
   .dl-progress-track {
     width: 100%;
     height: 3px;
-    background: #2a2a2a;
+    background: var(--bg-surface-hover);
     border-radius: 999px;
     overflow: hidden;
   }
 
   .dl-progress-fill {
     height: 100%;
-    background: #fd59ca;
+    background: var(--accent-primary);
     border-radius: 999px;
     transition: width 0.2s ease;
   }
@@ -204,24 +202,24 @@
     margin: 0;
     font-size: 11px;
     font-weight: 500;
-    color: #888888;
+    color: var(--text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 
     .dl-count-running {
-      color: #fd59ca;
+      color: var(--accent-primary);
     }
 
     .dl-count-failed {
-      color: #ffffff;
+      color: var(--text-primary);
       font-weight: 600;
     }
   }
 
   .dl-detail {
-    background: #202020;
-    border: 1px solid #2a2a2a;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
     border-radius: 12px;
     display: flex;
     flex-direction: column;
@@ -230,7 +228,7 @@
   }
 
   .dl-detail-header {
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--border-strong);
     padding: 16px 20px;
     display: flex;
     align-items: center;
@@ -254,7 +252,7 @@
     margin: 0;
     font-size: 18px;
     font-weight: 700;
-    color: #ffffff;
+    color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -264,7 +262,7 @@
     margin: 2px 0 0;
     font-size: 13px;
     font-weight: 400;
-    color: #888888;
+    color: var(--text-secondary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -278,22 +276,22 @@
   }
 
   .dl-detail-badge {
-    background: #151515;
-    border: 1px solid #2a2a2a;
+    background: var(--bg-app);
+    border: 1px solid var(--border-strong);
     border-radius: 999px;
     padding: 4px 10px;
     font-size: 12px;
     font-weight: 500;
-    color: #888888;
+    color: var(--text-secondary);
 
     &.running {
-      border-color: #fd59ca;
-      color: #fd59ca;
+      border-color: var(--accent-primary);
+      color: var(--accent-primary);
     }
 
     &.failed {
-      border-color: #ffffff;
-      color: #ffffff;
+      border-color: var(--text-primary);
+      color: var(--text-primary);
     }
   }
 
@@ -308,7 +306,7 @@
     align-items: center;
     gap: 12px;
     padding: 12px 0;
-    border-bottom: 1px solid #2a2a2a;
+    border-bottom: 1px solid var(--border-strong);
 
     &:last-child {
       border-bottom: none;
@@ -331,7 +329,7 @@
       margin: 0;
       font-size: 14px;
       font-weight: 500;
-      color: #ffffff;
+      color: var(--text-primary);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -340,7 +338,7 @@
     .dl-track-sub {
       margin: 2px 0 0;
       font-size: 12px;
-      color: #888888;
+      color: var(--text-secondary);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -348,16 +346,16 @@
     }
 
     &.status-failed .dl-track-status-label {
-      color: #ffffff;
+      color: var(--text-primary);
       font-weight: 600;
     }
 
     &.status-running .dl-track-status-label {
-      color: #fd59ca;
+      color: var(--accent-primary);
     }
 
     .dl-track-error {
-      color: #888888;
+      color: var(--text-secondary);
       font-weight: 400;
     }
 
@@ -374,7 +372,7 @@
       background: transparent;
       border: none;
       border-radius: 50%;
-      color: #888888;
+      color: var(--icon-default);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -385,8 +383,8 @@
         background 0.15s;
 
       &:hover:not(:disabled) {
-        color: #ffffff;
-        background: #2a2a2a;
+        color: var(--text-primary);
+        background: var(--bg-surface-hover);
       }
 
       &:disabled {
@@ -400,11 +398,5 @@
 @media (max-width: 900px) {
   .downloads .dl-layout {
     grid-template-columns: 1fr;
-  }
-}
-
-@keyframes dl-spin {
-  to {
-    transform: rotate(360deg);
   }
 }

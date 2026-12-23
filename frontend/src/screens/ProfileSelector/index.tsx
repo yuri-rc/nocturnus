@@ -212,7 +212,7 @@ export function ProfileSelector() {
                     />
                     {isManaging && (
                       <div className="profile-delete-overlay">
-                        <Ph.Trash size={28} weight="bold" color="#ffffff" />
+                        <Ph.Trash size={28} weight="bold" color="var(--icon-default)" />
                       </div>
                     )}
                   </div>
@@ -283,13 +283,13 @@ export function ProfileSelector() {
                   setValidationError("");
                 }}
               >
-                <Ph.X size={20} weight="bold" color="#ffffff" />
+                <Ph.X size={20} weight="bold" color="var(--icon-default)" />
               </button>
             </div>
 
             <form onSubmit={handleCreateSubmit} className="profile-modal-form">
               <div className="profile-modal-preview">
-                <ProfileAvatar name={newName} color="#521A41" size="modal" />
+                <ProfileAvatar name={newName} color="var(--accent-surface)" size="modal" />
                 <p className="profile-modal-hint">
                   A cor do perfil é escolhida automaticamente.
                 </p>

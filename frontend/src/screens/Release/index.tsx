@@ -166,7 +166,7 @@ export function ReleaseComponent() {
           />
         ) : (
           <div className="album-cover-img release-cover-fallback">
-            <Ph.MusicNotesSimple size={48} color="#888888" />
+            <Ph.MusicNotesSimple size={48} color="var(--icon-muted)" />
           </div>
         )}
 
@@ -188,7 +188,7 @@ export function ReleaseComponent() {
               />
             ) : (
               <div className="album-artist-placeholder">
-                <Ph.User size={20} color="#888" />
+                <Ph.User size={20} color="var(--icon-muted)" />
               </div>
             )}
             <h2>{release.artistName}</h2>
@@ -293,11 +293,11 @@ export function ReleaseComponent() {
                   onClick={() => handleDownloadTrack(item)}
                 >
                   {isDone ? (
-                    <Ph.CheckCircle size={20} weight="bold" color="#fd59ca" />
+                    <Ph.CheckCircle size={20} weight="bold" color="var(--icon-active)" />
                   ) : isBusy ? (
-                    <Ph.Clock size={20} weight="bold" color="#888888" />
+                    <Ph.Clock size={20} weight="bold" color="var(--icon-muted)" />
                   ) : item.downloadStatus === "failed" ? (
-                    <Ph.WarningCircle size={20} weight="bold" color="#888888" />
+                    <Ph.WarningCircle size={20} weight="bold" color="var(--icon-muted)" />
                   ) : (
                     <Ph.DownloadSimple size={20} weight="bold" />
                   )}

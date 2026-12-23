@@ -170,7 +170,7 @@ export function Playlists() {
               ) : null}
 
               {item.isShared ? (
-                <p className="playlist-desc" style={{ color: "#888888" }}>
+                <p className="playlist-desc" style={{ color: "var(--text-secondary)" }}>
                   {item.userId === activeProfile?.id || !item.ownerName
                     ? "Compartilhada"
                     : `Compartilhada por ${item.ownerName}`}
