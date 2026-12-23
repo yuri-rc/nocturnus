@@ -144,15 +144,6 @@ export function ArtistFavorites() {
       <section className="playlist-component artist-favorites-screen">
         <div className="playlist-empty-tracks">
           <p>{error || "Artista não encontrado."}</p>
-          {artistId && (
-            <button
-              type="button"
-              className="artist-favorites-back-btn"
-              onClick={() => navigate(`/artists/${artistId}`)}
-            >
-              Voltar ao artista
-            </button>
-          )}
         </div>
       </section>
     );
@@ -173,12 +164,12 @@ export function ArtistFavorites() {
                 className="artist-favorites-cover-img"
               />
               <span className="artist-favorites-heart-badge" aria-hidden="true">
-                <Ph.Heart size={18} weight="fill" color="#fd59ca" />
+                <Ph.Heart size={18} weight="fill" style={{ color: "var(--icon-active)" }} />
               </span>
             </>
           ) : (
             <div className="artist-favorites-cover-fallback">
-              <Ph.Heart size={84} weight="fill" color="#fd59ca" />
+              <Ph.Heart size={84} weight="fill" style={{ color: "var(--icon-active)" }} />
             </div>
           )}
         </div>
@@ -267,13 +258,6 @@ export function ArtistFavorites() {
         {tracks.length === 0 ? (
           <div className="playlist-empty-tracks">
             <p>Você não tem músicas curtidas de {artist.name}.</p>
-            <button
-              type="button"
-              className="artist-favorites-back-btn"
-              onClick={() => navigate(`/artists/${artist.id}`)}
-            >
-              Voltar ao artista
-            </button>
           </div>
         ) : filteredTracks.length === 0 ? (
           <div className="playlist-empty-tracks">

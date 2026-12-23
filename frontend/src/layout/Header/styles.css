@@ -53,10 +53,9 @@
 }
 
 .external-switch-label {
-  font-family: "Outfit", sans-serif;
   font-size: 14px;
   font-weight: 500;
-  color: #ffffff;
+  color: var(--text-primary);
   white-space: nowrap;
 }
 
@@ -74,12 +73,12 @@
 }
 
 .external-toggle-switch.off {
-  background: #777777;
+  background: var(--text-secondary);
   justify-content: flex-start;
 }
 
 .external-toggle-switch.on {
-  background: linear-gradient(135deg, #fd59ca 0%, #9514d1 100%);
+  background: linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
   justify-content: flex-end;
 }
 
@@ -87,16 +86,16 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: #ffffff;
+  background: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  color: #333333;
+  box-shadow: var(--shadow-toast);
+  color: var(--bg-surface-active);
 }
 
 .external-toggle-switch.on .switch-knob {
-  color: #9514d1;
+  color: var(--accent-secondary);
 }
 
 /* Caixa de Pesquisa */
@@ -119,13 +118,13 @@
   justify-content: center;
   background: transparent;
   border: none;
-  color: #999999;
+  color: var(--icon-default);
   cursor: pointer;
   padding: 4px;
   border-radius: 4px;
-  transition: color 0.15s;
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
 .tb-btn:hover {
-  color: #ffffff;
+  color: var(--text-primary);
 }

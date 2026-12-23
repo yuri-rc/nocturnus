@@ -23,7 +23,7 @@ export function ProfileAvatar({
       className={`profile-avatar profile-avatar--${size} ${
         isActive ? "profile-avatar--active" : ""
       } ${className}`.trim()}
-      style={{ backgroundColor: color || "#521A41" }}
+      style={{ backgroundColor: color || "var(--accent-surface)" }}
       aria-hidden="true"
     >
       <span>{initial}</span>

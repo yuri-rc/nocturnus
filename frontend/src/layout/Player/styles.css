@@ -1,17 +1,15 @@
-@import "../../style/theme.css";
-
 .main-footer {
-  color: var(--color-primary-text);
+  color: var(--text-primary);
   display: flex;
   padding: 0 24px;
-  background-color: #1a1a1a;
+  background-color: var(--bg-sidebar);
   justify-content: space-between;
   height: var(--player-height, 92px);
   box-sizing: border-box;
   gap: 16px;
 
   img {
-    box-shadow: 0 4px 16px 2px #fd59ca26;
+    box-shadow: 0 4px 16px 2px var(--accent-surface-subtle);
     border-radius: 6px;
     width: 58px;
     height: 58px;
@@ -37,7 +35,7 @@
 
     p {
       font-size: 13px;
-      color: var(--color-secondary-text);
+      color: var(--text-secondary);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -68,16 +66,16 @@
     }
 
     .play-button-container {
-      background-color: var(--color-primary-text);
+      background-color: var(--text-primary);
       padding: 7px;
       border-radius: 100%;
 
       > svg {
-        color: #1a1a1a;
+        color: var(--bg-sidebar);
       }
 
       &:disabled {
-        background-color: var(--color-secondary-text);
+        background-color: var(--text-secondary);
       }
     }
 
@@ -151,14 +149,14 @@
   }
 
   .lyrics-button.active > svg {
-    color: var(--color-primary);
+    color: var(--accent-primary);
   }
 
   .queue-button.active > svg {
-    color: var(--color-primary);
+    color: var(--accent-primary);
   }
 
   .player-action.active > svg {
-    color: var(--color-primary);
+    color: var(--accent-primary);
   }
 }

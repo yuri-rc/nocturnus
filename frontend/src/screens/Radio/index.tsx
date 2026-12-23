@@ -196,28 +196,17 @@ export function RadioComponent() {
 
   return (
     <section className="playlist-component radio-screen">
-      <div className="radio-top-nav">
-        <button
-          type="button"
-          className="radio-back-btn"
-          onClick={() => navigate(`/artists/${artistId}`)}
-        >
-          <Ph.CaretLeft size={18} weight="bold" />
-          <span>{seedName}</span>
-        </button>
-      </div>
-
       <header className="playlist-header-area">
         <div className="radio-header-art">
           {seedCover ? (
             <img src={seedCover} alt={seedName} className="radio-header-art-img" />
           ) : (
             <div className="radio-header-art-fallback">
-              <Ph.Broadcast size={56} weight="bold" color="#fd59ca" />
+              <Ph.Broadcast size={56} weight="bold" style={{ color: "var(--icon-active)" }} />
             </div>
           )}
           <span className="radio-art-stamp">
-            <Ph.Broadcast size={14} weight="bold" color="#fd59ca" />
+            <Ph.Broadcast size={14} weight="bold" style={{ color: "var(--icon-active)" }} />
             RÁDIO
           </span>
         </div>
@@ -286,7 +275,7 @@ export function RadioComponent() {
       {isGenerating && radio && (
         <div className="radio-progress-banner">
           <div className="radio-progress-header">
-            <Ph.Broadcast size={18} weight="bold" color="#fd59ca" />
+            <Ph.Broadcast size={18} weight="bold" style={{ color: "var(--icon-active)" }} />
             <span>
               Gerando rádio • {radio.readyCount} de {radio.targetCount} faixas prontas
             </span>
@@ -308,7 +297,7 @@ export function RadioComponent() {
         </div>
       ) : isEmptyState ? (
         <div className="radio-empty-box">
-          <Ph.Broadcast size={40} weight="bold" color="#888888" />
+          <Ph.Broadcast size={40} weight="bold" style={{ color: "var(--icon-muted)" }} />
           <p className="radio-empty-text">Esta rádio ainda não foi gerada</p>
           <button
             type="button"
@@ -321,7 +310,7 @@ export function RadioComponent() {
         </div>
       ) : tracks.length === 0 ? (
         <div className="radio-empty-box">
-          <Ph.Broadcast size={40} weight="bold" color="#888888" />
+          <Ph.Broadcast size={40} weight="bold" style={{ color: "var(--icon-muted)" }} />
           <p className="radio-empty-text">
             {isGenerating
               ? "Preparando as primeiras faixas da rádio..."
@@ -347,7 +336,7 @@ export function RadioComponent() {
               >
                 <div className="radio-track-index">
                   {hoveredTrackId === track.id || isCurrent ? (
-                    <Ph.Play size={16} weight="fill" color={isCurrent ? "#fd59ca" : "#ffffff"} />
+                    <Ph.Play size={16} weight="fill" style={{ color: isCurrent ? "var(--icon-active)" : "var(--icon-default)" }} />
                   ) : (
                     <span>{idx + 1}</span>
                   )}
@@ -366,10 +355,6 @@ export function RadioComponent() {
                   <p className="radio-track-artist">{trackArtistName}</p>
                 </div>
 
-                <span className="radio-track-duration">
-                  {formatTrackDuration(track.duration)}
-                </span>
-
                 <button
                   type="button"
                   className={`radio-like-btn ${liked ? "liked" : ""}`}
@@ -382,9 +367,13 @@ export function RadioComponent() {
                   <Ph.Heart
                     size={18}
                     weight={liked ? "fill" : "bold"}
-                    color={liked ? "#fd59ca" : "#888888"}
+                    style={{ color: liked ? "var(--icon-active)" : "var(--icon-default)" }}
                   />
                 </button>
+
+                <span className="radio-track-duration">
+                  {formatTrackDuration(track.duration)}
+                </span>
 
                 <DropdownMenu>
                   <DropdownMenu.Trigger>
@@ -393,7 +382,7 @@ export function RadioComponent() {
                       className="radio-more-btn"
                       title="Mais opções"
                     >
-                      <Ph.DotsThree size={20} weight="bold" color="#ffffff" />
+                      <Ph.DotsThree size={20} weight="bold" style={{ color: "var(--icon-default)" }} />
                     </button>
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Content align="right">

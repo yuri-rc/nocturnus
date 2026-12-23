@@ -139,17 +139,6 @@ export function DiscoverWeeklyComponent() {
 
   return (
     <section className="playlist-component radio-screen discover-weekly-screen">
-      <div className="radio-top-nav">
-        <button
-          type="button"
-          className="radio-back-btn"
-          onClick={() => navigate("/")}
-        >
-          <Ph.CaretLeft size={18} weight="bold" />
-          <span>Início</span>
-        </button>
-      </div>
-
       <header className="playlist-header-area">
         <div className="discover-weekly-header-art">
           {hasMosaic ? (
@@ -171,7 +160,7 @@ export function DiscoverWeeklyComponent() {
             />
           ) : (
             <div className="radio-header-art-fallback">
-              <Ph.Broadcast size={56} weight="bold" color="#888888" />
+              <Ph.Broadcast size={56} weight="bold" style={{ color: "var(--icon-muted)" }} />
             </div>
           )}
         </div>
@@ -233,7 +222,7 @@ export function DiscoverWeeklyComponent() {
       {isGenerating && discovery && (
         <div className="radio-progress-banner">
           <div className="radio-progress-header">
-            <Ph.Broadcast size={18} weight="bold" color="#fd59ca" />
+            <Ph.Broadcast size={18} weight="bold" style={{ color: "var(--icon-active)" }} />
             <span>
               Preparando novidades • {discovery.readyCount}/
               {discovery.targetCount} prontas
@@ -256,7 +245,7 @@ export function DiscoverWeeklyComponent() {
         </div>
       ) : !discovery ? (
         <div className="radio-empty-box">
-          <Ph.Broadcast size={40} weight="bold" color="#888888" />
+          <Ph.Broadcast size={40} weight="bold" style={{ color: "var(--icon-muted)" }} />
           <p className="radio-empty-text">
             Sua primeira Descobertas da Semana será preparada automaticamente na
             próxima segunda-feira.
@@ -264,7 +253,7 @@ export function DiscoverWeeklyComponent() {
         </div>
       ) : tracks.length === 0 ? (
         <div className="radio-empty-box">
-          <Ph.Broadcast size={40} weight="bold" color="#888888" />
+          <Ph.Broadcast size={40} weight="bold" style={{ color: "var(--icon-muted)" }} />
           <p className="radio-empty-text">
             {isGenerating
               ? "Preparando as primeiras faixas da semana..."
@@ -291,7 +280,7 @@ export function DiscoverWeeklyComponent() {
                     <Ph.Play
                       size={16}
                       weight="fill"
-                      color={isCurrent ? "#fd59ca" : "#ffffff"}
+                      style={{ color: isCurrent ? "var(--icon-active)" : "var(--icon-default)" }}
                     />
                   ) : (
                     <span>{idx + 1}</span>
@@ -311,10 +300,6 @@ export function DiscoverWeeklyComponent() {
                   <p className="radio-track-artist">{trackArtistName}</p>
                 </div>
 
-                <span className="radio-track-duration">
-                  {formatTrackDuration(track.duration)}
-                </span>
-
                 <button
                   type="button"
                   className={`radio-like-btn ${liked ? "liked" : ""}`}
@@ -329,9 +314,13 @@ export function DiscoverWeeklyComponent() {
                   <Ph.Heart
                     size={18}
                     weight={liked ? "fill" : "bold"}
-                    color={liked ? "#fd59ca" : "#888888"}
+                    style={{ color: liked ? "var(--icon-active)" : "var(--icon-default)" }}
                   />
                 </button>
+
+                <span className="radio-track-duration">
+                  {formatTrackDuration(track.duration)}
+                </span>
 
                 <DropdownMenu>
                   <DropdownMenu.Trigger>
@@ -340,7 +329,7 @@ export function DiscoverWeeklyComponent() {
                       className="radio-more-btn"
                       title="Mais opções"
                     >
-                      <Ph.DotsThree size={20} weight="bold" color="#ffffff" />
+                      <Ph.DotsThree size={20} weight="bold" style={{ color: "var(--icon-default)" }} />
                     </button>
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Content align="right">

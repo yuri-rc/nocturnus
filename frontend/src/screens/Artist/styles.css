@@ -1,5 +1,5 @@
 .artist-detail {
-  overflow: scroll;
+  overflow-y: auto;
   overflow-x: hidden;
   width: 100%;
   display: flex;
@@ -30,12 +30,12 @@
       }
 
       &.following .artist-photo {
-        border-color: #fd59ca;
+        border-color: var(--accent-primary);
       }
 
       &.following .artist-follow-badge {
-        background-color: #521a41;
-        border-color: #fd59ca;
+        background-color: var(--accent-surface);
+        border-color: var(--accent-primary);
       }
     }
 
@@ -44,12 +44,12 @@
       height: 160px;
       border-radius: 50%;
       object-fit: cover;
-      border: 2px solid #ffffff;
+      border: 2px solid var(--text-primary);
       display: block;
       transition: border-color 0.15s ease;
 
       &.artist-photo--empty {
-        background-color: #999999;
+        background-color: var(--text-secondary);
         display: flex;
         align-items: center;
         justify-content: center;
@@ -69,8 +69,8 @@
       width: 32px;
       height: 32px;
       border-radius: 50%;
-      background-color: #151515;
-      border: 2px solid #ffffff;
+      background-color: var(--bg-app);
+      border: 2px solid var(--text-primary);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -80,7 +80,7 @@
     h1 {
       font-size: 32px;
       font-weight: 700;
-      color: var(--color-primary-text);
+      color: var(--text-primary);
       margin: 0;
     }
 
@@ -105,10 +105,9 @@
       height: 36px;
       padding: 0 14px;
       border-radius: 999px;
-      background-color: #202020;
-      border: 1px solid #2a2a2a;
-      color: #ffffff;
-      font-family: "Outfit", sans-serif;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
@@ -119,14 +118,13 @@
       }
 
       .spin {
-        animation: artistSyncSpin 0.8s linear infinite;
+        animation: spin 0.8s linear infinite;
       }
     }
 
     .artist-sync-releases-feedback {
-      font-family: "Outfit", sans-serif;
       font-size: 13px;
-      color: #888888;
+      color: var(--text-secondary);
     }
   }
 
@@ -134,8 +132,8 @@
     display: flex;
     align-items: center;
     gap: 14px;
-    background-color: #202020;
-    border: 1px solid #2a2a2a;
+    background-color: var(--bg-surface);
+    border: 1px solid var(--border-strong);
     border-radius: 12px;
     padding: 12px 16px;
     max-width: 480px;
@@ -143,8 +141,8 @@
     transition: background-color 0.15s ease, border-color 0.15s ease;
 
     &:hover {
-      background-color: #262626;
-      border-color: #3a3a3a;
+      background-color: var(--bg-surface-hover);
+      border-color: var(--bg-surface-active);
     }
   }
 
@@ -167,7 +165,7 @@
     width: 48px;
     height: 48px;
     border-radius: 50%;
-    background-color: #2a2a2a;
+    background-color: var(--bg-surface-hover);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -180,8 +178,8 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background-color: #521a41;
-    border: 2px solid #202020;
+    background-color: var(--accent-surface);
+    border: 2px solid var(--bg-surface);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -196,18 +194,16 @@
   }
 
   .artist-liked-title {
-    font-family: "Outfit", sans-serif;
     font-size: 16px;
     font-weight: 600;
-    color: #ffffff;
+    color: var(--text-primary);
     margin: 0;
   }
 
   .artist-liked-subtitle {
-    font-family: "Outfit", sans-serif;
     font-size: 13px;
     font-weight: 400;
-    color: #888888;
+    color: var(--text-secondary);
     margin: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -221,7 +217,7 @@
   .content-items {
     display: flex;
     gap: 8px;
-    overflow-x: scroll;
+    overflow-x: auto;
     min-height: fit-content;
     -ms-overflow-style: none;
     scrollbar-width: none;
@@ -231,13 +227,14 @@
     padding: 8px;
     cursor: pointer;
     border-radius: 16px;
-    color: var(--color-primary-text);
+    color: var(--text-primary);
+    transition: background-color var(--duration-fast) var(--ease-standard);
     text-align: start;
     font-weight: 600;
     max-width: 261px;
 
     &:hover {
-      background-color: #202020;
+      background-color: var(--bg-surface);
     }
 
     img {
@@ -247,7 +244,7 @@
     }
 
     :last-child {
-      color: var(--color-secondary-text);
+      color: var(--text-secondary);
       margin-top: 4px;
     }
   }
@@ -264,10 +261,9 @@
     pointer-events: none;
     padding: 3px 8px;
     border-radius: 6px;
-    background-color: #521a41;
-    border: 1px solid #fd59ca;
-    color: #ffffff;
-    font-family: "Outfit", sans-serif;
+    background-color: var(--accent-surface);
+    border: 1px solid var(--accent-primary);
+    color: var(--text-primary);
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.5px;
@@ -295,18 +291,17 @@
   .artist-filter-chip {
     padding: 6px 14px;
     border-radius: 999px;
-    border: 1px solid #2a2a2a;
-    background: #202020;
-    color: #ffffff;
-    font-family: "Outfit", sans-serif;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--text-primary);
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
 
     &.active {
-      background: #521a41;
-      border-color: #fd59ca;
-      color: #ffffff;
+      background: var(--accent-surface);
+      border-color: var(--accent-primary);
+      color: var(--text-primary);
     }
   }
 
@@ -323,32 +318,14 @@
     }
 
     .nocturnus-card-title {
-      color: #888888;
+      color: var(--text-secondary);
     }
   }
 
   .artist-load-more-sentinel {
     padding: 16px 0;
-    color: #888888;
+    color: var(--text-secondary); /* token-exception: passive loading text */
     font-size: 13px;
     text-align: center;
-  }
-}
-
-@keyframes artistSyncSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes artistSyncSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
   }
 }

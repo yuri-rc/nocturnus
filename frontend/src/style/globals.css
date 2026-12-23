@@ -2,6 +2,7 @@
 
 body {
   font-family: var(--font-sans);
+  color: var(--text-primary);
   background: linear-gradient(
     160deg,
     var(--bg-app) 60%,
@@ -27,6 +28,7 @@ select {
 
 button {
   background-color: transparent;
+  color: inherit;
   cursor: pointer;
 
   &:disabled {
@@ -49,7 +51,7 @@ main {
 }
 
 svg {
-  color: var(--icon-default);
+  color: inherit;
 }
 
 html,

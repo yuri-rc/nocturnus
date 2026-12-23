@@ -38,8 +38,8 @@ export function ProgressBar({
       className={`progress-bar ${className}`.trim()}
       style={{
         background: disabled
-          ? "#555555"
-          : `linear-gradient(90deg, var(--color-primary) ${pct}%, #BBBBBB ${pct}%)`,
+          ? "var(--text-secondary)"
+          : `linear-gradient(90deg, var(--color-primary) ${pct}%, var(--text-secondary) ${pct}%)`,
       }}
     />
   );

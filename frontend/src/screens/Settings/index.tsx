@@ -228,7 +228,7 @@ export function SettingsComponent() {
                 onClick={() => setSection("radio")}
               >
                 <span className="settings-hub-icon">
-                  <Ph.Broadcast size={22} weight="bold" color="#fd59ca" />
+                  <Ph.Broadcast size={22} weight="bold" style={{ color: "var(--icon-active)" }} />
                 </span>
                 <span className="settings-hub-texts">
                   <span className="settings-hub-title">
@@ -238,7 +238,7 @@ export function SettingsComponent() {
                     Artistas ocultos e preferências de mix
                   </span>
                 </span>
-                <Ph.CaretRight size={18} weight="bold" color="#ffffff" />
+                <Ph.CaretRight size={18} weight="bold" style={{ color: "var(--icon-default)" }} />
               </button>
 
               <button
@@ -251,7 +251,7 @@ export function SettingsComponent() {
                 }}
               >
                 <span className="settings-hub-icon">
-                  <Ph.Sparkle size={22} weight="bold" color="#fd59ca" />
+                  <Ph.Sparkle size={22} weight="bold" style={{ color: "var(--icon-active)" }} />
                 </span>
                 <span className="settings-hub-texts">
                   <span className="settings-hub-title">Radar de Lançamentos</span>
@@ -259,7 +259,7 @@ export function SettingsComponent() {
                     Atualização automática diária às 06:30
                   </span>
                 </span>
-                <Ph.CaretRight size={18} weight="bold" color="#ffffff" />
+                <Ph.CaretRight size={18} weight="bold" style={{ color: "var(--icon-default)" }} />
               </button>
 
               <button
@@ -273,7 +273,7 @@ export function SettingsComponent() {
                 }}
               >
                 <span className="settings-hub-icon">
-                  <Ph.Link size={22} weight="bold" color="#fd59ca" />
+                  <Ph.Link size={22} weight="bold" style={{ color: "var(--icon-active)" }} />
                 </span>
                 <span className="settings-hub-texts">
                   <span className="settings-hub-title">Servidor</span>
@@ -281,7 +281,7 @@ export function SettingsComponent() {
                     {currentServerUrl}
                   </span>
                 </span>
-                <Ph.CaretRight size={18} weight="bold" color="#ffffff" />
+                <Ph.CaretRight size={18} weight="bold" style={{ color: "var(--icon-default)" }} />
               </button>
             </div>
           </div>
@@ -352,7 +352,7 @@ export function SettingsComponent() {
                       >
                         <span className="settings-blocked-name">{a.name}</span>
                         {isSelected && (
-                          <Ph.Check size={16} weight="bold" color="#fd59ca" />
+                          <Ph.Check size={16} weight="bold" style={{ color: "var(--icon-active)" }} />
                         )}
                       </button>
                     );

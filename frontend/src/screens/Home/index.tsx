@@ -315,11 +315,11 @@ export function Home() {
               />
             ) : (
               <div className="discover-weekly-home-fallback">
-                <Ph.Broadcast size={22} weight="bold" color="#fd59ca" />
+                <Ph.Broadcast size={22} weight="bold" style={{ color: "var(--icon-active)" }} />
               </div>
             )}
             <span className="discover-weekly-home-badge" aria-hidden="true">
-              <Ph.Broadcast size={12} weight="bold" color="#fd59ca" />
+              <Ph.Broadcast size={12} weight="bold" style={{ color: "var(--icon-active)" }} />
             </span>
           </div>
 
@@ -336,7 +336,7 @@ export function Home() {
           <Ph.CaretRight
             size={18}
             weight="bold"
-            color="#ffffff"
+            style={{ color: "var(--icon-default)" }}
             className="discover-weekly-home-caret"
           />
         </div>
@@ -421,7 +421,7 @@ export function Home() {
             </>
           )}
           {loaded && !hasDiscover && (
-            <div style={{ color: "#888888", paddingTop: 24 }}>
+            <div style={{ color: "var(--text-secondary)", paddingTop: 24 }}>
               <p>Sua biblioteca ainda está vazia. Use a busca para começar.</p>
             </div>
           )}

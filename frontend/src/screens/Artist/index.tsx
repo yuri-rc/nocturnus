@@ -287,9 +287,9 @@ export function ArtistComponent() {
           )}
           <span className="artist-follow-badge" aria-hidden="true">
             {isFollowed ? (
-              <Ph.Check size={16} weight="bold" color="#fd59ca" />
+              <Ph.Check size={16} weight="bold" style={{ color: "var(--icon-active)" }} />
             ) : (
-              <Ph.Plus size={16} weight="bold" color="#ffffff" />
+              <Ph.Plus size={16} weight="bold" style={{ color: "var(--icon-default)" }} />
             )}
           </span>
         </button>
@@ -306,7 +306,7 @@ export function ArtistComponent() {
                 <Ph.ArrowsClockwise
                   size={16}
                   weight="bold"
-                  color="#ffffff"
+                  style={{ color: "var(--icon-default)" }}
                   className={syncingReleases ? "spin" : ""}
                 />
                 <span>
@@ -324,7 +324,7 @@ export function ArtistComponent() {
                 <Ph.ArrowsClockwise
                   size={16}
                   weight="bold"
-                  color="#ffffff"
+                  style={{ color: "var(--icon-default)" }}
                   className={refreshingCatalog ? "spin" : ""}
                 />
                 <span>
@@ -362,11 +362,11 @@ export function ArtistComponent() {
               />
             ) : (
               <div className="artist-liked-avatar-fallback">
-                <Ph.MusicNoteSimple size={20} weight="bold" color="#888888" />
+                <Ph.MusicNoteSimple size={20} weight="bold" style={{ color: "var(--icon-muted)" }} />
               </div>
             )}
             <span className="artist-liked-badge" aria-hidden="true">
-              <Ph.Heart size={11} weight="fill" color="#fd59ca" />
+              <Ph.Heart size={11} weight="fill" style={{ color: "var(--icon-active)" }} />
             </span>
           </div>
           <div className="artist-liked-texts">
@@ -379,7 +379,7 @@ export function ArtistComponent() {
           <Ph.CaretRight
             size={20}
             weight="bold"
-            color="#ffffff"
+            style={{ color: "var(--icon-default)" }}
             className="artist-liked-caret"
           />
         </div>
@@ -404,7 +404,7 @@ export function ArtistComponent() {
                 </Card.Content>
               </Card>
               <span className="artist-release-badge artist-radio-pill">
-                <Ph.Broadcast size={11} weight="bold" color="#fd59ca" />
+                <Ph.Broadcast size={11} weight="bold" style={{ color: "var(--icon-active)" }} />
                 RÁDIO
               </span>
             </div>
