@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import { Route, Routes } from "react-router-dom";
+import { useScrollRestoration } from "../../hooks/useScrollRestoration";
 import { Home } from "../../screens/Home";
 import { AlbumsComponent } from "../../screens/Albums";
 import { AlbumComponent } from "../../screens/Album";
@@ -20,8 +22,11 @@ import Menu from "../Menu";
 import "./styles.css";
 
 export function MainContent() {
+  const contentRef = useRef<HTMLDivElement>(null);
+  useScrollRestoration(contentRef);
+
   return (
-    <div className="main-content">
+    <div ref={contentRef} className="main-content">
       <Menu />
       <Routes>
         <Route index element={<Home />} />
