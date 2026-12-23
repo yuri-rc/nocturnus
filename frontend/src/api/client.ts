@@ -368,7 +368,10 @@ export function mapTrack(
     previewUrl: t.preview_url ?? null,
     createdAt: t.created_at || "",
     formattedDuration: formatDuration(t.duration),
-    coverPath: coverUrl(t.cover_path, { trackId: t.id }),
+    coverPath: coverUrl(t.cover_path || t.album_cover, {
+      trackId: t.id,
+      albumId: t.album_id,
+    }),
     album: {
       id: t.album_id || "",
       title: ctx.albumTitle,
@@ -1063,6 +1066,7 @@ function mapSearchResults(group: any, local: boolean): SearchItem[] {
 
 export async function downloadAlbum(externalId: string) {
   const { data } = await http.post("/api/downloads/album", { externalId });
+  invalidateDomains("library");
   return data;
 }
 
@@ -1070,6 +1074,7 @@ export async function downloadMissingAlbumTracks(idOrExternalId: string) {
   const { data } = await http.post(
     `/api/albums/${encodeURIComponent(idOrExternalId)}/download-missing`,
   );
+  invalidateDomains("library");
   return data;
 }
 
@@ -1084,6 +1089,7 @@ export async function downloadExternalAlbum(params: {
   const { data } = await http.post("/api/downloads/album", {
     query: { album: params.title, artist: params.artist },
   });
+  invalidateDomains("library");
   return data;
 }
 
@@ -1093,8 +1099,15 @@ export async function downloadTrack(query: {
   album?: string;
   isrc?: string;
   duration?: number;
+  externalAlbumId?: string;
+  externalId?: string;
+  trackNumber?: number;
+  discNumber?: number;
+  year?: number;
+  albumCoverUrl?: string;
 }) {
   const { data } = await http.post("/api/downloads", { type: "track", query });
+  invalidateDomains("library");
   return data;
 }
 
@@ -1551,6 +1564,7 @@ export async function downloadLibraryTrack(trackId: string): Promise<any> {
   const { data } = await http.post(
     `/api/tracks/${encodeURIComponent(trackId)}/download`,
   );
+  invalidateDomains("library");
   return data;
 }
 

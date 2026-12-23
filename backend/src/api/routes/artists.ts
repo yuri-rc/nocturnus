@@ -349,9 +349,10 @@ export async function artistRoutes(app: FastifyInstance) {
     const tracks = db
       .prepare(
         `SELECT t.*,
+                COALESCE(t.cover_path, al.cover_path, ca.image) AS cover_path,
                 al.title AS album_title,
                 al.year AS album_year,
-                al.cover_path AS album_cover,
+                COALESCE(al.cover_path, ca.image) AS album_cover,
                 al.artist_id AS artist_id,
                 COALESCE(t.artist_name, ar.name) AS artist_name,
                 ar.cover_path AS artist_cover,
@@ -359,10 +360,10 @@ export async function artistRoutes(app: FastifyInstance) {
          FROM tracks t
          JOIN favorites f ON f.track_id = t.id
          JOIN albums al ON al.id = t.album_id
+         LEFT JOIN catalog_albums ca ON ca.external_id = al.external_id
          LEFT JOIN artists ar ON ar.id = al.artist_id
          WHERE f.user_id = ?
            AND al.artist_id = ?
-           AND t.file_path IS NOT NULL
          ORDER BY COALESCE(al.year, 0) DESC,
                   al.title COLLATE NOCASE ASC,
                   COALESCE(t.track_number, 9999) ASC,

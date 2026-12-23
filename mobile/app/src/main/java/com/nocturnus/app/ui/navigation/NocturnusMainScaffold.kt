@@ -635,7 +635,7 @@ fun NocturnusMainScaffold(
                                 year = target.album.year,
                                 remoteCoverUrl = ApiClient.coverUrl(target.album.coverPath, albumId = target.album.id),
                             ),
-                            tracks = target.tracks,
+                            tracks = target.tracks.filter { it.isPlayable },
                         )
                         showFeedback("Baixando álbum \"${target.album.title}\"")
                     }
@@ -648,7 +648,7 @@ fun NocturnusMainScaffold(
                                 title = "Músicas curtidas",
                                 subtitle = "${target.tracks.size} músicas",
                             ),
-                            tracks = target.tracks,
+                            tracks = target.tracks.filter { it.isPlayable },
                         )
                         showFeedback("Baixando Músicas curtidas")
                     }
@@ -665,7 +665,7 @@ fun NocturnusMainScaffold(
                                 artistCoverUrl = target.artist.coverPath,
                                 remoteCoverUrl = target.artist.coverPath,
                             ),
-                            tracks = target.tracks,
+                            tracks = target.tracks.filter { it.isPlayable },
                         )
                         showFeedback("Baixando curtidas de \"${target.artist.name}\"")
                     }
@@ -978,7 +978,7 @@ fun NocturnusMainScaffold(
                                         year = target.album.year,
                                         remoteCoverUrl = ApiClient.coverUrl(target.album.coverPath, albumId = target.album.id),
                                     ),
-                                    tracks = target.tracks,
+                                    tracks = target.tracks.filter { it.isPlayable },
                                 )
                                 showFeedback("Baixando álbum \"${target.album.title}\"")
                             }
@@ -991,7 +991,7 @@ fun NocturnusMainScaffold(
                                         title = "Músicas curtidas",
                                         subtitle = "${target.tracks.size} músicas",
                                     ),
-                                    tracks = target.tracks,
+                                    tracks = target.tracks.filter { it.isPlayable },
                                 )
                                 showFeedback("Baixando Músicas curtidas")
                             }
@@ -1008,7 +1008,7 @@ fun NocturnusMainScaffold(
                                         artistCoverUrl = target.artist.coverPath,
                                         remoteCoverUrl = target.artist.coverPath,
                                     ),
-                                    tracks = target.tracks,
+                                    tracks = target.tracks.filter { it.isPlayable },
                                 )
                                 showFeedback("Baixando curtidas de \"${target.artist.name}\"")
                             }

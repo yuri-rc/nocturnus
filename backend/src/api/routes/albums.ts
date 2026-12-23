@@ -13,6 +13,7 @@ import {
   resolveAlbumRef,
 } from "../../core/services/catalogIdentityService.js";
 import { getPersistentAlbumCatalog } from "../../core/services/persistentCatalogService.js";
+import { materializeAlbumForDownload } from "../../core/services/albumMaterializationService.js";
 import { upsertTrackJob } from "./downloads.js";
 
 function getAlbumJobStatusMaps(db: ReturnType<typeof getDb>) {
@@ -68,13 +69,15 @@ export async function albumRoutes(app: FastifyInstance) {
       lim = Math.min(parseInt(limit) || 20, 1000),
       off = parseInt(offset) || 0;
     let sql = `SELECT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
+       COALESCE(al.cover_path, ca.image) AS cover_path, ca.image AS image,
        1 AS is_saved, usa.created_at AS saved_at,
        (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
        (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NOT NULL) AS downloaded_tracks,
        MAX(1, (SELECT COUNT(DISTINCT COALESCE(t.disc_number, 1)) FROM tracks t WHERE t.album_id = al.id)) AS disc_count
        FROM albums al
        JOIN user_saved_albums usa ON usa.album_id = al.id AND usa.user_id = ?
-       LEFT JOIN artists ar ON ar.id = al.artist_id`;
+       LEFT JOIN artists ar ON ar.id = al.artist_id
+       LEFT JOIN catalog_albums ca ON ca.external_id = al.external_id`;
     let cs = `SELECT COUNT(*) as total
        FROM albums al
        JOIN user_saved_albums usa ON usa.album_id = al.id AND usa.user_id = ?`;
@@ -353,33 +356,64 @@ export async function albumRoutes(app: FastifyInstance) {
       jobStatusByKey,
     });
 
-    const missingTracks = unifiedTracks.filter(
-      (t) =>
-        !t.is_downloaded &&
-        !t.file_path &&
-        t.download_status !== "queued" &&
-        t.download_status !== "downloading",
-    );
-
-    const jobs = missingTracks.map((t) =>
-      upsertTrackJob(uid(req), {
-        artist: artistName,
-        trackArtist: t.artist_name || artistName,
+    const materialized = materializeAlbumForDownload(db, {
+      externalAlbumId: resolved.externalId || undefined,
+      localAlbumId: resolved.localAlbumId || undefined,
+      artistName,
+      artistExternalId: catalog?.album.artistExternalId || undefined,
+      artistImageUrl: catalog?.album.artistImage || undefined,
+      albumTitle,
+      year: resolved.albumRow?.year ?? catalog?.album.year ?? undefined,
+      albumCoverUrl: catalog?.album.image || undefined,
+      tracks: unifiedTracks.map((t) => ({
         title: t.title,
-        album: albumTitle,
+        artist: t.artist_name || artistName,
+        duration: t.duration || undefined,
         isrc: t.isrc || undefined,
         externalId: t.external_track_id || undefined,
-        externalAlbumId: resolved.externalId || undefined,
-        duration: t.duration || undefined,
         trackNumber: t.track_number,
         discNumber: t.disc_number,
-        year: resolved.albumRow?.year ?? catalog?.album.year ?? undefined,
-        artistImageUrl: catalog?.album.artistImage || undefined,
-        albumCoverUrl: catalog?.album.image || undefined,
-      }),
+      })),
+    });
+
+    const missingPairs = unifiedTracks
+      .map((t, idx) => ({ track: t, ref: materialized.tracks[idx] }))
+      .filter(
+        ({ track: t }) =>
+          !t.is_downloaded &&
+          !t.file_path &&
+          t.download_status !== "queued" &&
+          t.download_status !== "downloading",
+      );
+
+    const jobs = missingPairs.map(({ track: t, ref }) =>
+      upsertTrackJob(
+        uid(req),
+        {
+          artist: artistName,
+          trackArtist: t.artist_name || artistName,
+          title: t.title,
+          album: albumTitle,
+          isrc: t.isrc || undefined,
+          externalId: t.external_track_id || undefined,
+          externalAlbumId: resolved.externalId || undefined,
+          duration: t.duration || undefined,
+          trackNumber: t.track_number,
+          discNumber: t.disc_number,
+          year: resolved.albumRow?.year ?? catalog?.album.year ?? undefined,
+          artistImageUrl: catalog?.album.artistImage || undefined,
+          albumCoverUrl: catalog?.album.image || undefined,
+        },
+        {
+          targetTrackId: ref?.localTrackId,
+          targetAlbumId: materialized.albumId,
+        },
+      ),
     );
 
     return rep.code(201).send({
+      localAlbumId: materialized.albumId,
+      albumId: materialized.albumId,
       jobsCreated: jobs.length,
       jobs,
     });
@@ -387,8 +421,11 @@ export async function albumRoutes(app: FastifyInstance) {
 
   app.delete("/:id", async (req, rep) => {
     const { id } = req.params as any;
+    const db = getDb();
+    const resolved = resolveAlbumRef(db, id);
+    const targetId = resolved.localAlbumId || id;
     try {
-      await deleteAlbum(id);
+      await deleteAlbum(targetId);
       return rep
         .code(200)
         .send({ success: true, message: "Album deleted successfully" });

@@ -8,11 +8,28 @@ import {
 } from "../../core/services/jobQueueService.js";
 import {
   searchAlbum,
-  getAlbumTracks,
   getExternalAlbumCatalog,
 } from "../../infrastructure/providers/index.js";
+import {
+  materializeAlbumForDownload,
+  materializeSingleTrackForDownload,
+} from "../../core/services/albumMaterializationService.js";
 
-function findActiveTrackJob(db: any, userId: string, query: any): any {
+function findActiveTrackJob(
+  db: any,
+  userId: string,
+  query: any,
+  targetTrackId?: string,
+): any {
+  const cleanTargetId = targetTrackId ? String(targetTrackId).trim() : "";
+  if (cleanTargetId) {
+    const byTarget = db
+      .prepare(
+        "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND json_extract(payload,'$.targetTrackId') = ?",
+      )
+      .get(userId, cleanTargetId);
+    if (byTarget) return byTarget;
+  }
   const isrc = query?.isrc ? String(query.isrc).trim() : "";
   if (isrc) {
     const byIsrc = db
@@ -39,13 +56,20 @@ function findActiveTrackJob(db: any, userId: string, query: any): any {
 export function upsertTrackJob(
   userId: string,
   query: any,
-  extra: { sourceUrl?: string; releaseId?: string } = {},
+  extra: {
+    sourceUrl?: string;
+    releaseId?: string;
+    targetTrackId?: string;
+    targetAlbumId?: string;
+  } = {},
 ): any {
   const db = getDb();
-  const existing = findActiveTrackJob(db, userId, query);
+  const existing = findActiveTrackJob(db, userId, query, extra.targetTrackId);
   const payload: any = { type: "track", query };
   if (extra.sourceUrl) payload.sourceUrl = extra.sourceUrl;
   if (extra.releaseId) payload.releaseId = extra.releaseId;
+  if (extra.targetTrackId) payload.targetTrackId = extra.targetTrackId;
+  if (extra.targetAlbumId) payload.targetAlbumId = extra.targetAlbumId;
   if (existing) {
     if (existing.status === "failed") {
       const merged = { ...JSON.parse(existing.payload), ...payload };
@@ -66,6 +90,34 @@ export async function downloadRoutes(app: FastifyInstance) {
     const b = req.body as any;
     if (!b?.type || !b?.query) {
       return rep.code(400).send({ error: "type and query are required" });
+    }
+    if (b.type === "track") {
+      const db = getDb();
+      const materialized = await materializeSingleTrackForDownload(db, {
+        artist: String(b.query.artist || ""),
+        trackArtist: b.query.trackArtist,
+        title: String(b.query.title || ""),
+        album: b.query.album,
+        isrc: b.query.isrc,
+        duration: b.query.duration,
+        externalId: b.query.externalId,
+        externalAlbumId: b.query.externalAlbumId,
+        artistExternalId: b.query.artistExternalId,
+        artistImageUrl: b.query.artistImageUrl,
+        albumCoverUrl: b.query.albumCoverUrl,
+        trackNumber: b.query.trackNumber,
+        discNumber: b.query.discNumber,
+        year: b.query.year,
+      });
+      const job = upsertTrackJob(uid(req), b.query, {
+        targetTrackId: materialized.localTrackId,
+        targetAlbumId: materialized.albumId,
+      });
+      return rep.code(201).send({
+        ...job,
+        localAlbumId: materialized.albumId,
+        localTrackId: materialized.localTrackId,
+      });
     }
     const job = upsertTrackJob(uid(req), b.query);
     return rep.code(201).send(job);
@@ -109,11 +161,13 @@ export async function downloadRoutes(app: FastifyInstance) {
     let artistImageUrl: string | undefined;
     let albumCoverUrl: string | undefined;
 
+    let artistExternalId: string | undefined;
     try {
       if (rawExternalId) {
         const cat = await getExternalAlbumCatalog(rawExternalId);
         albumTitle = cat.album.title;
         artistName = cat.album.artist || queryArtist || "";
+        artistExternalId = cat.album.artistExternalId;
         resolvedExternalAlbumId = cat.album.externalId || resolvedExternalAlbumId;
         year = cat.album.year;
         artistImageUrl = cat.album.artistImage;
@@ -136,6 +190,7 @@ export async function downloadRoutes(app: FastifyInstance) {
         const cat = await getExternalAlbumCatalog(best.externalId);
         albumTitle = cat.album.title || best.title;
         artistName = cat.album.artist || best.artist;
+        artistExternalId = cat.album.artistExternalId;
         resolvedExternalAlbumId = cat.album.externalId || best.externalId;
         year = cat.album.year ?? best.year;
         artistImageUrl = cat.album.artistImage;
@@ -158,66 +213,54 @@ export async function downloadRoutes(app: FastifyInstance) {
       return rep.code(404).send({ error: "Could not fetch album tracks" });
     }
 
-    let skipped = 0;
-    const artistRow = db
-      .prepare("SELECT id FROM artists WHERE name = ? COLLATE NOCASE")
-      .get(artistName) as any;
-    if (artistRow) {
-      const albumRow = db
-        .prepare("SELECT id FROM albums WHERE title = ? AND artist_id = ?")
-        .get(albumTitle, artistRow.id) as any;
-      if (albumRow) {
-        const existing = db
-          .prepare(
-            "SELECT title, isrc FROM tracks WHERE album_id = ? AND file_path IS NOT NULL",
-          )
-          .all(albumRow.id) as Array<{ title: string; isrc?: string | null }>;
-        const titles = new Set(
-          existing.map((r) =>
-            String(r.title || "")
-              .toLowerCase()
-              .trim(),
-          ),
-        );
-        const isrcs = new Set(
-          existing.map((r) => (r.isrc ? String(r.isrc) : "")).filter(Boolean),
-        );
-        const before = tracks.length;
-        tracks = tracks.filter((t) => {
-          const norm = String(t.title || "")
-            .toLowerCase()
-            .trim();
-          if (titles.has(norm)) return false;
-          if (t.isrc && isrcs.has(t.isrc)) return false;
-          return true;
-        });
-        skipped = before - tracks.length;
-      }
-    }
+    const materialized = materializeAlbumForDownload(db, {
+      externalAlbumId: resolvedExternalAlbumId,
+      artistName,
+      artistExternalId,
+      artistImageUrl,
+      albumTitle,
+      year,
+      albumCoverUrl,
+      tracks,
+    });
 
-    const jobs = tracks.map((t) =>
-      upsertTrackJob(uid(req), {
-        artist: artistName,
-        trackArtist: t.artist || artistName,
-        title: t.title,
-        album: albumTitle,
-        isrc: t.isrc,
-        externalId: t.externalId,
-        externalAlbumId: resolvedExternalAlbumId,
-        duration: t.duration,
-        trackNumber: t.trackNumber,
-        discNumber: t.discNumber ?? 1,
-        year,
-        artistImageUrl,
-        albumCoverUrl,
-      }),
+    const missingPairs = tracks
+      .map((t, idx) => ({ input: t, ref: materialized.tracks[idx] }))
+      .filter(({ ref }) => !ref?.filePath);
+    const skipped = tracks.length - missingPairs.length;
+
+    const jobs = missingPairs.map(({ input: t, ref }) =>
+      upsertTrackJob(
+        uid(req),
+        {
+          artist: artistName,
+          trackArtist: t.artist || artistName,
+          title: t.title,
+          album: albumTitle,
+          isrc: t.isrc,
+          externalId: t.externalId,
+          externalAlbumId: resolvedExternalAlbumId,
+          duration: t.duration,
+          trackNumber: t.trackNumber,
+          discNumber: t.discNumber ?? 1,
+          year,
+          artistImageUrl,
+          albumCoverUrl,
+        },
+        {
+          targetTrackId: ref.localTrackId,
+          targetAlbumId: materialized.albumId,
+        },
+      ),
     );
 
     return rep.code(201).send({
+      localAlbumId: materialized.albumId,
+      albumId: materialized.albumId,
       album: albumTitle,
       artist: artistName,
       jobsCreated: jobs.length,
-      totalTracks: tracks.length + skipped,
+      totalTracks: tracks.length,
       skipped,
       jobs,
     });

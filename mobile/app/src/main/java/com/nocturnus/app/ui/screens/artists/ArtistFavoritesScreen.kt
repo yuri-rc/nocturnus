@@ -258,7 +258,7 @@ fun ArtistFavoritesScreen(
             ArtistFavoritesTopBar(
                 onBack = onBack,
                 onMoreClick = if (filteredTracks.isNotEmpty()) {
-                    { onOpenHeaderMenu(artist, filteredTracks) }
+                    { onOpenHeaderMenu(artist, filteredTracks.filter { it.isPlayable }) }
                 } else {
                     null
                 },
@@ -352,9 +352,9 @@ fun ArtistFavoritesScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 val playableFilteredTracks = if (isServerReachable) {
-                    filteredTracks
+                    filteredTracks.filter { it.isPlayable }
                 } else {
-                    filteredTracks.filter { downloadedTrackIds.contains(it.id) }
+                    filteredTracks.filter { it.isPlayable && downloadedTrackIds.contains(it.id) }
                 }
                 val canPlay = playableFilteredTracks.isNotEmpty()
                 val isPlayingFromList = isPlaying && playableFilteredTracks.any { it.id == currentTrack?.id }
@@ -425,7 +425,7 @@ fun ArtistFavoritesScreen(
                         targetType = OfflineTargetType.ARTIST_FAVORITES,
                         targetId = artistId,
                         title = "Curtidas de ${artist.name}",
-                        tracks = state.tracks,
+                        tracks = state.tracks.filter { it.isPlayable },
                         collectionMeta = OfflineCollectionMeta(
                             title = "Curtidas de ${artist.name}",
                             subtitle = artist.name,
@@ -525,7 +525,7 @@ fun ArtistFavoritesScreen(
 
                 val isActive = currentTrack?.id == track.id
                 val isTrackDownloaded = downloadedTrackIds.contains(track.id)
-                val isRowEnabled = isServerReachable || isTrackDownloaded
+                val isRowEnabled = track.isPlayable && (isServerReachable || isTrackDownloaded)
                 val playableQueue = if (isServerReachable) {
                     filteredTracks
                 } else {

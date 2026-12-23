@@ -37,6 +37,15 @@ fun groupTracksByDisc(tracks: List<Track>): List<DiscGroup> {
 fun filterPlayableTracks(tracks: List<Track>): List<Track> =
     tracks.filter { it.isPlayable }
 
+fun hasLocalAlbum(album: Album?): Boolean {
+    if (album == null) return false
+    if (!album.localAlbumId.isNullOrBlank()) return true
+    return album.id.isNotBlank() && !album.id.startsWith("td:") && !album.id.startsWith("dz:")
+}
+
+fun canInteractTrack(track: Track): Boolean =
+    track.id.isNotBlank() && !track.id.startsWith("ext:")
+
 data class AlbumDetailUiState(
     val album: Album? = null,
     val tracks: List<Track> = emptyList(),
@@ -206,6 +215,11 @@ class AlbumDetailViewModel(
                     (album?.title ?: track.album?.title)?.takeIf { it.isNotBlank() }?.let { put("album", it) }
                     track.isrc?.takeIf { it.isNotBlank() }?.let { put("isrc", it) }
                     track.duration?.let { put("duration", it) }
+                    album?.externalId?.takeIf { it.isNotBlank() }?.let { put("externalAlbumId", it) }
+                    put("externalId", track.id.removePrefix("ext:"))
+                    track.trackNumber?.let { put("trackNumber", it) }
+                    put("discNumber", track.discNumber)
+                    album?.year?.let { put("year", it) }
                     album?.coverPath?.takeIf { it.isNotBlank() }?.let { put("albumCoverUrl", it) }
                 }
                 repository.downloadTrack(payload)

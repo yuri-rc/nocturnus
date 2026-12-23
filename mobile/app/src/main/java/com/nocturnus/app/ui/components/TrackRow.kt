@@ -160,6 +160,7 @@ fun TrackRow(
                 ),
             )
 
+            val canInteractTrack = track.id.isNotBlank() && !track.id.startsWith("ext:")
             if (!enabled && onServerDownloadClick != null) {
                 val isBusy = isSubmittingServerDownload ||
                     serverDownloadStatus == "queued" ||
@@ -192,14 +193,15 @@ fun TrackRow(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-            } else {
+            }
+            if (canInteractTrack && (enabled || onMoreClick != null)) {
                 Box(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(SurfaceElevated.copy(alpha = 0.5f))
                         .clickable(
-                            enabled = enabled,
+                            enabled = canInteractTrack,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = onLikeClick,
@@ -211,7 +213,7 @@ fun TrackRow(
                             if (isLiked) NocturnusIcons.HeartFill else NocturnusIcons.HeartBold,
                         ),
                         contentDescription = if (isLiked) "Descurtir" else "Curtir",
-                        tint = if (isLiked) TextPrimary else TextSecondary,
+                        tint = if (isLiked) BrandPink else TextPrimary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -222,7 +224,7 @@ fun TrackRow(
                             .size(34.dp)
                             .clip(CircleShape)
                             .clickable(
-                                enabled = enabled,
+                                enabled = canInteractTrack,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                                 onClick = onMoreClick,
@@ -232,7 +234,7 @@ fun TrackRow(
                         Icon(
                             painter = painterResource(NocturnusIcons.DotsThreeVerticalBold),
                             contentDescription = "Mais opções",
-                            tint = TextSecondary,
+                            tint = TextPrimary,
                             modifier = Modifier.size(20.dp),
                         )
                     }

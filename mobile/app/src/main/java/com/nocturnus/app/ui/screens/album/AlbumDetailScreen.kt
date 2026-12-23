@@ -237,7 +237,7 @@ fun AlbumDetailScreen(
                 AlbumBackBar(
                     onBack = onBack,
                     onMoreClick = if (onOpenAlbumMenu != null) {
-                        { onOpenAlbumMenu(album, tracks.filter { it.isPlayable }) }
+                        { onOpenAlbumMenu(album, tracks) }
                     } else {
                         null
                     },
@@ -368,6 +368,7 @@ fun AlbumDetailScreen(
                 } else {
                     tracks.filter { it.isPlayable && downloadedTrackIds.contains(it.id) }
                 }
+                val isAlbumMaterialized = hasLocalAlbum(album)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -402,6 +403,35 @@ fun AlbumDetailScreen(
                                 tint = TextPrimary,
                                 modifier = Modifier.size(24.dp),
                             )
+                        }
+                        if (isAlbumMaterialized) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(if (album.isSaved) BrandAccentSurface else SurfaceElevated)
+                                    .border(1.dp, if (album.isSaved) BrandPink else BorderSubtle, CircleShape)
+                                    .clickable(
+                                        enabled = !state.isSavingLibrary,
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = {
+                                            viewModel.toggleSaveAlbum(
+                                                onError = { msg -> showFeedback(msg) },
+                                            )
+                                        },
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (album.isSaved) NocturnusIcons.CheckBold else NocturnusIcons.PlusBold,
+                                    ),
+                                    contentDescription = if (album.isSaved) "Remover da biblioteca" else "Salvar na biblioteca",
+                                    tint = if (album.isSaved) BrandPink else TextPrimary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     } else {
                     Box(
@@ -570,6 +600,7 @@ fun AlbumDetailScreen(
                     contentType = { _, _ -> "track" },
                 ) { index, track ->
                     val isPlayable = track.isPlayable
+                    val canInteract = canInteractTrack(track)
                     val isActive = isPlayable && currentTrack?.id == track.id
                     val isTrackDownloaded = isPlayable && downloadedTrackIds.contains(track.id)
                     val isRowEnabled = isPlayable && (isServerReachable || isTrackDownloaded)
@@ -586,18 +617,16 @@ fun AlbumDetailScreen(
                             }
                         }
                     }
-                    val onLike = remember(track.id, isPlayable) {
+                    val onLike = remember(track.id, canInteract) {
                         {
-                            if (isPlayable) {
+                            if (canInteract) {
                                 playbackManager.toggleLike(track)
                             }
                         }
                     }
-                    val onMore = remember(track.id, isPlayable, onOpenTrackMenu) {
-                        if (onOpenTrackMenu != null) ({
-                            if (isPlayable) {
-                                onOpenTrackMenu(track)
-                            }
+                    val onMore = remember(track.id, canInteract, onOpenTrackMenu) {
+                        if (onOpenTrackMenu != null && canInteract) ({
+                            onOpenTrackMenu(track)
                         }) else null
                     }
                     TrackRow(
@@ -605,7 +634,7 @@ fun AlbumDetailScreen(
                         index = index,
                         isActive = isActive,
                         isPlaying = isActive && isPlaying,
-                        isLiked = isPlayable && likedTrackIds.contains(track.id),
+                        isLiked = canInteract && likedTrackIds.contains(track.id),
                         isDownloaded = isTrackDownloaded,
                         isDownloading = isPlayable && inProgressTrackIds.contains(track.id),
                         downloadProgress = if (isPlayable && activeDownloadTrackId == track.id) activeDownloadProgress else null,
