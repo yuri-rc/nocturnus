@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Frontend (`frontend/`):** Added Design System v2 two-layer token architecture (`src/style/tokens.css`), centralized `@keyframes spin` / `.nocturnus-spin` in `globals.css`, and new composed UI kit in `src/components/ui/` (`IconButton`, `ActionButton`, `CollectionHero`, `TrackList`/`TrackRow`, `Section`, `StateView`, `Modal`).
+- **Frontend (`frontend/`):** Added `Card.Badge` and `Card.PlayButton` optional composition slots while preserving full backward compatibility.
+- **Frontend (`frontend/`):** Added `useScrollRestoration` hook in `MainContent` to preserve and restore vertical and horizontal carousel scroll position on back/forward navigation (`POP`).
+
+### Changed
+- **Frontend (`frontend/`):** Converted `theme.css` into a backward-compatible alias bridge (`--color-secondary-text` aligned to `#888888`), tokenized `globals.css` (removed forced gray on `button:disabled > svg, > p` and set `button`/`svg` `color: inherit`), `Card`, `DropdownMenu` (moved `z-index` from inline JS to CSS token), and `HorizontalCarousel`.
+- **Frontend (`frontend/`):** Migrated desktop layout, modals, and screens to semantic tokens from `tokens.css` (zero literal colors, redundant `font-family`, duplicate `@keyframes`, legacy `overflow: scroll`, magic `z-index`, or untransitioned `:hover` outside `Retrospective/`).
+- **Frontend (`frontend/`):** Made the sidebar responsive (`--sidebar-width: 268px` on `> 1440px`, `232px` on `<= 1440px`), set section headings to white, kept heart white on pink box, and removed the unused `Músicas` item.
+- **Frontend (`frontend/`):** Switched `Search` sections to `HorizontalCarousel`, removed legacy card `.actions` buttons (`▶ Tocar` / `Abrir álbum`), replaced `#ff6b6b` error color and gray `queued` icon, and switched to `CloudArrowDown`.
+- **Frontend (`frontend/`):** Removed redundant back buttons from `ArtistFavorites`, `DiscoverWeekly`, and `Radio` (keeping the global `Header` back button and internal `Settings` sub-section navigation), and aligned `DiscoverWeekly`/`Radio` track rows with `Album`.
+
 ### Fixed
 - **Backend (`backend/`):** Fixed local search (`GET /api/search/local` in `search.ts`) to split multi-word queries into tokens and match across combined artist/album/track fields (e.g., `"o grilo trela"` now matches artist `"O Grilo"` + track `"Trela"`).
 - **Backend (`backend/`):** Fixed acoustic verification false positives in `audioVerificationService.ts` by mapping stylized `$` to `s`, matching symbol-only titles (`¿`), tolerating small catalog typos on longer titles (`isTypoCompatible`), and accepting alternate non-version parenthetical subtitles when base title, artist, duration, and high AcoustID score match (`isBaseTitleArtistMatch`).

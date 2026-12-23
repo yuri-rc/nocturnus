@@ -1,0 +1,84 @@
+.ui-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font-size: var(--text-md);
+  font-weight: var(--font-semibold);
+  color: var(--text-primary);
+  background-color: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard),
+    filter var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard);
+}
+
+.ui-action-button-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.ui-action-button svg {
+  color: currentColor;
+}
+
+.ui-action-button.variant-surface {
+  background-color: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+
+.ui-action-button.variant-surface:hover:not(:disabled) {
+  background-color: var(--bg-surface-hover);
+  transform: translateY(-1px);
+}
+
+.ui-action-button.variant-ghost:hover:not(:disabled) {
+  background-color: var(--bg-surface-hover);
+}
+
+.ui-action-button.variant-primary {
+  background-color: var(--text-primary);
+  color: var(--icon-on-light);
+}
+
+.ui-action-button.variant-primary:hover:not(:disabled) {
+  transform: scale(1.03);
+  filter: brightness(1.06);
+}
+
+.ui-action-button.variant-accent {
+  background: var(--accent-gradient);
+  color: var(--text-on-accent);
+}
+
+.ui-action-button.variant-accent:hover:not(:disabled) {
+  transform: scale(1.03);
+  filter: brightness(1.08);
+}
+
+.ui-action-button.is-active {
+  border-color: var(--accent-primary);
+  background-color: var(--accent-surface);
+  color: var(--text-primary);
+}
+
+.ui-action-button.is-active .ui-action-button-icon {
+  color: var(--icon-active);
+}
+
+.ui-action-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+}
