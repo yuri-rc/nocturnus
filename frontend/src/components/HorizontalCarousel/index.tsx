@@ -62,7 +62,7 @@ export function HorizontalCarousel({
           onClick={() => scrollByDirection(-1)}
           aria-label="Rolar para a esquerda"
         >
-          <Ph.CaretLeft size={36} weight="bold" color="var(--icon-default)" />
+          <Ph.CaretLeft size={36} weight="bold" style={{ color: "var(--icon-default)" }} />
         </button>
       )}
       <div ref={scrollRef} className={className}>
@@ -75,7 +75,7 @@ export function HorizontalCarousel({
           onClick={() => scrollByDirection(1)}
           aria-label="Rolar para a direita"
         >
-          <Ph.CaretRight size={36} weight="bold" color="var(--icon-default)" />
+          <Ph.CaretRight size={36} weight="bold" style={{ color: "var(--icon-default)" }} />
         </button>
       )}
     </div>

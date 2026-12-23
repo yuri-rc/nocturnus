@@ -308,7 +308,7 @@ export function AlbumComponent() {
               />
             ) : (
               <div className="album-artist-placeholder">
-                <Ph.User size={20} color="var(--icon-muted)" />
+                <Ph.User size={20} style={{ color: "var(--icon-muted)" }} />
               </div>
             )}
             <h2>{album.artist.name}</h2>
@@ -399,9 +399,9 @@ export function AlbumComponent() {
                   onClick={handleToggleSaveAlbum}
                 >
                   {isSaved ? (
-                    <Ph.Check size={22} weight="bold" color="var(--icon-active)" />
+                    <Ph.Check size={22} weight="bold" style={{ color: "var(--icon-active)" }} />
                   ) : (
-                    <Ph.Plus size={22} weight="bold" color="var(--icon-default)" />
+                    <Ph.Plus size={22} weight="bold" style={{ color: "var(--icon-default)" }} />
                   )}
                 </button>
 
@@ -424,7 +424,7 @@ export function AlbumComponent() {
                     <DropdownMenu.Item
                       icon={
                         isSaved ? (
-                          <Ph.CheckCircle size={18} weight="fill" color="var(--icon-active)" />
+                          <Ph.CheckCircle size={18} weight="fill" style={{ color: "var(--icon-active)" }} />
                         ) : (
                           <Ph.PlusCircle size={18} weight="bold" />
                         )

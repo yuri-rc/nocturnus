@@ -212,7 +212,7 @@ export function ProfileSelector() {
                     />
                     {isManaging && (
                       <div className="profile-delete-overlay">
-                        <Ph.Trash size={28} weight="bold" color="var(--icon-default)" />
+                        <Ph.Trash size={28} weight="bold" style={{ color: "var(--icon-default)" }} />
                       </div>
                     )}
                   </div>
@@ -283,7 +283,7 @@ export function ProfileSelector() {
                   setValidationError("");
                 }}
               >
-                <Ph.X size={20} weight="bold" color="var(--icon-default)" />
+                <Ph.X size={20} weight="bold" style={{ color: "var(--icon-default)" }} />
               </button>
             </div>
 

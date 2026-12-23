@@ -164,12 +164,12 @@ export function ArtistFavorites() {
                 className="artist-favorites-cover-img"
               />
               <span className="artist-favorites-heart-badge" aria-hidden="true">
-                <Ph.Heart size={18} weight="fill" color="var(--icon-active)" />
+                <Ph.Heart size={18} weight="fill" style={{ color: "var(--icon-active)" }} />
               </span>
             </>
           ) : (
             <div className="artist-favorites-cover-fallback">
-              <Ph.Heart size={84} weight="fill" color="var(--icon-active)" />
+              <Ph.Heart size={84} weight="fill" style={{ color: "var(--icon-active)" }} />
             </div>
           )}
         </div>

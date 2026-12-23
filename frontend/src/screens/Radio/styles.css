@@ -216,29 +216,41 @@
 }
 
 .radio-track-duration {
-  font-size: 14px;
-  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--font-medium);
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-  margin-right: 4px;
+  min-width: 40px;
+  text-align: right;
 }
 
 .radio-like-btn,
 .radio-more-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
+  padding: 9px;
+  border-radius: var(--radius-pill);
   border: none;
-  background: transparent;
+  background: var(--bg-control);
+  color: var(--icon-default);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-standard);
+  box-sizing: border-box;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .radio-like-btn:hover,
 .radio-more-btn:hover {
-  background-color: var(--bg-surface-hover);
+  color: var(--icon-default);
+  background-color: var(--bg-control-hover);
+  transform: scale(1.05);
+}
+
+.radio-like-btn.liked {
+  color: var(--icon-active);
 }
 
 .radio-toast {

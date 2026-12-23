@@ -64,6 +64,10 @@
       padding: 4px;
       display: flex;
       border-radius: 3px;
+
+      > svg {
+        color: var(--icon-on-accent);
+      }
     }
   }
 

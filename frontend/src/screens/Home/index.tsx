@@ -315,11 +315,11 @@ export function Home() {
               />
             ) : (
               <div className="discover-weekly-home-fallback">
-                <Ph.Broadcast size={22} weight="bold" color="var(--icon-active)" />
+                <Ph.Broadcast size={22} weight="bold" style={{ color: "var(--icon-active)" }} />
               </div>
             )}
             <span className="discover-weekly-home-badge" aria-hidden="true">
-              <Ph.Broadcast size={12} weight="bold" color="var(--icon-active)" />
+              <Ph.Broadcast size={12} weight="bold" style={{ color: "var(--icon-active)" }} />
             </span>
           </div>
 
@@ -336,7 +336,7 @@ export function Home() {
           <Ph.CaretRight
             size={18}
             weight="bold"
-            color="var(--icon-default)"
+            style={{ color: "var(--icon-default)" }}
             className="discover-weekly-home-caret"
           />
         </div>

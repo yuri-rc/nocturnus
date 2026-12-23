@@ -27,22 +27,22 @@ const STATUS_LABEL: Record<DownloadTrackItem["status"], string> = {
 function renderStatusIcon(status: DownloadTrackItem["status"]) {
   switch (status) {
     case "failed":
-      return <Ph.WarningCircle size={18} weight="bold" color="var(--icon-default)" />;
+      return <Ph.WarningCircle size={18} weight="bold" style={{ color: "var(--icon-default)" }} />;
     case "running":
       return (
         <Ph.Spinner
           size={18}
           weight="bold"
-          color="var(--icon-active)"
+          style={{ color: "var(--icon-active)" }}
           className="spin"
         />
       );
     case "pending":
-      return <Ph.Clock size={18} weight="bold" color="var(--icon-muted)" />;
+      return <Ph.Clock size={18} weight="bold" style={{ color: "var(--icon-muted)" }} />;
     case "completed":
-      return <Ph.Check size={18} weight="bold" color="var(--icon-default)" />;
+      return <Ph.Check size={18} weight="bold" style={{ color: "var(--icon-default)" }} />;
     case "cancelled":
-      return <Ph.Prohibit size={18} weight="bold" color="var(--icon-muted)" />;
+      return <Ph.Prohibit size={18} weight="bold" style={{ color: "var(--icon-muted)" }} />;
   }
 }
 
@@ -170,7 +170,7 @@ export function Downloads() {
                 size={16}
                 className="spin"
                 weight="bold"
-                color="var(--icon-active)"
+                style={{ color: "var(--icon-active)" }}
               />
               <span>Baixando: {worker.currentTitle || "..."}</span>
             </>
