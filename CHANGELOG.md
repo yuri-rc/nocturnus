@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Fixed
+- **Backend (`backend/`):** Fixed local search (`GET /api/search/local` in `search.ts`) to split multi-word queries into tokens and match across combined artist/album/track fields (e.g., `"o grilo trela"` now matches artist `"O Grilo"` + track `"Trela"`).
 - **Backend (`backend/`):** Fixed acoustic verification false positives in `audioVerificationService.ts` by mapping stylized `$` to `s`, matching symbol-only titles (`¿`), tolerating small catalog typos on longer titles (`isTypoCompatible`), and accepting alternate non-version parenthetical subtitles when base title, artist, duration, and high AcoustID score match (`isBaseTitleArtistMatch`).
 - **Backend (`backend/`):** Added `extractPrimaryArtist()` (`artistName.ts`) and applied it in `jobQueueService.ts` and `catalogIdentityService.ts` so comma-separated artist credits resolve to the primary artist row (preserving full credits on `tracks.artist_name` and allowlisting known bands containing commas such as `Tyler, The Creator`).
 - **Frontend (`frontend/`):** Wired the desktop `Player` favorite button (`Heart`) to `PlaylistContext` (`isFavorite`/`toggleFavorite`) so it toggles favorites, reflects the active/filled state, and disables when no track is loaded.
