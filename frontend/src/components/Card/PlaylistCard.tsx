@@ -27,7 +27,6 @@ export function PlaylistCard({
       <Card.Cover
         shape="square"
         src={playlist.coverPath}
-        covers={"covers" in playlist ? playlist.covers : undefined}
         alt={playlist.name}
         size={size}
       />

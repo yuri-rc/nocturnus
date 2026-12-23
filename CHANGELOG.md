@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Changed
-- **Frontend (`frontend/`):** Switched `Albums`, `Artists`, and `Playlists` screens to a unified responsive vertical CSS grid (`.library-grid`, `repeat(auto-fill, minmax(200px, 1fr))`) reusing `AlbumCard`, `ArtistCard`, and `PlaylistCard` (with 2×2 mosaic `covers` support passed to `Card.Cover`).
+- **Frontend (`frontend/`):** Switched `Albums` and `Artists` screens to a unified responsive vertical CSS grid (`.library-grid`, `repeat(auto-fill, minmax(200px, 1fr))`) reusing `AlbumCard` and `ArtistCard`.
 
 ## [1.7.0] - 2026-12-23
 ### Added
