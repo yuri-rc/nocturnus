@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **Backend (`backend/`):** Fixed local search (`GET /api/search/local` in `search.ts`) to split multi-word queries into tokens and match across combined artist/album/track fields (e.g., `"o grilo trela"` now matches artist `"O Grilo"` + track `"Trela"`).
 
 ## [1.6.0] - 2026-12-17
 ### Added
