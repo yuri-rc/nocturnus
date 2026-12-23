@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ## [Unreleased]
 ### Added
+- **Backend (`backend/`):** Added `Cache-Control` headers to all `/covers/*` image responses in `covers.ts` (`public, max-age=604800` for album/track covers and `public, max-age=86400` without `immutable` for artist photos) so clients cache covers locally instead of re-downloading them on every screen navigation.
 - **Frontend (`frontend/`):** Added Design System v2 two-layer token architecture (`src/style/tokens.css`), centralized `@keyframes spin` / `.nocturnus-spin` in `globals.css`, and new composed UI kit in `src/components/ui/` (`IconButton`, `ActionButton`, `CollectionHero`, `TrackList`/`TrackRow`, `Section`, `StateView`, `Modal`).
 - **Frontend (`frontend/`):** Added `Card.Badge` and `Card.PlayButton` optional composition slots while preserving full backward compatibility.
 - **Frontend (`frontend/`):** Added `useScrollRestoration` hook in `MainContent` to preserve and restore vertical and horizontal carousel scroll position on back/forward navigation (`POP`).
