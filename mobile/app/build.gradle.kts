@@ -24,8 +24,8 @@ android {
         applicationId = "com.nocturnus.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = ciVersionCode ?: 10
-        versionName = ciVersionName ?: "1.6.0"
+        versionCode = ciVersionCode ?: 11
+        versionName = ciVersionName ?: "1.7.0"
 
         buildConfigField("String", "META_APP_ID", "\"$metaAppId\"")
 

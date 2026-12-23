@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.7.0] - 2026-12-23
 ### Added
 - **Backend, Desktop & Mobile (`SPEC-49`):** Materialized `artist`, `album` (`origin='library'`, `external_id`), and full tracklist (`file_path = NULL`) immediately on download enqueue (`POST /api/downloads/album`, `POST /api/downloads`, `POST /api/albums/:id/download-missing`) via new `albumMaterializationService.ts` (+ unit tests), without auto-saving into `user_saved_albums`/`user_saved_artists`. Separated interaction (`hasLocalAlbum`/`canInteractTrack`: save album, favorite, add/remove playlist) from playback/offline (`isPlayable`), added non-blocking cover cache warmup and `COALESCE(cover_path, catalog_albums.image)` fallbacks, prioritized `targetAlbumId`/`targetTrackId` reconciliation in `jobQueueService.ts`, and added `AlbumInteractionGuardsTest.kt` on Android.
 - **Backend (`backend/`):** Added `Cache-Control` headers to all `/covers/*` image responses in `covers.ts` (`public, max-age=604800` for album/track covers and `public, max-age=86400` without `immutable` for artist photos) so clients cache covers locally instead of re-downloading them on every screen navigation.
@@ -28,6 +30,24 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Frontend (`frontend/`):** Wired the desktop `Player` favorite button (`Heart`) to `PlaylistContext` (`isFavorite`/`toggleFavorite`) so it toggles favorites, reflects the active/filled state, and disables when no track is loaded.
 - **Frontend (`frontend/`):** Aligned desktop `Player` disabled states so the favorite button uses `activeTrackId` (working in controller mode too), the lyrics button disables when `!displayTrack && !isLyrics`, and the queue button disables when `!displayTrack && !queueOpen && playlist.length === 0`.
 - **Frontend (`frontend/`):** Generated centered multi-resolution `resources/icon.ico` (16–256px) and `512x512` `resources/icon.png` from the official SVG logomark, configured `packagerConfig.icon`/`extraResource` and Squirrel `setupIcon` in `forge.config.js`, and passed the resolved icon path to `BrowserWindow` in `main.js`.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Backend, Desktop e Mobile (`SPEC-49`):** Materialização imediata de `artist`, `album` (`origin='library'`, `external_id`) e tracklist completa (`file_path = NULL`) ao enfileirar download (`POST /api/downloads/album`, `POST /api/downloads`, `POST /api/albums/:id/download-missing`) via `albumMaterializationService.ts` (+ testes unitários), sem salvar automaticamente na biblioteca pessoal. Interação (`hasLocalAlbum`/`canInteractTrack`: salvar álbum, curtir, adicionar/remover de playlist) separada de reprodução/offline (`isPlayable`), cache assíncrono não-bloqueante de capa, fallback `COALESCE(cover_path, catalog_albums.image)`, reconciliação prioritária por `targetAlbumId`/`targetTrackId` no worker e `AlbumInteractionGuardsTest.kt` no Android.
+- **Backend (`backend/`):** Headers `Cache-Control` em todas as respostas `/covers/*` (`max-age=604800` para capas de álbum/faixa e `max-age=86400` sem `immutable` para fotos de artista), evitando recarregamento progressivo das imagens.
+- **Frontend (`frontend/`):** Arquitetura de tokens em duas camadas (`tokens.css`), `@keyframes spin` / `.nocturnus-spin` centralizados em `globals.css` e kit composto em `src/components/ui/` (`IconButton`, `ActionButton`, `CollectionHero`, `TrackList`/`TrackRow`, `Section`, `StateView`, `Modal`).
+- **Frontend (`frontend/`):** Slots opcionais `Card.Badge` e `Card.PlayButton`, e hook `useScrollRestoration` no `MainContent` (scroll vertical e horizontal de carrosséis ao voltar/avançar).
+
+### Alterado
+- **Frontend (`frontend/`):** `theme.css` convertido em ponte retrocompatível, migração completa para tokens semânticos fora de `Retrospective/`, menu lateral responsivo (`268px` em `> 1440px`, `232px` em `<= 1440px`) sem o item `Músicas`, `Search` em `HorizontalCarousel` sem `.actions` legadas, remoção de botões "Voltar" redundantes e adoção do kit `components/ui/` em todas as telas de coleção (`DiscoverWeekly`, `Radio`, `Favorites`, `ArtistFavorites`, `Release`, `Playlist`, `Album` e botões do `Artist`).
+
+### Corrigido
+- **Backend (`backend/`):** Busca local tokenizada (`"o grilo trela"`), melhorias na verificação acústica (`audioVerificationService.ts`) e extração do artista principal (`extractPrimaryArtist()`).
+- **Frontend (`frontend/`):** Botão de curtir no `Player` conectado ao `PlaylistContext`, estados `disabled` alinhados para Favorito (`activeTrackId`), Letra (`!displayTrack && !isLyrics`) e Fila (`!displayTrack && !queueOpen && playlist.length === 0`), e novo ícone centralizado para Windows/Linux (`icon.ico` + `icon.png`).
+
+</details>
 
 ## [1.6.0] - 2026-12-17
 ### Added
