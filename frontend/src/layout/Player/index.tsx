@@ -49,6 +49,8 @@ export function Player() {
     appendAutoplayTracks,
     markAutoplayExhausted,
     consumePendingResetAutoplayWs,
+    isFavorite,
+    toggleFavorite,
   } = useContext(PlaylistContext);
 
   const {
@@ -1469,9 +1471,32 @@ export function Player() {
         </div>
       </section>
       <section style={{ flex: 1, justifyContent: "flex-end" }}>
-        <button className="player-action" aria-label="Favoritar">
-          <Ph.Heart size={24} weight="bold" />
-        </button>
+        {(() => {
+          const currentTrackId = playing?.id ?? "";
+          const isCurrentFavorite = currentTrackId
+            ? isFavorite(currentTrackId)
+            : false;
+          return (
+            <button
+              className={`player-action${isCurrentFavorite ? " active" : ""}`}
+              aria-pressed={isCurrentFavorite}
+              aria-label={
+                isCurrentFavorite ? "Remover dos favoritos" : "Favoritar"
+              }
+              disabled={!currentTrackId}
+              onClick={() => {
+                if (currentTrackId) {
+                  void toggleFavorite(currentTrackId);
+                }
+              }}
+            >
+              <Ph.Heart
+                size={24}
+                weight={isCurrentFavorite ? "fill" : "bold"}
+              />
+            </button>
+          );
+        })()}
         <button
           className={`lyrics-button${isLyrics ? " active" : ""}`}
           aria-pressed={isLyrics}

@@ -13,6 +13,11 @@ const CATALOG_SUFFIX_RE =
 
 const NON_LATIN_SCRIPT_RE = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
+const ANY_PARENTHETICAL_RE = /\s*[\(\[][^\)\]]*[\)\]]/g;
+
+const VERSION_QUALIFIER_RE =
+  /\b(?:acoustic|live|instrumental|remix|rework|slowed|sped\s+up|nightcore|karaoke|cover|demo|vip|dub|mashup|edit|extended|unplugged|a\s*capella|acapella)\b/i;
+
 export interface AudioFingerprintResult {
   duration: number;
   fingerprint: string;
@@ -61,12 +66,56 @@ export function normalizeTrackText(value: string): string {
     .normalize("NFKC")
     .replace(CATALOG_SUFFIX_RE, " ")
     .toLowerCase()
+    .replace(/\$/g, "s")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .normalize("NFKC")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function normalizeSymbolOnlyTitle(value: string): string {
+  if (!value) return "";
+  return value
+    .normalize("NFKC")
+    .replace(CATALOG_SUFFIX_RE, " ")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+
+  let prev = new Array<number>(b.length + 1);
+  let curr = new Array<number>(b.length + 1);
+  for (let j = 0; j <= b.length; j += 1) prev[j] = j;
+
+  for (let i = 1; i <= a.length; i += 1) {
+    curr[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[b.length];
+}
+
+function isTypoCompatible(exp: string, cand: string): boolean {
+  const maxLen = Math.max(exp.length, cand.length);
+  if (maxLen < 10) return false;
+  if (/\d$/.test(exp) !== /\d$/.test(cand)) return false;
+  if (/\d$/.test(exp) && exp.slice(0, -1) === cand.slice(0, -1)) return false;
+
+  const dist = levenshteinDistance(exp, cand);
+  if (dist > 2) return false;
+  return 1 - dist / maxLen >= 0.88;
 }
 
 function getRelevantTokens(normalized: string): string[] {
@@ -109,7 +158,11 @@ function isPairTitleCompatible(exp: string, cand: string): boolean {
   const minCoverage = intersection / minSetSize;
   const dice = (2 * intersection) / (expSet.size + candSet.size);
 
-  return minCoverage >= 0.6 && dice >= 0.5;
+  if (minCoverage >= 0.6 && dice >= 0.5) {
+    return true;
+  }
+
+  return isTypoCompatible(exp, cand);
 }
 
 export function isTitleCompatible(
@@ -117,12 +170,20 @@ export function isTitleCompatible(
   candidateTitle: string,
 ): boolean {
   const cand = normalizeTrackText(candidateTitle);
-  if (!cand) return false;
+  const candRaw = normalizeSymbolOnlyTitle(candidateTitle);
+
+  if (!cand && !candRaw) return false;
 
   for (const rawExpected of expectedTitles) {
     const exp = normalizeTrackText(rawExpected);
-    if (isPairTitleCompatible(exp, cand)) {
+    if (exp && cand && isPairTitleCompatible(exp, cand)) {
       return true;
+    }
+    if (!exp && !cand) {
+      const expRaw = normalizeSymbolOnlyTitle(rawExpected);
+      if (expRaw && candRaw && expRaw === candRaw) {
+        return true;
+      }
     }
   }
   return false;
@@ -233,6 +294,52 @@ function isCrossScriptArtistMatch(
   return true;
 }
 
+function isBaseTitleArtistMatch(
+  expected: AudioVerifyExpected,
+  expectedTitles: string[],
+  rec: { title: string; artists: string[] },
+  fpDuration: number,
+  score: number,
+): boolean {
+  if (score < 0.9) return false;
+
+  const candParens = (rec.title.match(ANY_PARENTHETICAL_RE) || []).join(" ");
+  if (VERSION_QUALIFIER_RE.test(candParens)) return false;
+
+  const candBase = normalizeTrackText(rec.title.replace(ANY_PARENTHETICAL_RE, " "));
+  if (!candBase || candBase.length < 3) return false;
+
+  const baseMatches = expectedTitles.some((rawExpected) => {
+    const expParens = (rawExpected.match(ANY_PARENTHETICAL_RE) || []).join(" ");
+    if (!expParens && !candParens) return false;
+    if (VERSION_QUALIFIER_RE.test(expParens)) return false;
+    const expBase = normalizeTrackText(rawExpected.replace(ANY_PARENTHETICAL_RE, " "));
+    return Boolean(expBase) && isPairTitleCompatible(expBase, candBase);
+  });
+  if (!baseMatches) return false;
+
+  const expectedArtists = [expected.artist, expected.trackArtist || ""].filter(
+    Boolean,
+  );
+  if (
+    expectedArtists.length > 0 &&
+    rec.artists.length > 0 &&
+    !isArtistCompatible(expectedArtists, rec.artists)
+  ) {
+    return false;
+  }
+
+  if (
+    typeof expected.duration === "number" &&
+    expected.duration > 0 &&
+    Math.abs(fpDuration - expected.duration) > 15
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 export async function verifyDownloadedAudio(
   filePath: string,
   expected: AudioVerifyExpected,
@@ -318,6 +425,24 @@ export async function verifyDownloadedAudio(
         return {
           verdict: "verified",
           reason: "cross_script_artist_match",
+          detectedTitle: rec.title,
+          detectedArtist: rec.artists.join(", ") || undefined,
+          score: result.score,
+        };
+      }
+      if (
+        rec.title &&
+        isBaseTitleArtistMatch(
+          expected,
+          expectedTitles,
+          { title: rec.title, artists: rec.artists },
+          fp.duration,
+          result.score,
+        )
+      ) {
+        return {
+          verdict: "verified",
+          reason: "base_title_artist_match",
           detectedTitle: rec.title,
           detectedArtist: rec.artists.join(", ") || undefined,
           score: result.score,

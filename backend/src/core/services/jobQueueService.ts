@@ -18,6 +18,7 @@ import {
 } from "../../infrastructure/providers/deezer.js";
 import { config } from "../../config/index.js";
 import { parseDiscNumber } from "./discNumber.js";
+import { extractPrimaryArtist } from "./artistName.js";
 import { enqueueArtistMetadataWarmup } from "./radioService.js";
 import { reconcileReleaseAfterTrackDownload } from "./releaseSyncService.js";
 import {
@@ -286,21 +287,22 @@ async function processJob(job: Job): Promise<void> {
       );
     }
 
+  const primaryArtist = extractPrimaryArtist(query.artist) || query.artist;
   let artist = db
     .prepare("SELECT id, origin FROM artists WHERE name = ? COLLATE NOCASE")
-    .get(query.artist) as any;
+    .get(primaryArtist) as any;
   if (!artist) {
     const artistId = generateId();
     db.prepare(
       "INSERT INTO artists (id, name, origin, created_at) VALUES (?, ?, ?, ?)",
-    ).run(artistId, query.artist, entityOrigin, nowSeconds());
+    ).run(artistId, primaryArtist, entityOrigin, nowSeconds());
     artist = { id: artistId, origin: entityOrigin };
     if (!isRadioJob) {
-      enqueueArtistMetadataWarmup(query.artist, artistId);
+      enqueueArtistMetadataWarmup(primaryArtist, artistId);
     }
   } else if (!isRadioJob && artist.origin === "radio") {
     db.prepare("UPDATE artists SET origin = 'library' WHERE id = ?").run(artist.id);
-    enqueueArtistMetadataWarmup(query.artist, artist.id);
+    enqueueArtistMetadataWarmup(primaryArtist, artist.id);
   }
 
   const albumTitle = query.album || "Unknown";
@@ -308,7 +310,7 @@ async function processJob(job: Job): Promise<void> {
     .prepare("SELECT id, origin FROM albums WHERE title = ? COLLATE NOCASE AND artist_id = ?")
     .get(albumTitle, artist.id) as any;
 
-  const relAlbumDir = path.join(query.artist, albumTitle);
+  const relAlbumDir = path.join(primaryArtist, albumTitle);
   const mountAlbumFolder = path.join(config.musicLibraryPath, relAlbumDir);
 
   if (!album) {

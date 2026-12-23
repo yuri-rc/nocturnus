@@ -2,6 +2,7 @@ import crypto from "crypto";
 import type Database from "better-sqlite3";
 import type { ExternalAlbumType } from "../../infrastructure/providers/index.js";
 import { parseDiscNumber } from "./discNumber.js";
+import { extractPrimaryArtist } from "./artistName.js";
 import { enqueueArtistMetadataWarmup } from "./radioService.js";
 import { canonicalAlbumKey, deduplicateCanonicalAlbums } from "./albumDedup.js";
 
@@ -278,7 +279,8 @@ export function materializeArtistForAction(
     imageUrl?: string | null;
   },
 ): string {
-  const existing = resolveArtistRef(db, params.externalId, params.name);
+  const primaryName = extractPrimaryArtist(params.name) || params.name;
+  const existing = resolveArtistRef(db, params.externalId, primaryName);
   const provider = getProviderNameFromRef(params.externalId);
   const rawExtId = stripProviderPrefix(params.externalId);
   const now = Math.floor(Date.now() / 1000);
@@ -292,7 +294,7 @@ export function materializeArtistForAction(
            external_artist_id = excluded.external_artist_id,
            matched_name = excluded.matched_name,
            updated_at = excluded.updated_at`,
-      ).run(existing.localArtistId, provider, rawExtId, params.name, now);
+      ).run(existing.localArtistId, provider, rawExtId, primaryName, now);
     }
     return existing.localArtistId;
   }
@@ -302,7 +304,7 @@ export function materializeArtistForAction(
     db.prepare(
       `INSERT INTO artists (id, name, cover_path, origin, created_at)
        VALUES (?, ?, NULL, 'library', ?)`,
-    ).run(artistId, params.name, now);
+    ).run(artistId, primaryName, now);
 
     if (provider === "tidal" || provider === "deezer") {
       db.prepare(
@@ -312,12 +314,12 @@ export function materializeArtistForAction(
            external_artist_id = excluded.external_artist_id,
            matched_name = excluded.matched_name,
            updated_at = excluded.updated_at`,
-      ).run(artistId, provider, rawExtId, params.name, now);
+      ).run(artistId, provider, rawExtId, primaryName, now);
     }
   });
   tx();
 
-  enqueueArtistMetadataWarmup(params.name, artistId);
+  enqueueArtistMetadataWarmup(primaryName, artistId);
 
   return artistId;
 }

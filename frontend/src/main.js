@@ -112,12 +112,24 @@ async function setupMprisService() {
   }
 }
 
+function resolveAppIconPath() {
+  const iconFile = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  const candidates = [
+    path.join(process.resourcesPath, iconFile),
+    path.join(app.getAppPath(), 'resources', iconFile),
+    path.join(__dirname, '../../resources', iconFile),
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
 const createWindow = () => {
+  const appIconPath = resolveAppIconPath();
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 900,
     minHeight: 600,
+    ...(appIconPath ? { icon: appIconPath } : {}),
     frame: false,
     titleBarStyle: 'hidden',
     autoHideMenuBar: true,
