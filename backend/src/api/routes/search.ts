@@ -353,6 +353,22 @@ function runLocalSearch(
 ) {
   const pat = `%${trimmedQ}%`;
   const prefixPat = `${trimmedQ}%`;
+  const tokens = trimmedQ
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  const tokenPats = tokens.map((t) => `%${t}%`);
+  const buildAllTokensClause = (expr: string) =>
+    tokenPats.length > 0
+      ? tokenPats.map(() => `${expr} LIKE LOWER(?)`).join(" AND ")
+      : "1=1";
+
+  const artistCombinedExpr = "LOWER(COALESCE(ar.name, ''))";
+  const albumCombinedExpr =
+    "LOWER(COALESCE(al.title, '') || ' ' || COALESCE(ar.name, ''))";
+  const trackCombinedExpr =
+    "LOWER(COALESCE(t.title, '') || ' ' || COALESCE(al.title, '') || ' ' || COALESCE(ar.name, '') || ' ' || COALESCE(t.artist_name, ''))";
 
   const local = {
     artists: (
@@ -389,23 +405,33 @@ function runLocalSearch(
            LEFT JOIN user_saved_artists ufa
              ON ufa.artist_id = ar.id AND ufa.user_id = ?
            WHERE (
-               LOWER(ar.name) LIKE LOWER(?)
+               (${buildAllTokensClause(artistCombinedExpr)})
                OR EXISTS (
                  SELECT 1 FROM albums al
-                 WHERE al.artist_id = ar.id AND LOWER(al.title) LIKE LOWER(?)
+                 WHERE al.artist_id = ar.id AND (${buildAllTokensClause(albumCombinedExpr)})
                )
                OR EXISTS (
                  SELECT 1 FROM tracks t
                  JOIN albums al ON al.id = t.album_id
                  WHERE al.artist_id = ar.id
                    AND t.file_path IS NOT NULL
-                   AND LOWER(t.title) LIKE LOWER(?)
+                   AND (${buildAllTokensClause(trackCombinedExpr)})
                )
              )
            ORDER BY priority ASC, ar.name COLLATE NOCASE ASC
            LIMIT ?`,
         )
-        .all(trimmedQ, prefixPat, pat, pat, userId, pat, pat, pat, lim) as any[]
+        .all(
+          trimmedQ,
+          prefixPat,
+          pat,
+          pat,
+          userId,
+          ...tokenPats,
+          ...tokenPats,
+          ...tokenPats,
+          lim,
+        ) as any[]
     ).map((row) => ({
       ...row,
       image: row.catalog_image || null,
@@ -432,19 +458,26 @@ function runLocalSearch(
                WHERE t2.album_id = al.id AND t2.file_path IS NOT NULL
              )
              AND (
-               LOWER(al.title) LIKE LOWER(?)
-               OR LOWER(ar.name) LIKE LOWER(?)
+               (${buildAllTokensClause(albumCombinedExpr)})
                OR EXISTS (
                  SELECT 1 FROM tracks t
                  WHERE t.album_id = al.id
                    AND t.file_path IS NOT NULL
-                   AND LOWER(t.title) LIKE LOWER(?)
+                   AND (${buildAllTokensClause(trackCombinedExpr)})
                )
              )
            ORDER BY priority ASC, al.year DESC, al.title COLLATE NOCASE ASC
            LIMIT ?`,
         )
-        .all(prefixPat, pat, pat, userId, pat, pat, pat, lim) as any[]
+        .all(
+          prefixPat,
+          pat,
+          pat,
+          userId,
+          ...tokenPats,
+          ...tokenPats,
+          lim,
+        ) as any[]
     ).map((row) => ({
       ...row,
       is_saved: Boolean(row.is_saved),
@@ -466,16 +499,11 @@ function runLocalSearch(
          JOIN albums al ON al.id = t.album_id
          JOIN artists ar ON ar.id = al.artist_id
          WHERE t.file_path IS NOT NULL
-           AND (
-             LOWER(t.title) LIKE LOWER(?)
-             OR LOWER(al.title) LIKE LOWER(?)
-             OR LOWER(ar.name) LIKE LOWER(?)
-             OR LOWER(COALESCE(t.artist_name, '')) LIKE LOWER(?)
-           )
+           AND (${buildAllTokensClause(trackCombinedExpr)})
          ORDER BY priority ASC, COALESCE(t.play_count, 0) DESC, t.track_number ASC, t.title COLLATE NOCASE ASC
          LIMIT ?`,
       )
-      .all(prefixPat, pat, pat, pat, pat, pat, pat, lim),
+      .all(prefixPat, pat, pat, ...tokenPats, lim),
   };
 
   return rankSearchGroup(trimmedQ, local as {

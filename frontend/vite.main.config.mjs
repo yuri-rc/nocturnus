@@ -22,4 +22,10 @@ function ignoreOptionalX11Plugin() {
 // https://vitejs.dev/config
 export default defineConfig({
   plugins: [ignoreOptionalX11Plugin()],
+  resolve: {
+    alias: {
+      // Force dbus-next to get CommonJS jsbi (ESM build breaks JSBI.BigInt in Rollup bundle)
+      jsbi: 'jsbi/dist/jsbi-cjs.js',
+    },
+  },
 });
