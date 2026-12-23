@@ -11,6 +11,13 @@ import { Artist } from "../Home";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
 import { TrackFilterInput } from "../../components/TrackFilterInput";
+import {
+  CollectionHero,
+  IconButton,
+  StateView,
+  TrackList,
+  TrackRow,
+} from "../../components/ui";
 import "../Favorites/styles.css";
 import "./styles.css";
 
@@ -51,7 +58,6 @@ export function ArtistFavorites() {
   const { activeProfile } = useContext(ProfileContext);
 
   const [filter, setFilter] = useState("");
-  const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
 
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
@@ -132,9 +138,7 @@ export function ArtistFavorites() {
   if (loading) {
     return (
       <section className="playlist-component artist-favorites-screen">
-        <div className="playlist-empty-tracks">
-          <p>Carregando músicas curtidas...</p>
-        </div>
+        <StateView variant="loading" title="Carregando músicas curtidas..." />
       </section>
     );
   }
@@ -142,9 +146,7 @@ export function ArtistFavorites() {
   if (error || !artist) {
     return (
       <section className="playlist-component artist-favorites-screen">
-        <div className="playlist-empty-tracks">
-          <p>{error || "Artista não encontrado."}</p>
-        </div>
+        <StateView variant="error" title={error || "Artista não encontrado."} />
       </section>
     );
   }
@@ -153,68 +155,61 @@ export function ArtistFavorites() {
 
   return (
     <section className="playlist-component artist-favorites-screen">
-      {/* Header das Curtidas do Artista */}
-      <div className="playlist-header-area">
-        <div className="artist-favorites-cover-wrap">
-          {artist.coverPath ? (
-            <>
-              <img
-                src={artist.coverPath}
-                alt={artist.name}
-                className="artist-favorites-cover-img"
-              />
-              <span className="artist-favorites-heart-badge" aria-hidden="true">
-                <Ph.Heart size={18} weight="fill" style={{ color: "var(--icon-active)" }} />
-              </span>
-            </>
-          ) : (
-            <div className="artist-favorites-cover-fallback">
-              <Ph.Heart size={84} weight="fill" style={{ color: "var(--icon-active)" }} />
-            </div>
-          )}
-        </div>
+      <CollectionHero>
+        <CollectionHero.Cover
+          src={artist.coverPath}
+          alt={artist.name}
+          fallbackIcon={
+            <Ph.Heart size={84} weight="fill" style={{ color: "var(--icon-active)" }} />
+          }
+        />
 
-        <div className="playlist-header-info">
-          <p className="playlist-type-badge">Músicas curtidas</p>
-          <h1
-            className="playlist-title artist-favorites-artist-link"
-            onClick={() => navigate(`/artists/${artist.id}`)}
-            title={`Ir para ${artist.name}`}
-          >
-            {artist.name}
-          </h1>
+        <CollectionHero.Body>
+          <CollectionHero.Eyebrow>Músicas curtidas</CollectionHero.Eyebrow>
+          <CollectionHero.Title>
+            <span
+              className="artist-favorites-artist-link"
+              onClick={() => navigate(`/artists/${artist.id}`)}
+              title={`Ir para ${artist.name}`}
+            >
+              {artist.name}
+            </span>
+          </CollectionHero.Title>
+          <CollectionHero.Meta>
+            {tracks.length} {tracks.length === 1 ? "música" : "músicas"} •{" "}
+            {formatTotalDuration(totalDurationSeconds)}
+          </CollectionHero.Meta>
 
-          <div className="playlist-meta-row">
-            <p>
-              {tracks.length} {tracks.length === 1 ? "música" : "músicas"} •{" "}
-              {formatTotalDuration(totalDurationSeconds)}
-            </p>
-          </div>
-
-          <div className="playlist-actions-row favorites-actions-row">
+          <CollectionHero.Actions className="favorites-actions-row">
             <div className="favorites-actions-left">
-              <button
-                className="play-playlist-button"
+              <IconButton
+                variant="accent"
+                size="lg"
+                icon={<Ph.Play size={24} weight="fill" />}
+                ariaLabel={`Tocar músicas curtidas de ${artist.name}`}
                 title={`Tocar músicas curtidas de ${artist.name}`}
                 disabled={filteredTracks.length === 0}
                 onClick={() => playAlbum(filteredTracks, false, playbackSrc)}
-              >
-                <Ph.Play size={24} weight="fill" />
-              </button>
-              <button
-                className="playlist-icon-button"
+              />
+              <IconButton
+                variant="surface"
+                size="md"
+                icon={<Ph.Shuffle size={24} weight="bold" />}
+                ariaLabel="Ordem aleatória"
                 title="Ordem aleatória"
                 disabled={filteredTracks.length === 0}
                 onClick={() => playAlbum(filteredTracks, true, playbackSrc)}
-              >
-                <Ph.Shuffle size={24} weight="bold" />
-              </button>
+              />
 
               <DropdownMenu>
                 <DropdownMenu.Trigger>
-                  <button className="playlist-icon-button" title="Mais opções">
-                    <Ph.DotsThree size={28} weight="bold" />
-                  </button>
+                  <IconButton
+                    variant="surface"
+                    size="md"
+                    icon={<Ph.DotsThree size={28} weight="bold" />}
+                    ariaLabel="Mais opções"
+                    title="Mais opções"
+                  />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content align="left">
                   <DropdownMenu.Item
@@ -247,24 +242,26 @@ export function ArtistFavorites() {
               onChange={setFilter}
               placeholder="Filtrar músicas..."
             />
-          </div>
-        </div>
-      </div>
+          </CollectionHero.Actions>
+        </CollectionHero.Body>
+      </CollectionHero>
 
       <hr className="playlist-divider" />
 
-      {/* Lista de Faixas Ordenada por Álbum */}
-      <div className="playlist-tracklist">
-        {tracks.length === 0 ? (
-          <div className="playlist-empty-tracks">
-            <p>Você não tem músicas curtidas de {artist.name}.</p>
-          </div>
-        ) : filteredTracks.length === 0 ? (
-          <div className="playlist-empty-tracks">
-            <p>Nenhuma música encontrada para "{filter}".</p>
-          </div>
-        ) : (
-          filteredTracks.map((item, index) => {
+      {tracks.length === 0 ? (
+        <StateView
+          variant="empty"
+          icon={<Ph.Heart size={40} weight="bold" />}
+          title={`Você não tem músicas curtidas de ${artist.name}.`}
+        />
+      ) : filteredTracks.length === 0 ? (
+        <StateView
+          variant="empty"
+          title={`Nenhuma música encontrada para "${filter}".`}
+        />
+      ) : (
+        <TrackList>
+          {filteredTracks.map((item, index) => {
             const prevItem = index > 0 ? filteredTracks[index - 1] : null;
             const currentAlbumKey = item.album?.id || item.album?.title || "";
             const prevAlbumKey = prevItem
@@ -280,66 +277,55 @@ export function ArtistFavorites() {
               playing?.id === item.id &&
               playbackSource?.type === "artist" &&
               playbackSource?.id === artist.id;
-            const isHovered = hoveredTrackId === item.id;
 
             return (
               <div key={item.id}>
                 {showAlbumHeader && (
-                  <div className="artist-favorites-album-divider">
-                    <span>{albumSubtitle}</span>
-                  </div>
+                  <TrackList.DiscHeader>{albumSubtitle}</TrackList.DiscHeader>
                 )}
 
-                <div
-                  className={`track-row ${isCurrentlyPlaying ? "active" : ""}`}
-                  onMouseEnter={() => setHoveredTrackId(item.id)}
-                  onMouseLeave={() => setHoveredTrackId(null)}
+                <TrackRow
+                  active={isCurrentlyPlaying}
+                  playable
                   onClick={() => playTrackInList(filteredTracks, index, playbackSrc)}
                 >
-                  {/* Número / Play Icon */}
-                  <div className="track-number-col">
-                    {isHovered || isCurrentlyPlaying ? (
-                      <button
-                        className="track-play-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          playTrackInList(filteredTracks, index, playbackSrc);
-                        }}
-                      >
-                        <Ph.Play size={16} weight="fill" />
-                      </button>
-                    ) : (
-                      <span className="track-index">{index + 1}</span>
-                    )}
-                  </div>
-
-                  {/* Capa miniatura do álbum */}
-                  <img
-                    src={item.album?.coverPath || item.coverPath}
-                    alt=""
-                    className="track-thumbnail"
+                  <TrackRow.Index
+                    index={index + 1}
+                    active={isCurrentlyPlaying}
+                    playable
+                    onPlayClick={() =>
+                      playTrackInList(filteredTracks, index, playbackSrc)
+                    }
                   />
-
-                  {/* Título e Álbum */}
-                  <div className="track-main-info">
-                    <p
-                      className={`track-title ${isCurrentlyPlaying ? "highlight" : ""}`}
+                  <TrackRow.Cover
+                    src={item.album?.coverPath || item.coverPath}
+                    alt={item.title}
+                  />
+                  <TrackRow.Main
+                    title={item.title}
+                    subtitle={albumSubtitle}
+                    active={isCurrentlyPlaying}
+                  />
+                  <TrackRow.Actions>
+                    <button
+                      className="track-fav-btn favorited"
+                      title="Remover dos favoritos"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleUnfavorite(item.id);
+                      }}
                     >
-                      {item.title}
-                    </p>
-                    <p className="track-artist">{albumSubtitle}</p>
-                  </div>
-
-                  {/* Ações da Faixa */}
-                  <div className="track-side-actions">
-                    <span className="track-duration">
-                      {formatTrackDuration(item.duration)}
-                    </span>
-
+                      <Ph.Heart size={20} weight="fill" />
+                    </button>
+                  </TrackRow.Actions>
+                  <TrackRow.Meta>
+                    {formatTrackDuration(item.duration)}
+                  </TrackRow.Meta>
+                  <TrackRow.Actions>
                     <DropdownMenu>
                       <DropdownMenu.Trigger>
                         <button className="track-more-btn" title="Mais opções">
-                          <Ph.DotsThree size={24} weight="bold" />
+                          <Ph.DotsThree size={20} weight="bold" />
                         </button>
                       </DropdownMenu.Trigger>
                       <DropdownMenu.Content align="right">
@@ -369,24 +355,13 @@ export function ArtistFavorites() {
                         </DropdownMenu.Item>
                       </DropdownMenu.Content>
                     </DropdownMenu>
-
-                    <button
-                      className="track-fav-btn favorited"
-                      title="Remover dos favoritos"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleUnfavorite(item.id);
-                      }}
-                    >
-                      <Ph.Heart size={24} weight="fill" />
-                    </button>
-                  </div>
-                </div>
+                  </TrackRow.Actions>
+                </TrackRow>
               </div>
             );
-          })
-        )}
-      </div>
+          })}
+        </TrackList>
+      )}
 
       {/* Modal Adicionar à Playlist */}
       <AddToPlaylistModal
