@@ -17,6 +17,14 @@ import { patchQueryData } from "../../data/queryCache";
 import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
+import {
+  ActionButton,
+  CollectionHero,
+  IconButton,
+  StateView,
+  TrackList,
+  TrackRow,
+} from "../../components/ui";
 import "../Playlist/styles.css";
 import "./styles.css";
 
@@ -59,7 +67,6 @@ export function RadioComponent() {
 
   const [submitting, setSubmitting] = useState(false);
   const [savingPlaylist, setSavingPlaylist] = useState(false);
-  const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -196,57 +203,51 @@ export function RadioComponent() {
 
   return (
     <section className="playlist-component radio-screen">
-      <header className="playlist-header-area">
-        <div className="radio-header-art">
-          {seedCover ? (
-            <img src={seedCover} alt={seedName} className="radio-header-art-img" />
-          ) : (
-            <div className="radio-header-art-fallback">
-              <Ph.Broadcast size={56} weight="bold" style={{ color: "var(--icon-active)" }} />
-            </div>
-          )}
-          <span className="radio-art-stamp">
-            <Ph.Broadcast size={14} weight="bold" style={{ color: "var(--icon-active)" }} />
-            RÁDIO
-          </span>
-        </div>
+      <CollectionHero>
+        <CollectionHero.Cover
+          src={seedCover}
+          alt={seedName}
+          fallbackIcon={
+            <Ph.Broadcast size={56} weight="bold" style={{ color: "var(--icon-active)" }} />
+          }
+        />
 
-        <div className="playlist-header-info">
-          <p className="radio-type-badge">RÁDIO DO ARTISTA</p>
-          <h1 className="playlist-title">Rádio de {seedName}</h1>
-          <p className="playlist-description-text">{featuredSubtitle}</p>
+        <CollectionHero.Body>
+          <CollectionHero.Eyebrow>RÁDIO DO ARTISTA</CollectionHero.Eyebrow>
+          <CollectionHero.Title>Rádio de {seedName}</CollectionHero.Title>
+          <CollectionHero.Meta>{featuredSubtitle}</CollectionHero.Meta>
 
           {radio && (isReady || isGenerating) && (
-            <div className="playlist-actions-row radio-actions-row">
-              <button
-                type="button"
-                className="play-playlist-button"
+            <CollectionHero.Actions>
+              <IconButton
+                variant="accent"
+                size="lg"
+                icon={<Ph.Play size={22} weight="fill" />}
+                ariaLabel="Reproduzir rádio"
                 disabled={tracks.length === 0}
                 onClick={() => playAlbum(tracks, false)}
                 title="Reproduzir rádio"
-              >
-                <Ph.Play size={22} weight="fill" />
-              </button>
+              />
 
-              <button
-                type="button"
-                className="playlist-icon-button"
+              <IconButton
+                variant="surface"
+                size="md"
+                icon={<Ph.Shuffle size={20} weight="bold" />}
+                ariaLabel="Reproduzir em ordem aleatória"
                 disabled={tracks.length === 0}
                 onClick={() => playAlbum(tracks, true)}
                 title="Reproduzir em ordem aleatória"
-              >
-                <Ph.Shuffle size={20} weight="bold" />
-              </button>
+              />
 
               <DropdownMenu>
                 <DropdownMenu.Trigger>
-                  <button
-                    type="button"
-                    className="playlist-icon-button"
+                  <IconButton
+                    variant="surface"
+                    size="md"
+                    icon={<Ph.DotsThree size={20} weight="bold" />}
+                    ariaLabel="Mais opções"
                     title="Mais opções"
-                  >
-                    <Ph.DotsThree size={20} weight="bold" />
-                  </button>
+                  />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content align="left">
                   <DropdownMenu.Item
@@ -267,10 +268,10 @@ export function RadioComponent() {
                   )}
                 </DropdownMenu.Content>
               </DropdownMenu>
-            </div>
+            </CollectionHero.Actions>
           )}
-        </div>
-      </header>
+        </CollectionHero.Body>
+      </CollectionHero>
 
       {isGenerating && radio && (
         <div className="radio-progress-banner">
@@ -292,33 +293,36 @@ export function RadioComponent() {
       <hr className="playlist-divider" />
 
       {loading ? (
-        <div className="radio-empty-box">
-          <p className="radio-empty-text">Carregando rádio...</p>
-        </div>
+        <StateView variant="loading" title="Carregando rádio..." />
       ) : isEmptyState ? (
-        <div className="radio-empty-box">
-          <Ph.Broadcast size={40} weight="bold" style={{ color: "var(--icon-muted)" }} />
-          <p className="radio-empty-text">Esta rádio ainda não foi gerada</p>
-          <button
-            type="button"
-            className="radio-generate-btn"
-            disabled={submitting}
-            onClick={handleGenerate}
-          >
-            {submitting ? "Iniciando..." : "Gerar rádio"}
-          </button>
-        </div>
+        <StateView
+          variant="empty"
+          icon={<Ph.Broadcast size={40} weight="bold" />}
+          title="Esta rádio ainda não foi gerada"
+          action={
+            <ActionButton
+              variant="accent"
+              loading={submitting}
+              onClick={handleGenerate}
+            >
+              {submitting ? "Iniciando..." : "Gerar rádio"}
+            </ActionButton>
+          }
+        />
       ) : tracks.length === 0 ? (
-        <div className="radio-empty-box">
-          <Ph.Broadcast size={40} weight="bold" style={{ color: "var(--icon-muted)" }} />
-          <p className="radio-empty-text">
-            {isGenerating
+        <StateView
+          variant={isGenerating ? "loading" : "empty"}
+          icon={
+            isGenerating ? undefined : <Ph.Broadcast size={40} weight="bold" />
+          }
+          title={
+            isGenerating
               ? "Preparando as primeiras faixas da rádio..."
-              : "Nenhuma faixa disponível nesta rádio."}
-          </p>
-        </div>
+              : "Nenhuma faixa disponível nesta rádio."
+          }
+        />
       ) : (
-        <div className="playlist-tracklist">
+        <TrackList>
           {tracks.map((track, idx) => {
             const isCurrent = playing?.id === track.id;
             const liked = isFavorite(track.id);
@@ -327,108 +331,104 @@ export function RadioComponent() {
               !trackArtistName || normalizeName(trackArtistName) === seedNorm;
 
             return (
-              <div
+              <TrackRow
                 key={`${track.id}-${idx}`}
-                className={`radio-track-row ${isCurrent ? "active" : ""}`}
-                onMouseEnter={() => setHoveredTrackId(track.id)}
-                onMouseLeave={() => setHoveredTrackId(null)}
+                active={isCurrent}
+                playable
                 onClick={() => playTrackInList(tracks, idx)}
               >
-                <div className="radio-track-index">
-                  {hoveredTrackId === track.id || isCurrent ? (
-                    <Ph.Play size={16} weight="fill" style={{ color: isCurrent ? "var(--icon-active)" : "var(--icon-default)" }} />
-                  ) : (
-                    <span>{idx + 1}</span>
-                  )}
-                </div>
-
-                <img
-                  src={track.coverPath || undefined}
-                  alt={track.title}
-                  className="track-thumbnail"
+                <TrackRow.Index
+                  index={idx + 1}
+                  active={isCurrent}
+                  playable
+                  onPlayClick={() => playTrackInList(tracks, idx)}
                 />
-
-                <div className="radio-track-meta">
-                  <p className={`radio-track-title ${isCurrent ? "active" : ""}`}>
-                    {track.title}
-                  </p>
-                  <p className="radio-track-artist">{trackArtistName}</p>
-                </div>
-
-                <button
-                  type="button"
-                  className={`radio-like-btn ${liked ? "liked" : ""}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFavorite(track.id);
-                  }}
-                  title={liked ? "Remover dos favoritos" : "Adicionar aos favoritos"}
-                >
-                  <Ph.Heart
-                    size={18}
-                    weight={liked ? "fill" : "bold"}
-                    style={{ color: liked ? "var(--icon-active)" : "var(--icon-default)" }}
-                  />
-                </button>
-
-                <span className="radio-track-duration">
+                <TrackRow.Cover src={track.coverPath} alt={track.title} />
+                <TrackRow.Main
+                  title={track.title}
+                  subtitle={trackArtistName}
+                  active={isCurrent}
+                />
+                <TrackRow.Actions>
+                  <button
+                    type="button"
+                    className={`radio-like-btn ${liked ? "liked" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFavorite(track.id);
+                    }}
+                    title={liked ? "Remover dos favoritos" : "Adicionar aos favoritos"}
+                  >
+                    <Ph.Heart
+                      size={18}
+                      weight={liked ? "fill" : "bold"}
+                      style={{ color: liked ? "var(--icon-active)" : "var(--icon-default)" }}
+                    />
+                  </button>
+                </TrackRow.Actions>
+                <TrackRow.Meta className="radio-track-duration">
                   {formatTrackDuration(track.duration)}
-                </span>
-
-                <DropdownMenu>
-                  <DropdownMenu.Trigger>
-                    <button
-                      type="button"
-                      className="radio-more-btn"
-                      title="Mais opções"
-                    >
-                      <Ph.DotsThree size={20} weight="bold" style={{ color: "var(--icon-default)" }} />
-                    </button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="right">
-                    <DropdownMenu.Item
-                      icon={<Ph.Plus size={16} weight="bold" />}
-                      onClick={() => {
-                        setTracksForModal([track]);
-                        setPlaylistModalOpen(true);
-                      }}
-                    >
-                      Adicionar à playlist
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={<Ph.Heart size={16} weight={liked ? "fill" : "bold"} />}
-                      onClick={() => toggleFavorite(track.id)}
-                    >
-                      {liked
-                        ? "Remover dos favoritos"
-                        : "Adicionar aos favoritos"}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={<Ph.SkipForward size={16} weight="fill" />}
-                      onClick={() => playNext([track])}
-                    >
-                      Reproduzir a seguir
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={<Ph.Queue size={16} weight="bold" />}
-                      onClick={() => addToQueue([track])}
-                    >
-                      Adicionar à fila
-                    </DropdownMenu.Item>
-                    {!isSeedTrack && (
-                      <DropdownMenu.Item
-                        icon={<Ph.Prohibit size={16} weight="bold" />}
-                        onClick={() => handleBlockArtist(trackArtistName)}
+                </TrackRow.Meta>
+                <TrackRow.Actions>
+                  <DropdownMenu>
+                    <DropdownMenu.Trigger>
+                      <button
+                        type="button"
+                        className="radio-more-btn"
+                        title="Mais opções"
                       >
-                        Não recomendar este artista
+                        <Ph.DotsThree
+                          size={20}
+                          weight="bold"
+                          style={{ color: "var(--icon-default)" }}
+                        />
+                      </button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Content align="right">
+                      <DropdownMenu.Item
+                        icon={<Ph.Plus size={16} weight="bold" />}
+                        onClick={() => {
+                          setTracksForModal([track]);
+                          setPlaylistModalOpen(true);
+                        }}
+                      >
+                        Adicionar à playlist
                       </DropdownMenu.Item>
-                    )}
-                  </DropdownMenu.Content>
-                </DropdownMenu>
-              </div>
+                      <DropdownMenu.Item
+                        icon={<Ph.Heart size={16} weight={liked ? "fill" : "bold"} />}
+                        onClick={() => toggleFavorite(track.id)}
+                      >
+                        {liked
+                          ? "Remover dos favoritos"
+                          : "Adicionar aos favoritos"}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        icon={<Ph.SkipForward size={16} weight="fill" />}
+                        onClick={() => playNext([track])}
+                      >
+                        Reproduzir a seguir
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        icon={<Ph.Queue size={16} weight="bold" />}
+                        onClick={() => addToQueue([track])}
+                      >
+                        Adicionar à fila
+                      </DropdownMenu.Item>
+                      {!isSeedTrack && (
+                        <DropdownMenu.Item
+                          icon={<Ph.Prohibit size={16} weight="bold" />}
+                          onClick={() => handleBlockArtist(trackArtistName)}
+                        >
+                          Não recomendar este artista
+                        </DropdownMenu.Item>
+                      )}
+                    </DropdownMenu.Content>
+                  </DropdownMenu>
+                </TrackRow.Actions>
+              </TrackRow>
             );
           })}
-        </div>
+        </TrackList>
       )}
 
       <AddToPlaylistModal
