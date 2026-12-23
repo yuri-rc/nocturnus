@@ -4,12 +4,16 @@ const { FuseV1Options, FuseVersion } = require('@electron/fuses');
 module.exports = {
   packagerConfig: {
     asar: true,
+    icon: './resources/icon',
+    extraResource: ['./resources/icon.ico', './resources/icon.png'],
   },
   rebuildConfig: {},
   makers: [
     {
       name: '@electron-forge/maker-squirrel',
-      config: {},
+      config: {
+        setupIcon: './resources/icon.ico',
+      },
     },
     {
       name: '@electron-forge/maker-zip',
