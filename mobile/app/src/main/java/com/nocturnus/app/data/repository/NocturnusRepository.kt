@@ -1937,6 +1937,9 @@ class NocturnusRepository {
         try {
             val res = api.downloadMissingAlbumTracks(albumId)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.LIBRARY)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2141,6 +2144,9 @@ class NocturnusRepository {
             }
             val res = api.downloadTrack(json)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.LIBRARY)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2160,6 +2166,9 @@ class NocturnusRepository {
             if (body.isEmpty()) return@withContext false
             val res = api.downloadAlbum(body)
             markSuccess()
+            if (res.isSuccessful) {
+                invalidate(DataDomain.LIBRARY)
+            }
             res.isSuccessful
         } catch (e: Exception) {
             markFailureIfNetwork(e)
@@ -2567,6 +2576,9 @@ class NocturnusRepository {
             try {
                 val res = api.downloadLibraryTrack(trackId)
                 markSuccess()
+                if (res.isSuccessful) {
+                    invalidate(DataDomain.LIBRARY)
+                }
                 res.isSuccessful
             } catch (e: Exception) {
                 markFailureIfNetwork(e)

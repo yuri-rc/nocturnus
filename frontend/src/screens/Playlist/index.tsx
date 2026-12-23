@@ -218,9 +218,13 @@ export function PlaylistComponent() {
               icon={<Ph.Play size={24} weight="fill" />}
               ariaLabel="Tocar playlist"
               title="Tocar playlist"
-              disabled={tracks.length === 0}
+              disabled={tracks.filter((t) => Boolean(t.filePath)).length === 0}
               onClick={() =>
-                playAlbum(tracks, false, { type: "playlist", id: playlistId })
+                playAlbum(
+                  tracks.filter((t) => Boolean(t.filePath)),
+                  false,
+                  { type: "playlist", id: playlistId },
+                )
               }
             />
             <IconButton
@@ -229,9 +233,13 @@ export function PlaylistComponent() {
               icon={<Ph.Shuffle size={24} weight="bold" />}
               ariaLabel="Ordem aleatória"
               title="Ordem aleatória"
-              disabled={tracks.length === 0}
+              disabled={tracks.filter((t) => Boolean(t.filePath)).length === 0}
               onClick={() =>
-                playAlbum(tracks, true, { type: "playlist", id: playlistId })
+                playAlbum(
+                  tracks.filter((t) => Boolean(t.filePath)),
+                  true,
+                  { type: "playlist", id: playlistId },
+                )
               }
             />
 
@@ -295,7 +303,13 @@ export function PlaylistComponent() {
       ) : (
         <TrackList>
           {tracks.map((item, index) => {
+            const isPlayable = Boolean(item.filePath);
+            const playableTracks = tracks.filter((t) => Boolean(t.filePath));
+            const playableIdx = isPlayable
+              ? playableTracks.findIndex((t) => t.id === item.id)
+              : -1;
             const isCurrentlyPlaying =
+              isPlayable &&
               playing?.id === item.id &&
               playbackSource?.type === "playlist" &&
               playbackSource?.id === playlistId;
@@ -305,24 +319,28 @@ export function PlaylistComponent() {
               <TrackRow
                 key={`${item.id}-${index}`}
                 active={isCurrentlyPlaying}
-                playable
-                onClick={() =>
-                  playTrackInList(tracks, index, {
-                    type: "playlist",
-                    id: playlistId,
-                  })
-                }
+                playable={isPlayable}
+                onClick={() => {
+                  if (isPlayable && playableIdx >= 0) {
+                    playTrackInList(playableTracks, playableIdx, {
+                      type: "playlist",
+                      id: playlistId,
+                    });
+                  }
+                }}
               >
                 <TrackRow.Index
                   index={index + 1}
                   active={isCurrentlyPlaying}
-                  playable
-                  onPlayClick={() =>
-                    playTrackInList(tracks, index, {
-                      type: "playlist",
-                      id: playlistId,
-                    })
-                  }
+                  playable={isPlayable}
+                  onPlayClick={() => {
+                    if (isPlayable && playableIdx >= 0) {
+                      playTrackInList(playableTracks, playableIdx, {
+                        type: "playlist",
+                        id: playlistId,
+                      });
+                    }
+                  }}
                 />
                 <TrackRow.Cover
                   src={item.coverPath || item.album?.coverPath}
@@ -372,18 +390,22 @@ export function PlaylistComponent() {
                           ? "Remover das músicas favoritas"
                           : "Adicionar às músicas favoritas"}
                       </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        icon={<Ph.SkipForward size={18} weight="fill" />}
-                        onClick={() => playNext(item)}
-                      >
-                        Reproduzir a seguir
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        icon={<Ph.Queue size={18} weight="bold" />}
-                        onClick={() => addToQueue(item)}
-                      >
-                        Adicionar à fila
-                      </DropdownMenu.Item>
+                      {isPlayable && (
+                        <>
+                          <DropdownMenu.Item
+                            icon={<Ph.SkipForward size={18} weight="fill" />}
+                            onClick={() => playNext(item)}
+                          >
+                            Reproduzir a seguir
+                          </DropdownMenu.Item>
+                          <DropdownMenu.Item
+                            icon={<Ph.Queue size={18} weight="bold" />}
+                            onClick={() => addToQueue(item)}
+                          >
+                            Adicionar à fila
+                          </DropdownMenu.Item>
+                        </>
+                      )}
                       <DropdownMenu.Item
                         icon={<Ph.Trash size={18} weight="bold" />}
                         onClick={() => handleRemoveTrack(item.id)}

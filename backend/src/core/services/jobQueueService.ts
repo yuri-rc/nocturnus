@@ -306,9 +306,39 @@ async function processJob(job: Job): Promise<void> {
   }
 
   const albumTitle = query.album || "Unknown";
-  let album = db
-    .prepare("SELECT id, origin FROM albums WHERE title = ? COLLATE NOCASE AND artist_id = ?")
-    .get(albumTitle, artist.id) as any;
+  const externalAlbumIdHint =
+    typeof query.externalAlbumId === "string" && query.externalAlbumId.trim()
+      ? query.externalAlbumId.trim()
+      : null;
+
+  let album: { id: string; artist_id?: string; origin: string } | undefined;
+  if (typeof payload.targetAlbumId === "string" && payload.targetAlbumId.trim()) {
+    album = db
+      .prepare("SELECT id, artist_id, origin FROM albums WHERE id = ? LIMIT 1")
+      .get(payload.targetAlbumId.trim()) as any;
+  }
+  if (!album && typeof payload.targetTrackId === "string" && payload.targetTrackId.trim()) {
+    const hintedTrack = db
+      .prepare("SELECT album_id FROM tracks WHERE id = ? LIMIT 1")
+      .get(payload.targetTrackId.trim()) as { album_id?: string } | undefined;
+    if (hintedTrack?.album_id) {
+      album = db
+        .prepare("SELECT id, artist_id, origin FROM albums WHERE id = ? LIMIT 1")
+        .get(hintedTrack.album_id) as any;
+    }
+  }
+  if (!album && externalAlbumIdHint) {
+    album = db
+      .prepare("SELECT id, artist_id, origin FROM albums WHERE external_id = ? LIMIT 1")
+      .get(externalAlbumIdHint) as any;
+  }
+  if (!album) {
+    album = db
+      .prepare(
+        "SELECT id, artist_id, origin FROM albums WHERE title = ? COLLATE NOCASE AND artist_id = ?",
+      )
+      .get(albumTitle, artist.id) as any;
+  }
 
   const relAlbumDir = path.join(primaryArtist, albumTitle);
   const mountAlbumFolder = path.join(config.musicLibraryPath, relAlbumDir);

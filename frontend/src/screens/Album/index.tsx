@@ -163,14 +163,20 @@ export function AlbumComponent() {
     if (!album || downloadingTracks[item.id]) return;
     setDownloadingTracks((prev) => ({ ...prev, [item.id]: true }));
     try {
+      const isExtTrack = item.id.startsWith("ext:");
       await downloadTrack({
         artist: album.artist.name,
         title: item.title,
         album: album.title,
         isrc: item.isrc || undefined,
         duration: item.duration || undefined,
+        externalAlbumId: album.externalId || undefined,
+        externalId: isExtTrack ? item.id.slice(4) : undefined,
+        trackNumber: item.trackNumber || undefined,
+        discNumber: item.discNumber || 1,
+        year: album.year > 0 ? album.year : undefined,
         albumCoverUrl: album.coverPath || undefined,
-      } as any);
+      });
       await refetch({ force: true });
     } catch {
       // ignore error
@@ -283,6 +289,16 @@ export function AlbumComponent() {
 
   if (!album) return null;
 
+  const hasLocalAlbum =
+    Boolean(album.localAlbumId) ||
+    (Boolean(album.id) &&
+      !album.id.startsWith("td:") &&
+      !album.id.startsWith("dz:"));
+  const canInteractTrack = (t: Track) =>
+    Boolean(t.id) && !t.id.startsWith("ext:");
+  const isPlayableTrack = (t: Track) => Boolean(t.filePath);
+  const localTracks = tracks.filter(canInteractTrack);
+
   return (
     <section className="album-component">
       <CollectionHero>
@@ -349,7 +365,23 @@ export function AlbumComponent() {
                     <Ph.CloudArrowDown size={24} weight="bold" />
                   )}
                 </button>
-                {album.externalId && (
+                {hasLocalAlbum && (
+                  <button
+                    type="button"
+                    className={`album-icon-button ${isSaved ? "saved" : ""}`}
+                    title={isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+                    aria-label={isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+                    disabled={togglingSave}
+                    onClick={handleToggleSaveAlbum}
+                  >
+                    {isSaved ? (
+                      <Ph.Check size={22} weight="bold" style={{ color: "var(--icon-active)" }} />
+                    ) : (
+                      <Ph.Plus size={22} weight="bold" style={{ color: "var(--icon-default)" }} />
+                    )}
+                  </button>
+                )}
+                {(album.externalId || hasLocalAlbum) && (
                   <DropdownMenu>
                     <DropdownMenu.Trigger>
                       <button className="album-icon-button" title="Mais opções">
@@ -357,12 +389,44 @@ export function AlbumComponent() {
                       </button>
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Content align="left">
-                      <DropdownMenu.Item
-                        icon={<Ph.ArrowsClockwise size={18} weight="bold" />}
-                        onClick={handleRefreshCatalog}
-                      >
-                        {refreshingCatalog ? "Atualizando..." : "Atualizar catálogo"}
-                      </DropdownMenu.Item>
+                      {hasLocalAlbum && (
+                        <DropdownMenu.Item
+                          icon={
+                            isSaved ? (
+                              <Ph.CheckCircle size={18} weight="fill" style={{ color: "var(--icon-active)" }} />
+                            ) : (
+                              <Ph.PlusCircle size={18} weight="bold" />
+                            )
+                          }
+                          onClick={handleToggleSaveAlbum}
+                        >
+                          {isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
+                        </DropdownMenu.Item>
+                      )}
+                      {localTracks.length > 0 && (
+                        <DropdownMenu.Item
+                          icon={<Ph.Plus size={18} weight="bold" />}
+                          onClick={() => handleOpenPlaylistModal(localTracks)}
+                        >
+                          Adicionar à playlist
+                        </DropdownMenu.Item>
+                      )}
+                      {album.externalId && (
+                        <DropdownMenu.Item
+                          icon={<Ph.ArrowsClockwise size={18} weight="bold" />}
+                          onClick={handleRefreshCatalog}
+                        >
+                          {refreshingCatalog ? "Atualizando..." : "Atualizar catálogo"}
+                        </DropdownMenu.Item>
+                      )}
+                      {hasLocalAlbum && (
+                        <DropdownMenu.Item
+                          icon={<Ph.Trash size={18} weight="bold" />}
+                          onClick={handleDeleteAlbum}
+                        >
+                          Remover do servidor
+                        </DropdownMenu.Item>
+                      )}
                     </DropdownMenu.Content>
                   </DropdownMenu>
                 )}
@@ -432,14 +496,16 @@ export function AlbumComponent() {
                     >
                       {isSaved ? "Remover da biblioteca" : "Salvar na biblioteca"}
                     </DropdownMenu.Item>
+                    {localTracks.length > 0 && (
+                      <DropdownMenu.Item
+                        icon={<Ph.Plus size={18} weight="bold" />}
+                        onClick={() => handleOpenPlaylistModal(localTracks)}
+                      >
+                        Adicionar à playlist
+                      </DropdownMenu.Item>
+                    )}
                     {playableTracks.length > 0 && (
                       <>
-                        <DropdownMenu.Item
-                          icon={<Ph.Plus size={18} weight="bold" />}
-                          onClick={() => handleOpenPlaylistModal(playableTracks)}
-                        >
-                          Adicionar à playlist
-                        </DropdownMenu.Item>
                         <DropdownMenu.Item
                           icon={<Ph.SkipForward size={18} weight="fill" />}
                           onClick={() => playNext(playableTracks)}
@@ -489,13 +555,14 @@ export function AlbumComponent() {
               </TrackList.DiscHeader>
             )}
             {group.tracks.map((item, index) => {
-              const isPlayable = Boolean(item.filePath);
+              const isPlayable = isPlayableTrack(item);
+              const canInteract = canInteractTrack(item);
               const isCurrentlyPlaying =
                 isPlayable &&
                 playing?.id === item.id &&
                 playbackSource?.type === "album" &&
                 playbackSource?.id === albumId;
-              const isFav = isFavorite(item.id);
+              const isFav = canInteract && isFavorite(item.id);
               const playableIdx = isPlayable
                 ? playableTracks.findIndex((t) => t.id === item.id)
                 : -1;
@@ -533,7 +600,7 @@ export function AlbumComponent() {
                     active={isCurrentlyPlaying}
                   />
                   <TrackRow.Actions>
-                    {isPlayable ? (
+                    {canInteract ? (
                       <button
                         className={`track-fav-btn ${isFav ? "favorited" : ""}`}
                         title={
@@ -557,7 +624,7 @@ export function AlbumComponent() {
                     {formatTrackDuration(item.duration)}
                   </TrackRow.Meta>
                   <TrackRow.Actions>
-                    {!isPlayable ? (
+                    {!isPlayable && (
                       <button
                         type="button"
                         className="track-server-download-btn"
@@ -596,7 +663,8 @@ export function AlbumComponent() {
                           <Ph.CloudArrowDown size={18} weight="bold" />
                         )}
                       </button>
-                    ) : (
+                    )}
+                    {canInteract && (
                       <DropdownMenu>
                         <DropdownMenu.Trigger>
                           <button
@@ -621,18 +689,22 @@ export function AlbumComponent() {
                               ? "Remover das músicas favoritas"
                               : "Adicionar às músicas favoritas"}
                           </DropdownMenu.Item>
-                          <DropdownMenu.Item
-                            icon={<Ph.SkipForward size={18} weight="fill" />}
-                            onClick={() => playNext(item)}
-                          >
-                            Reproduzir a seguir
-                          </DropdownMenu.Item>
-                          <DropdownMenu.Item
-                            icon={<Ph.Queue size={18} weight="bold" />}
-                            onClick={() => addToQueue(item)}
-                          >
-                            Adicionar à fila
-                          </DropdownMenu.Item>
+                          {isPlayable && (
+                            <>
+                              <DropdownMenu.Item
+                                icon={<Ph.SkipForward size={18} weight="fill" />}
+                                onClick={() => playNext(item)}
+                              >
+                                Reproduzir a seguir
+                              </DropdownMenu.Item>
+                              <DropdownMenu.Item
+                                icon={<Ph.Queue size={18} weight="bold" />}
+                                onClick={() => addToQueue(item)}
+                              >
+                                Adicionar à fila
+                              </DropdownMenu.Item>
+                            </>
+                          )}
                         </DropdownMenu.Content>
                       </DropdownMenu>
                     )}

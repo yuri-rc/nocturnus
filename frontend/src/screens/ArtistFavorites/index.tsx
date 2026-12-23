@@ -188,8 +188,14 @@ export function ArtistFavorites() {
                 icon={<Ph.Play size={24} weight="fill" />}
                 ariaLabel={`Tocar músicas curtidas de ${artist.name}`}
                 title={`Tocar músicas curtidas de ${artist.name}`}
-                disabled={filteredTracks.length === 0}
-                onClick={() => playAlbum(filteredTracks, false, playbackSrc)}
+                disabled={filteredTracks.filter((t) => Boolean(t.filePath)).length === 0}
+                onClick={() =>
+                  playAlbum(
+                    filteredTracks.filter((t) => Boolean(t.filePath)),
+                    false,
+                    playbackSrc,
+                  )
+                }
               />
               <IconButton
                 variant="surface"
@@ -197,8 +203,14 @@ export function ArtistFavorites() {
                 icon={<Ph.Shuffle size={24} weight="bold" />}
                 ariaLabel="Ordem aleatória"
                 title="Ordem aleatória"
-                disabled={filteredTracks.length === 0}
-                onClick={() => playAlbum(filteredTracks, true, playbackSrc)}
+                disabled={filteredTracks.filter((t) => Boolean(t.filePath)).length === 0}
+                onClick={() =>
+                  playAlbum(
+                    filteredTracks.filter((t) => Boolean(t.filePath)),
+                    true,
+                    playbackSrc,
+                  )
+                }
               />
 
               <DropdownMenu>
@@ -273,7 +285,15 @@ export function ArtistFavorites() {
               ? `${item.album?.title || "Álbum"} • ${albumYear}`
               : item.album?.title || "Álbum";
 
+            const isPlayable = Boolean(item.filePath);
+            const playableFiltered = filteredTracks.filter((t) =>
+              Boolean(t.filePath),
+            );
+            const playableIdx = isPlayable
+              ? playableFiltered.findIndex((t) => t.id === item.id)
+              : -1;
             const isCurrentlyPlaying =
+              isPlayable &&
               playing?.id === item.id &&
               playbackSource?.type === "artist" &&
               playbackSource?.id === artist.id;
@@ -286,16 +306,26 @@ export function ArtistFavorites() {
 
                 <TrackRow
                   active={isCurrentlyPlaying}
-                  playable
-                  onClick={() => playTrackInList(filteredTracks, index, playbackSrc)}
+                  playable={isPlayable}
+                  onClick={() => {
+                    if (isPlayable && playableIdx >= 0) {
+                      playTrackInList(playableFiltered, playableIdx, playbackSrc);
+                    }
+                  }}
                 >
                   <TrackRow.Index
                     index={index + 1}
                     active={isCurrentlyPlaying}
-                    playable
-                    onPlayClick={() =>
-                      playTrackInList(filteredTracks, index, playbackSrc)
-                    }
+                    playable={isPlayable}
+                    onPlayClick={() => {
+                      if (isPlayable && playableIdx >= 0) {
+                        playTrackInList(
+                          playableFiltered,
+                          playableIdx,
+                          playbackSrc,
+                        );
+                      }
+                    }}
                   />
                   <TrackRow.Cover
                     src={item.album?.coverPath || item.coverPath}
@@ -341,18 +371,22 @@ export function ArtistFavorites() {
                         >
                           Remover das músicas favoritas
                         </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          icon={<Ph.SkipForward size={18} weight="fill" />}
-                          onClick={() => playNext(item)}
-                        >
-                          Reproduzir a seguir
-                        </DropdownMenu.Item>
-                        <DropdownMenu.Item
-                          icon={<Ph.Queue size={18} weight="bold" />}
-                          onClick={() => addToQueue(item)}
-                        >
-                          Adicionar à fila
-                        </DropdownMenu.Item>
+                        {isPlayable && (
+                          <>
+                            <DropdownMenu.Item
+                              icon={<Ph.SkipForward size={18} weight="fill" />}
+                              onClick={() => playNext(item)}
+                            >
+                              Reproduzir a seguir
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                              icon={<Ph.Queue size={18} weight="bold" />}
+                              onClick={() => addToQueue(item)}
+                            >
+                              Adicionar à fila
+                            </DropdownMenu.Item>
+                          </>
+                        )}
                       </DropdownMenu.Content>
                     </DropdownMenu>
                   </TrackRow.Actions>
