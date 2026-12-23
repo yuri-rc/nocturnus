@@ -1,0 +1,146 @@
+:root {
+  /* ========================================================================
+   * Camada 1 — Primitivos (paleta bruta; uso proibido fora de tokens.css)
+   * ======================================================================== */
+  --palette-black: #000000;
+  --palette-neutral-950: #151515;
+  --palette-neutral-900: #1a1a1a;
+  --palette-neutral-850: #202020;
+  --palette-neutral-800: #2a2a2a;
+  --palette-neutral-750: #333333;
+  --palette-neutral-600: #666666;
+  --palette-neutral-500: #888888;
+  --palette-white: #ffffff;
+
+  --palette-pink-500: #fd59ca;
+  --palette-purple-600: #9514d1;
+  --palette-plum-900: #521a41;
+
+  /* Derivados com transparência */
+  --palette-white-a05: rgba(255, 255, 255, 0.05);
+  --palette-white-a12: rgba(255, 255, 255, 0.12);
+  --palette-black-a45: rgba(0, 0, 0, 0.45);
+  --palette-black-a60: rgba(0, 0, 0, 0.6);
+  --palette-black-a72: rgba(0, 0, 0, 0.72);
+  --palette-black-a85: rgba(0, 0, 0, 0.85);
+  --palette-neutral-950-a60: rgba(21, 21, 21, 0.6);
+  --palette-neutral-950-a72: rgba(21, 21, 21, 0.72);
+  --palette-neutral-950-a94: rgba(21, 21, 21, 0.94);
+  --palette-neutral-950-a98: rgba(21, 21, 21, 0.98);
+  --palette-neutral-850-a50: rgba(32, 32, 32, 0.5);
+  --palette-neutral-850-a80: rgba(32, 32, 32, 0.8);
+  --palette-pink-a15: rgba(253, 89, 202, 0.15);
+  --palette-pink-a28: rgba(253, 89, 202, 0.28);
+
+  /* ========================================================================
+   * Camada 2 — Tokens Semânticos (únicos permitidos em componentes e telas)
+   * ======================================================================== */
+
+  /* Superfícies */
+  --bg-app: var(--palette-neutral-950);
+  --bg-app-gradient-end: var(--palette-plum-900);
+  --bg-sidebar: var(--palette-neutral-900);
+  --bg-surface: var(--palette-neutral-850);
+  --bg-surface-hover: var(--palette-neutral-800);
+  --bg-surface-elevated: var(--palette-neutral-800);
+  --bg-surface-active: var(--palette-neutral-750);
+  --bg-overlay: var(--palette-black-a72);
+  --bg-control: var(--palette-neutral-850-a50);
+  --bg-control-hover: var(--palette-neutral-850-a80);
+  --bg-scrollbar-thumb: var(--palette-neutral-600);
+  --bg-carousel-fade-start: var(--palette-neutral-950-a94);
+  --bg-carousel-fade-mid: var(--palette-neutral-950-a60);
+  --bg-carousel-fade-hover-start: var(--palette-neutral-950-a98);
+  --bg-carousel-fade-hover-mid: var(--palette-neutral-950-a72);
+
+  /* Bordas */
+  --border-subtle: var(--palette-white-a05);
+  --border-strong: var(--palette-neutral-800);
+  --border-accent: var(--palette-pink-a28);
+
+  /* Texto */
+  --text-primary: var(--palette-white);
+  --text-secondary: var(--palette-neutral-500);
+  --text-muted: var(--palette-neutral-500);
+  --text-on-accent: var(--palette-white);
+
+  /* Ícones */
+  --icon-default: var(--palette-white);
+  --icon-active: var(--palette-pink-500);
+  --icon-muted: var(--palette-neutral-500);
+  --icon-on-accent: var(--palette-white);
+  --icon-on-light: var(--palette-neutral-900);
+
+  /* Marca / Acento */
+  --accent-primary: var(--palette-pink-500);
+  --accent-secondary: var(--palette-purple-600);
+  --accent-gradient: linear-gradient(
+    180deg,
+    var(--accent-primary) 0%,
+    var(--accent-secondary) 100%
+  );
+  --accent-surface: var(--palette-plum-900);
+  --accent-surface-subtle: var(--palette-pink-a15);
+
+  /* Tipografia */
+  --font-sans: "Outfit", sans-serif;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+  --text-2xl: 28px;
+  --text-display: 38px;
+  --font-regular: 400;
+  --font-medium: 500;
+  --font-semibold: 600;
+  --font-bold: 700;
+
+  /* Raios e Sombras */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+  --shadow-elevated: 0 8px 24px var(--palette-black-a60);
+  --shadow-toast: 0 6px 20px var(--palette-black-a45);
+  --shadow-cover: 0 12px 32px var(--palette-black-a45);
+  --shadow-icon: drop-shadow(0 2px 6px var(--palette-black-a85));
+
+  /* Z-index semânticos */
+  --z-carousel: 10;
+  --z-panel: 1000;
+  --z-dropdown: 2500;
+  --z-toast: 2600;
+  --z-modal: 3000;
+  --z-overlay-fullscreen: 9000;
+
+  /* Movimento */
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --ease-standard: ease;
+
+  /* Dimensões de Shell */
+  --header-height: 76px;
+  --player-height: 92px;
+  --sidebar-width: 268px;
+  --sidebar-padding: 14px;
+  --sidebar-gap: 6px;
+  --sidebar-item-font-size: 15px;
+  --sidebar-heading-font-size: var(--text-md);
+  --sidebar-settings-height: 40px;
+  --sidebar-profile-height: 52px;
+}
+
+@media (max-width: 1440px) {
+  :root {
+    --sidebar-width: 232px;
+    --sidebar-padding: 12px;
+    --sidebar-gap: 4px;
+    --sidebar-item-font-size: var(--text-md);
+    --sidebar-heading-font-size: var(--text-sm);
+    --sidebar-settings-height: 36px;
+    --sidebar-profile-height: 48px;
+  }
+}

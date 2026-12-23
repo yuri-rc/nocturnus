@@ -108,7 +108,6 @@ DropdownMenu.Content = function DropdownContent({
     ...(align === "right"
       ? { right: Math.max(16, window.innerWidth - rect.right) }
       : { left: Math.max(16, rect.left) }),
-    zIndex: 2500,
   };
 
   return createPortal(

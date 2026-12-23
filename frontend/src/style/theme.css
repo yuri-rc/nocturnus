@@ -1,8 +1,9 @@
+@import "./tokens.css";
+
+/* Aliases retrocompatíveis temporários (remover ao concluir SPEC-48) */
 :root {
-  --color-primary: #fd59ca;
-
-  --color-primary-text: #fff;
-  --color-secondary-text: #999;
-
-  --color-background-gradient: #521a41;
+  --color-primary: var(--accent-primary);
+  --color-primary-text: var(--text-primary);
+  --color-secondary-text: var(--text-secondary);
+  --color-background-gradient: var(--bg-app-gradient-end);
 }

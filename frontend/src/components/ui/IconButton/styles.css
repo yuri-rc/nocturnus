@@ -1,0 +1,95 @@
+.ui-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  color: var(--icon-default);
+  background-color: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard),
+    filter var(--duration-fast) var(--ease-standard),
+    opacity var(--duration-fast) var(--ease-standard);
+}
+
+.ui-icon-button-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.ui-icon-button svg {
+  color: currentColor;
+}
+
+.ui-icon-button.size-sm {
+  width: 32px;
+  height: 32px;
+}
+
+.ui-icon-button.size-md {
+  width: 40px;
+  height: 40px;
+}
+
+.ui-icon-button.size-lg {
+  width: 52px;
+  height: 52px;
+}
+
+.ui-icon-button.variant-ghost:hover:not(:disabled) {
+  background-color: var(--bg-surface-hover);
+}
+
+.ui-icon-button.variant-surface {
+  background-color: var(--bg-control);
+  border-color: var(--border-subtle);
+}
+
+.ui-icon-button.variant-surface:hover:not(:disabled) {
+  background-color: var(--bg-control-hover);
+  border-color: var(--border-strong);
+  transform: scale(1.06);
+  filter: brightness(1.08);
+}
+
+.ui-icon-button.variant-primary {
+  background-color: var(--text-primary);
+  color: var(--icon-on-light);
+}
+
+.ui-icon-button.variant-primary:hover:not(:disabled) {
+  transform: scale(1.06);
+  filter: brightness(1.08);
+}
+
+.ui-icon-button.variant-accent {
+  background: var(--accent-gradient);
+  color: var(--icon-on-accent);
+}
+
+.ui-icon-button.variant-accent:hover:not(:disabled) {
+  transform: scale(1.06);
+  filter: brightness(1.08);
+}
+
+.ui-icon-button.is-active {
+  color: var(--icon-active);
+}
+
+.ui-icon-button.variant-accent.is-active {
+  color: var(--icon-on-accent);
+}
+
+.ui-icon-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  filter: none;
+}

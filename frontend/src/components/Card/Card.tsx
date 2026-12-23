@@ -234,9 +234,53 @@ function CardExtra({ children, className = "", style }: CardExtraProps) {
   );
 }
 
+export interface CardBadgeProps {
+  children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+}
+
+function CardBadge({ children, className = "", style }: CardBadgeProps) {
+  return (
+    <span className={`nocturnus-card-badge ${className}`.trim()} style={style}>
+      {children}
+    </span>
+  );
+}
+
+export interface CardPlayButtonProps {
+  onClick: (e: MouseEvent<HTMLButtonElement>) => void;
+  icon: ReactNode;
+  ariaLabel?: string;
+  className?: string;
+}
+
+function CardPlayButton({
+  onClick,
+  icon,
+  ariaLabel = "Reproduzir",
+  className = "",
+}: CardPlayButtonProps) {
+  return (
+    <button
+      type="button"
+      className={`nocturnus-card-play-btn ${className}`.trim()}
+      aria-label={ariaLabel}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick(e);
+      }}
+    >
+      {icon}
+    </button>
+  );
+}
+
 // Composition Pattern Attachments
 Card.Cover = CardCover;
 Card.Content = CardContent;
 Card.Title = CardTitle;
 Card.Subtitle = CardSubtitle;
 Card.Extra = CardExtra;
+Card.Badge = CardBadge;
+Card.PlayButton = CardPlayButton;

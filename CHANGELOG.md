@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Frontend (`frontend/`):** Added Design System v2 two-layer token architecture (`src/style/tokens.css`), centralized `@keyframes spin` / `.nocturnus-spin` in `globals.css`, and new composed UI kit in `src/components/ui/` (`IconButton`, `ActionButton`, `CollectionHero`, `TrackList`/`TrackRow`, `Section`, `StateView`, `Modal`).
+- **Frontend (`frontend/`):** Added `Card.Badge` and `Card.PlayButton` optional composition slots while preserving full backward compatibility.
+
+### Changed
+- **Frontend (`frontend/`):** Converted `theme.css` into a backward-compatible alias bridge (`--color-secondary-text` aligned to `#888888`), tokenized `globals.css` (removed forced gray on `button:disabled > svg, > p`), `Card`, `DropdownMenu` (moved `z-index` from inline JS to CSS token), and `HorizontalCarousel`.
+- **Frontend (`frontend/`):** Migrated desktop layout, modals, and screens to semantic tokens from `tokens.css` (zero literal colors, redundant `font-family`, duplicate `@keyframes`, legacy `overflow: scroll`, magic `z-index`, or untransitioned `:hover` outside `Retrospective/`).
+- **Frontend (`frontend/`):** Made the sidebar responsive (`--sidebar-width: 268px` on `> 1440px`, `232px` on `<= 1440px`), set section headings to white, and removed the unused `Músicas` item.
+- **Frontend (`frontend/`):** Switched `Search` sections to `HorizontalCarousel`, removed legacy card `.actions` buttons (`▶ Tocar` / `Abrir álbum`), replaced `#ff6b6b` error color and gray `queued` icon, and switched to `CloudArrowDown`.
+- **Frontend (`frontend/`):** Removed redundant back buttons from `ArtistFavorites`, `DiscoverWeekly`, and `Radio` (keeping the global `Header` back button and internal `Settings` sub-section navigation).
+
+### Added
+- **Frontend (`frontend/`):** Added `useScrollRestoration` hook in `MainContent` to preserve and restore vertical scroll position on back/forward navigation (`POP`).
 
 ## [1.6.0] - 2026-12-17
 ### Added
