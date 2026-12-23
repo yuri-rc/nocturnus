@@ -3,14 +3,14 @@
   align-items: flex-end;
   gap: 24px;
   min-width: 0;
-  padding-bottom: 24px;
+  margin-top: 8px;
 }
 
 .ui-collection-hero-cover {
-  width: 210px;
-  height: 210px;
-  min-width: 210px;
-  min-height: 210px;
+  width: 260px;
+  height: 260px;
+  min-width: 260px;
+  min-height: 260px;
   border-radius: var(--radius-lg);
   overflow: hidden;
   background-color: var(--bg-surface);

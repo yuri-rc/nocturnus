@@ -14,6 +14,13 @@ import { patchQueryData } from "../../data/queryCache";
 import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
+import {
+  CollectionHero,
+  IconButton,
+  StateView,
+  TrackList,
+  TrackRow,
+} from "../../components/ui";
 import "../Playlist/styles.css";
 import "../Radio/styles.css";
 import "./styles.css";
@@ -49,7 +56,6 @@ export function DiscoverWeeklyComponent() {
   const { activeProfile } = useContext(ProfileContext);
 
   const [savingPlaylist, setSavingPlaylist] = useState(false);
-  const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
   const [tracksForModal, setTracksForModal] = useState<Track[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -139,70 +145,54 @@ export function DiscoverWeeklyComponent() {
 
   return (
     <section className="playlist-component radio-screen discover-weekly-screen">
-      <header className="playlist-header-area">
-        <div className="discover-weekly-header-art">
-          {hasMosaic ? (
-            <div className="discover-weekly-mosaic">
-              {covers.slice(0, 4).map((src, i) => (
-                <img
-                  key={`${src}-${i}`}
-                  src={src}
-                  alt=""
-                  className="discover-weekly-mosaic-img"
-                />
-              ))}
-            </div>
-          ) : primaryCover ? (
-            <img
-              src={primaryCover}
-              alt="Descobertas da Semana"
-              className="radio-header-art-img"
-            />
-          ) : (
-            <div className="radio-header-art-fallback">
-              <Ph.Broadcast size={56} weight="bold" style={{ color: "var(--icon-muted)" }} />
-            </div>
-          )}
-        </div>
+      <CollectionHero>
+        <CollectionHero.Cover
+          covers={hasMosaic ? covers.slice(0, 4) : []}
+          src={!hasMosaic ? primaryCover : null}
+          alt="Descobertas da Semana"
+          fallbackIcon={
+            <Ph.Broadcast size={56} weight="bold" style={{ color: "var(--icon-muted)" }} />
+          }
+        />
 
-        <div className="playlist-header-info">
-          <p className="playlist-type-badge">Playlist</p>
-          <h1 className="playlist-title">Descobertas da Semana</h1>
-          <p className="playlist-description-text">
+        <CollectionHero.Body>
+          <CollectionHero.Eyebrow>Playlist</CollectionHero.Eyebrow>
+          <CollectionHero.Title>Descobertas da Semana</CollectionHero.Title>
+          <CollectionHero.Meta>
             Baseada no que você ouviu recentemente • Atualiza toda segunda
-          </p>
+          </CollectionHero.Meta>
 
           {discovery && (tracks.length > 0 || isGenerating) && (
-            <div className="playlist-actions-row">
-              <button
-                type="button"
-                className="play-playlist-button"
+            <CollectionHero.Actions>
+              <IconButton
+                variant="accent"
+                size="lg"
+                icon={<Ph.Play size={24} weight="fill" />}
+                ariaLabel="Reproduzir Descobertas da Semana"
                 disabled={tracks.length === 0}
                 onClick={() => playAlbum(tracks, false)}
                 title="Reproduzir Descobertas da Semana"
-              >
-                <Ph.Play size={24} weight="fill" />
-              </button>
+              />
 
-              <button
-                type="button"
-                className="playlist-icon-button"
+              <IconButton
+                variant="surface"
+                size="md"
+                icon={<Ph.Shuffle size={24} weight="bold" />}
+                ariaLabel="Reproduzir em ordem aleatória"
                 disabled={tracks.length === 0}
                 onClick={() => playAlbum(tracks, true)}
                 title="Reproduzir em ordem aleatória"
-              >
-                <Ph.Shuffle size={24} weight="bold" />
-              </button>
+              />
 
               <DropdownMenu>
                 <DropdownMenu.Trigger>
-                  <button
-                    type="button"
-                    className="playlist-icon-button"
+                  <IconButton
+                    variant="surface"
+                    size="md"
+                    icon={<Ph.DotsThree size={28} weight="bold" />}
+                    ariaLabel="Mais opções"
                     title="Mais opções"
-                  >
-                    <Ph.DotsThree size={28} weight="bold" />
-                  </button>
+                  />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content align="left">
                   <DropdownMenu.Item
@@ -214,10 +204,10 @@ export function DiscoverWeeklyComponent() {
                   </DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu>
-            </div>
+            </CollectionHero.Actions>
           )}
-        </div>
-      </header>
+        </CollectionHero.Body>
+      </CollectionHero>
 
       {isGenerating && discovery && (
         <div className="radio-progress-banner">
@@ -240,147 +230,141 @@ export function DiscoverWeeklyComponent() {
       <hr className="playlist-divider" />
 
       {loading ? (
-        <div className="radio-empty-box">
-          <p className="radio-empty-text">Carregando seleção semanal...</p>
-        </div>
+        <StateView variant="loading" title="Carregando seleção semanal..." />
       ) : !discovery ? (
-        <div className="radio-empty-box">
-          <Ph.Broadcast size={40} weight="bold" style={{ color: "var(--icon-muted)" }} />
-          <p className="radio-empty-text">
-            Sua primeira Descobertas da Semana será preparada automaticamente na
-            próxima segunda-feira.
-          </p>
-        </div>
+        <StateView
+          variant="empty"
+          icon={<Ph.Broadcast size={40} weight="bold" />}
+          title="Nenhuma seleção ainda"
+          description="Sua primeira Descobertas da Semana será preparada automaticamente na próxima segunda-feira."
+        />
       ) : tracks.length === 0 ? (
-        <div className="radio-empty-box">
-          <Ph.Broadcast size={40} weight="bold" style={{ color: "var(--icon-muted)" }} />
-          <p className="radio-empty-text">
-            {isGenerating
+        <StateView
+          variant={isGenerating ? "loading" : "empty"}
+          icon={
+            isGenerating ? undefined : <Ph.Broadcast size={40} weight="bold" />
+          }
+          title={
+            isGenerating
               ? "Preparando as primeiras faixas da semana..."
-              : "Nenhuma faixa disponível nesta semana."}
-          </p>
-        </div>
+              : "Nenhuma faixa disponível nesta semana."
+          }
+        />
       ) : (
-        <div className="playlist-tracklist">
+        <TrackList>
           {tracks.map((track, idx) => {
             const isCurrent = playing?.id === track.id;
             const liked = isFavorite(track.id);
             const trackArtistName = track.artist?.name || "";
 
             return (
-              <div
+              <TrackRow
                 key={`${track.id}-${idx}`}
-                className={`radio-track-row ${isCurrent ? "active" : ""}`}
-                onMouseEnter={() => setHoveredTrackId(track.id)}
-                onMouseLeave={() => setHoveredTrackId(null)}
+                active={isCurrent}
+                playable
                 onClick={() => playTrackInList(tracks, idx)}
               >
-                <div className="radio-track-index">
-                  {hoveredTrackId === track.id || isCurrent ? (
-                    <Ph.Play
-                      size={16}
-                      weight="fill"
-                      style={{ color: isCurrent ? "var(--icon-active)" : "var(--icon-default)" }}
-                    />
-                  ) : (
-                    <span>{idx + 1}</span>
-                  )}
-                </div>
-
-                <img
-                  src={track.coverPath || undefined}
-                  alt={track.title}
-                  className="track-thumbnail"
+                <TrackRow.Index
+                  index={idx + 1}
+                  active={isCurrent}
+                  playable
+                  onPlayClick={() => playTrackInList(tracks, idx)}
                 />
-
-                <div className="radio-track-meta">
-                  <p className={`radio-track-title ${isCurrent ? "active" : ""}`}>
-                    {track.title}
-                  </p>
-                  <p className="radio-track-artist">{trackArtistName}</p>
-                </div>
-
-                <button
-                  type="button"
-                  className={`radio-like-btn ${liked ? "liked" : ""}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFavorite(track.id);
-                  }}
-                  title={
-                    liked ? "Remover dos favoritos" : "Adicionar aos favoritos"
-                  }
-                >
-                  <Ph.Heart
-                    size={18}
-                    weight={liked ? "fill" : "bold"}
-                    style={{ color: liked ? "var(--icon-active)" : "var(--icon-default)" }}
-                  />
-                </button>
-
-                <span className="radio-track-duration">
-                  {formatTrackDuration(track.duration)}
-                </span>
-
-                <DropdownMenu>
-                  <DropdownMenu.Trigger>
-                    <button
-                      type="button"
-                      className="radio-more-btn"
-                      title="Mais opções"
-                    >
-                      <Ph.DotsThree size={20} weight="bold" style={{ color: "var(--icon-default)" }} />
-                    </button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="right">
-                    <DropdownMenu.Item
-                      icon={<Ph.Plus size={16} weight="bold" />}
-                      onClick={() => {
-                        setTracksForModal([track]);
-                        setPlaylistModalOpen(true);
+                <TrackRow.Cover src={track.coverPath} alt={track.title} />
+                <TrackRow.Main
+                  title={track.title}
+                  subtitle={trackArtistName}
+                  active={isCurrent}
+                />
+                <TrackRow.Actions>
+                  <button
+                    type="button"
+                    className={`radio-like-btn ${liked ? "liked" : ""}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFavorite(track.id);
+                    }}
+                    title={
+                      liked ? "Remover dos favoritos" : "Adicionar aos favoritos"
+                    }
+                  >
+                    <Ph.Heart
+                      size={18}
+                      weight={liked ? "fill" : "bold"}
+                      style={{
+                        color: liked ? "var(--icon-active)" : "var(--icon-default)",
                       }}
-                    >
-                      Adicionar à playlist
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={
-                        <Ph.Heart
-                          size={16}
-                          weight={liked ? "fill" : "bold"}
-                        />
-                      }
-                      onClick={() => toggleFavorite(track.id)}
-                    >
-                      {liked
-                        ? "Remover dos favoritos"
-                        : "Adicionar aos favoritos"}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={<Ph.SkipForward size={16} weight="fill" />}
-                      onClick={() => playNext([track])}
-                    >
-                      Reproduzir a seguir
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      icon={<Ph.Queue size={16} weight="bold" />}
-                      onClick={() => addToQueue([track])}
-                    >
-                      Adicionar à fila
-                    </DropdownMenu.Item>
-                    {trackArtistName && (
-                      <DropdownMenu.Item
-                        icon={<Ph.Prohibit size={16} weight="bold" />}
-                        onClick={() => handleBlockArtist(trackArtistName)}
+                    />
+                  </button>
+                </TrackRow.Actions>
+                <TrackRow.Meta className="radio-track-duration">
+                  {formatTrackDuration(track.duration)}
+                </TrackRow.Meta>
+                <TrackRow.Actions>
+                  <DropdownMenu>
+                    <DropdownMenu.Trigger>
+                      <button
+                        type="button"
+                        className="radio-more-btn"
+                        title="Mais opções"
                       >
-                        Não recomendar este artista
+                        <Ph.DotsThree
+                          size={20}
+                          weight="bold"
+                          style={{ color: "var(--icon-default)" }}
+                        />
+                      </button>
+                    </DropdownMenu.Trigger>
+                    <DropdownMenu.Content align="right">
+                      <DropdownMenu.Item
+                        icon={<Ph.Plus size={16} weight="bold" />}
+                        onClick={() => {
+                          setTracksForModal([track]);
+                          setPlaylistModalOpen(true);
+                        }}
+                      >
+                        Adicionar à playlist
                       </DropdownMenu.Item>
-                    )}
-                  </DropdownMenu.Content>
-                </DropdownMenu>
-              </div>
+                      <DropdownMenu.Item
+                        icon={
+                          <Ph.Heart
+                            size={16}
+                            weight={liked ? "fill" : "bold"}
+                          />
+                        }
+                        onClick={() => toggleFavorite(track.id)}
+                      >
+                        {liked
+                          ? "Remover dos favoritos"
+                          : "Adicionar aos favoritos"}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        icon={<Ph.SkipForward size={16} weight="fill" />}
+                        onClick={() => playNext([track])}
+                      >
+                        Reproduzir a seguir
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        icon={<Ph.Queue size={16} weight="bold" />}
+                        onClick={() => addToQueue([track])}
+                      >
+                        Adicionar à fila
+                      </DropdownMenu.Item>
+                      {trackArtistName && (
+                        <DropdownMenu.Item
+                          icon={<Ph.Prohibit size={16} weight="bold" />}
+                          onClick={() => handleBlockArtist(trackArtistName)}
+                        >
+                          Não recomendar este artista
+                        </DropdownMenu.Item>
+                      )}
+                    </DropdownMenu.Content>
+                  </DropdownMenu>
+                </TrackRow.Actions>
+              </TrackRow>
             );
           })}
-        </div>
+        </TrackList>
       )}
 
       <AddToPlaylistModal

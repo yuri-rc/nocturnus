@@ -16,6 +16,7 @@ import {
   unfollowArtist,
 } from "../../api/client";
 import { AlbumCard, Card } from "../../components/Card";
+import { ActionButton } from "../../components/ui";
 import logomark from "../../assets/nocturnos_logomark.svg";
 import { HorizontalCarousel } from "../../components/HorizontalCarousel";
 import { PlaylistContext } from "../../context/PlaylistContext";
@@ -297,40 +298,24 @@ export function ArtistComponent() {
           <h1>{artist.name}</h1>
           <div className="artist-header-actions">
             {isLocalArtist && (
-              <button
-                type="button"
-                className="artist-sync-releases-btn"
-                disabled={syncingReleases}
+              <ActionButton
+                variant="surface"
+                loading={syncingReleases}
+                icon={<Ph.ArrowsClockwise size={16} weight="bold" />}
                 onClick={handleSyncReleases}
               >
-                <Ph.ArrowsClockwise
-                  size={16}
-                  weight="bold"
-                  style={{ color: "var(--icon-default)" }}
-                  className={syncingReleases ? "spin" : ""}
-                />
-                <span>
-                  {syncingReleases ? "Verificando..." : "Verificar lançamentos"}
-                </span>
-              </button>
+                {syncingReleases ? "Verificando..." : "Verificar lançamentos"}
+              </ActionButton>
             )}
             {artist.externalId && (
-              <button
-                type="button"
-                className="artist-sync-releases-btn"
-                disabled={refreshingCatalog}
+              <ActionButton
+                variant="surface"
+                loading={refreshingCatalog}
+                icon={<Ph.ArrowsClockwise size={16} weight="bold" />}
                 onClick={handleRefreshCatalog}
               >
-                <Ph.ArrowsClockwise
-                  size={16}
-                  weight="bold"
-                  style={{ color: "var(--icon-default)" }}
-                  className={refreshingCatalog ? "spin" : ""}
-                />
-                <span>
-                  {refreshingCatalog ? "Atualizando..." : "Atualizar catálogo"}
-                </span>
-              </button>
+                {refreshingCatalog ? "Atualizando..." : "Atualizar catálogo"}
+              </ActionButton>
             )}
             {releaseSyncMessage && (
               <span className="artist-sync-releases-feedback">

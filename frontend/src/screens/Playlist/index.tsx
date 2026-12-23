@@ -15,6 +15,13 @@ import { useCachedQuery } from "../../hooks/useCachedQuery";
 import { Track } from "../Album";
 import { DropdownMenu } from "../../components/DropdownMenu";
 import { AddToPlaylistModal } from "../../components/AddToPlaylistModal";
+import {
+  CollectionHero,
+  IconButton,
+  StateView,
+  TrackList,
+  TrackRow,
+} from "../../components/ui";
 import logomark from "../../assets/nocturnos_logomark.svg";
 import "./styles.css";
 
@@ -32,8 +39,6 @@ export function PlaylistComponent() {
     isFavorite,
   } = useContext(PlaylistContext);
   const { activeProfile } = useContext(ProfileContext);
-
-  const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null);
 
   // Modal para adicionar faixa a outra playlist
   const [playlistModalOpen, setPlaylistModalOpen] = useState(false);
@@ -189,54 +194,56 @@ export function PlaylistComponent() {
 
   return (
     <section className="playlist-component">
-      {/* Header da Playlist */}
-      <div className="playlist-header-area">
+      <CollectionHero>
         {renderPlaylistCover()}
 
-        <div className="playlist-header-info">
-          <p className="playlist-type-badge">Playlist</p>
-          <h1 className="playlist-title">{playlist.name}</h1>
+        <CollectionHero.Body>
+          <CollectionHero.Eyebrow>Playlist</CollectionHero.Eyebrow>
+          <CollectionHero.Title>{playlist.name}</CollectionHero.Title>
 
           {playlist.description && (
             <p className="playlist-description-text">{playlist.description}</p>
           )}
 
-          <div className="playlist-meta-row">
-            <p>
-              {tracks.length} músicas •{" "}
-              {formatTotalDuration(playlist.totalDurationSeconds)}
-              {sharedLabel ? ` • ${sharedLabel}` : ""}
-            </p>
-          </div>
+          <CollectionHero.Meta>
+            {tracks.length} músicas •{" "}
+            {formatTotalDuration(playlist.totalDurationSeconds)}
+            {sharedLabel ? ` • ${sharedLabel}` : ""}
+          </CollectionHero.Meta>
 
-          <div className="playlist-actions-row">
-            <button
-              className="play-playlist-button"
+          <CollectionHero.Actions>
+            <IconButton
+              variant="accent"
+              size="lg"
+              icon={<Ph.Play size={24} weight="fill" />}
+              ariaLabel="Tocar playlist"
               title="Tocar playlist"
               disabled={tracks.length === 0}
               onClick={() =>
                 playAlbum(tracks, false, { type: "playlist", id: playlistId })
               }
-            >
-              <Ph.Play size={24} weight="fill" />
-            </button>
-            <button
-              className="playlist-icon-button"
+            />
+            <IconButton
+              variant="surface"
+              size="md"
+              icon={<Ph.Shuffle size={24} weight="bold" />}
+              ariaLabel="Ordem aleatória"
               title="Ordem aleatória"
               disabled={tracks.length === 0}
               onClick={() =>
                 playAlbum(tracks, true, { type: "playlist", id: playlistId })
               }
-            >
-              <Ph.Shuffle size={24} weight="bold" />
-            </button>
+            />
 
-            {/* 3 Pontos da Playlist */}
             <DropdownMenu>
               <DropdownMenu.Trigger>
-                <button className="playlist-icon-button" title="Mais opções">
-                  <Ph.DotsThree size={28} weight="bold" />
-                </button>
+                <IconButton
+                  variant="surface"
+                  size="md"
+                  icon={<Ph.DotsThree size={28} weight="bold" />}
+                  ariaLabel="Mais opções"
+                  title="Mais opções"
+                />
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="left">
                 <DropdownMenu.Item
@@ -273,33 +280,32 @@ export function PlaylistComponent() {
                 )}
               </DropdownMenu.Content>
             </DropdownMenu>
-          </div>
-        </div>
-      </div>
+          </CollectionHero.Actions>
+        </CollectionHero.Body>
+      </CollectionHero>
 
       <hr className="playlist-divider" />
 
-      {/* Lista de Faixas */}
-      <div className="playlist-tracklist">
-        {tracks.length === 0 ? (
-          <div className="playlist-empty-tracks">
-            <p>Esta playlist ainda não tem músicas.</p>
-          </div>
-        ) : (
-          tracks.map((item, index) => {
+      {tracks.length === 0 ? (
+        <StateView
+          variant="empty"
+          icon={<Ph.Playlist size={40} weight="bold" />}
+          title="Esta playlist ainda não tem músicas."
+        />
+      ) : (
+        <TrackList>
+          {tracks.map((item, index) => {
             const isCurrentlyPlaying =
               playing?.id === item.id &&
               playbackSource?.type === "playlist" &&
               playbackSource?.id === playlistId;
-            const isHovered = hoveredTrackId === item.id;
             const isFav = isFavorite(item.id);
 
             return (
-              <div
+              <TrackRow
                 key={`${item.id}-${index}`}
-                className={`track-row ${isCurrentlyPlaying ? "active" : ""}`}
-                onMouseEnter={() => setHoveredTrackId(item.id)}
-                onMouseLeave={() => setHoveredTrackId(null)}
+                active={isCurrentlyPlaying}
+                playable
                 onClick={() =>
                   playTrackInList(tracks, index, {
                     type: "playlist",
@@ -307,57 +313,48 @@ export function PlaylistComponent() {
                   })
                 }
               >
-                {/* Número / Play Icon */}
-                <div className="track-number-col">
-                  {isHovered || isCurrentlyPlaying ? (
-                    <button
-                      className="track-play-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        playTrackInList(tracks, index, {
-                          type: "playlist",
-                          id: playlistId,
-                        });
-                      }}
-                    >
-                      <Ph.Play size={16} weight="fill" />
-                    </button>
-                  ) : (
-                    <span className="track-index">{index + 1}</span>
-                  )}
-                </div>
-
-                {/* Capa miniatura da faixa */}
-                <img
-                  src={item.coverPath || item.album?.coverPath}
-                  alt=""
-                  className="track-thumbnail"
+                <TrackRow.Index
+                  index={index + 1}
+                  active={isCurrentlyPlaying}
+                  playable
+                  onPlayClick={() =>
+                    playTrackInList(tracks, index, {
+                      type: "playlist",
+                      id: playlistId,
+                    })
+                  }
                 />
-
-                {/* Título e Artista */}
-                <div className="track-main-info">
-                  <p
-                    className={`track-title ${isCurrentlyPlaying ? "highlight" : ""}`}
+                <TrackRow.Cover
+                  src={item.coverPath || item.album?.coverPath}
+                  alt={item.title}
+                />
+                <TrackRow.Main
+                  title={item.title}
+                  subtitle={item.artist.name?.replace(/\//g, ", ")}
+                  active={isCurrentlyPlaying}
+                />
+                <TrackRow.Actions>
+                  <button
+                    className={`track-fav-btn ${isFav ? "favorited" : ""}`}
+                    title={
+                      isFav ? "Remover dos favoritos" : "Salvar nos favoritos"
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFavorite(item.id);
+                    }}
                   >
-                    {item.title}
-                  </p>
-                  <p className="track-artist">
-                    {item.artist.name?.replace(/\//g, ", ")}
-                  </p>
-                </div>
-
-                {/* Ações da Faixa: Duração (MM:SS), 3 Pontos (...), Coração (<3) */}
-                <div className="track-side-actions">
-                  {/* Tempo MM:SS */}
-                  <span className="track-duration">
-                    {formatTrackDuration(item.duration)}
-                  </span>
-
-                  {/* 3 Pontos da Faixa */}
+                    <Ph.Heart size={20} weight={isFav ? "fill" : "bold"} />
+                  </button>
+                </TrackRow.Actions>
+                <TrackRow.Meta>
+                  {formatTrackDuration(item.duration)}
+                </TrackRow.Meta>
+                <TrackRow.Actions>
                   <DropdownMenu>
                     <DropdownMenu.Trigger>
                       <button className="track-more-btn" title="Mais opções">
-                        <Ph.DotsThree size={24} weight="bold" />
+                        <Ph.DotsThree size={20} weight="bold" />
                       </button>
                     </DropdownMenu.Trigger>
                     <DropdownMenu.Content align="right">
@@ -395,26 +392,12 @@ export function PlaylistComponent() {
                       </DropdownMenu.Item>
                     </DropdownMenu.Content>
                   </DropdownMenu>
-
-                  {/* Botão de Favorito (Coração) */}
-                  <button
-                    className={`track-fav-btn ${isFav ? "favorited" : ""}`}
-                    title={
-                      isFav ? "Remover dos favoritos" : "Salvar nos favoritos"
-                    }
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFavorite(item.id);
-                    }}
-                  >
-                    <Ph.Heart size={24} weight={isFav ? "fill" : "bold"} />
-                  </button>
-                </div>
-              </div>
+                </TrackRow.Actions>
+              </TrackRow>
             );
-          })
-        )}
-      </div>
+          })}
+        </TrackList>
+      )}
 
       {/* Modal Adicionar à Playlist */}
       <AddToPlaylistModal

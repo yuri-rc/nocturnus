@@ -21,9 +21,9 @@
 .ui-track-row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  gap: 16px;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
   min-width: 0;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
@@ -35,7 +35,7 @@
 }
 
 .ui-track-row.is-playable:hover {
-  background-color: var(--bg-surface-hover);
+  background-color: var(--bg-surface);
 }
 
 .ui-track-row.is-active {
@@ -144,10 +144,14 @@
 }
 
 .ui-track-row-meta {
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--font-medium);
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
+  min-width: 40px;
+  text-align: right;
 }
 
 .ui-track-row-actions {

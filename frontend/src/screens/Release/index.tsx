@@ -11,6 +11,13 @@ import {
   ReleaseTrackItem,
 } from "../../api/client";
 import { useCachedQuery } from "../../hooks/useCachedQuery";
+import {
+  ActionButton,
+  CollectionHero,
+  StateView,
+  TrackList,
+  TrackRow,
+} from "../../components/ui";
 import "../Album/styles.css";
 import "./styles.css";
 
@@ -138,7 +145,7 @@ export function ReleaseComponent() {
   if (loading) {
     return (
       <section className="album-component release-screen">
-        <p className="release-feedback-text">Carregando lançamento...</p>
+        <StateView variant="loading" title="Carregando lançamento..." />
       </section>
     );
   }
@@ -146,9 +153,7 @@ export function ReleaseComponent() {
   if (error || !release) {
     return (
       <section className="album-component release-screen">
-        <p className="release-feedback-text">
-          {error || "Lançamento não encontrado."}
-        </p>
+        <StateView variant="error" title={error || "Lançamento não encontrado."} />
       </section>
     );
   }
@@ -157,24 +162,20 @@ export function ReleaseComponent() {
 
   return (
     <section className="album-component release-screen">
-      <div className="album-header">
-        {release.coverUrl ? (
-          <img
-            src={release.coverUrl}
-            alt={release.title}
-            className="album-cover-img"
-          />
-        ) : (
-          <div className="album-cover-img release-cover-fallback">
+      <CollectionHero>
+        <CollectionHero.Cover
+          src={release.coverUrl}
+          alt={release.title}
+          fallbackIcon={
             <Ph.MusicNotesSimple size={48} style={{ color: "var(--icon-muted)" }} />
-          </div>
-        )}
+          }
+        />
 
-        <div className="album-header-info">
-          <p className="album-type-badge release-type-badge">
+        <CollectionHero.Body>
+          <CollectionHero.Eyebrow>
             LANÇAMENTO • {formatReleaseTypeLabel(release.releaseType)}
-          </p>
-          <h1 className="album-title">{release.title}</h1>
+          </CollectionHero.Eyebrow>
+          <CollectionHero.Title>{release.title}</CollectionHero.Title>
 
           <div
             className="album-artist-row release-artist-clickable"
@@ -194,67 +195,68 @@ export function ReleaseComponent() {
             <h2>{release.artistName}</h2>
           </div>
 
-          <div className="album-meta-row">
-            <p>{formatReleaseDate(release.releaseDate)}</p>
-            <div className="album-dot" />
-            <p>
+          <CollectionHero.Meta>
+            <span>{formatReleaseDate(release.releaseDate)}</span>
+            <span>•</span>
+            <span>
               {tracks.length} {tracks.length === 1 ? "música" : "músicas"} •{" "}
               {formatTotalDuration(tracks)}
-            </p>
-          </div>
+            </span>
+          </CollectionHero.Meta>
 
-          <div className="album-actions-row">
+          <CollectionHero.Actions>
             {release.status === "downloaded" && release.downloadedAlbumId ? (
-              <button
-                className="release-primary-btn"
+              <ActionButton
+                variant="accent"
+                icon={<Ph.CheckCircle size={20} weight="bold" />}
                 onClick={() => navigate(`/albums/${release.downloadedAlbumId}`)}
               >
-                <Ph.CheckCircle size={20} weight="bold" />
-                <span>Abrir álbum na biblioteca</span>
-              </button>
+                Abrir álbum na biblioteca
+              </ActionButton>
             ) : release.status === "downloading" ? (
               <>
-                <button className="release-primary-btn" disabled>
-                  <Ph.Clock size={20} weight="bold" />
-                  <span>Baixando no servidor...</span>
-                </button>
-                <button
-                  className="release-secondary-btn"
+                <ActionButton
+                  variant="accent"
+                  disabled
+                  icon={<Ph.Clock size={20} weight="bold" />}
+                >
+                  Baixando no servidor...
+                </ActionButton>
+                <ActionButton
+                  variant="surface"
                   onClick={() => navigate("/downloads")}
                 >
-                  <span>Ver downloads</span>
-                </button>
+                  Ver downloads
+                </ActionButton>
               </>
             ) : (
-              <button
-                className="release-primary-btn"
-                disabled={submittingAlbum}
+              <ActionButton
+                variant="accent"
+                loading={submittingAlbum}
+                icon={<Ph.CloudArrowDown size={20} weight="bold" />}
                 onClick={handleDownloadAlbum}
               >
-                <Ph.DownloadSimple size={20} weight="bold" />
-                <span>
-                  {submittingAlbum ? "Enfileirando..." : "Baixar no servidor"}
-                </span>
-              </button>
+                {submittingAlbum ? "Enfileirando..." : "Baixar no servidor"}
+              </ActionButton>
             )}
 
             {release.status !== "downloaded" && (
-              <button
-                className="release-secondary-btn"
+              <ActionButton
+                variant="surface"
                 disabled={dismissing}
+                icon={<Ph.X size={18} weight="bold" />}
                 onClick={handleDismiss}
               >
-                <Ph.X size={18} weight="bold" />
-                <span>Dispensar</span>
-              </button>
+                Dispensar
+              </ActionButton>
             )}
-          </div>
-        </div>
-      </div>
+          </CollectionHero.Actions>
+        </CollectionHero.Body>
+      </CollectionHero>
 
       <hr className="album-divider" />
 
-      <div className="album-tracklist">
+      <TrackList>
         {tracks.map((item, index) => {
           const isBusy =
             Boolean(submittingTrackIds[item.id]) ||
@@ -263,23 +265,11 @@ export function ReleaseComponent() {
           const isDone = item.downloadStatus === "completed";
 
           return (
-            <div key={item.id} className="track-row release-track-row">
-              <div className="track-number-col release-track-muted">
-                <span className="track-index">
-                  {item.trackNumber || index + 1}
-                </span>
-              </div>
-
-              <div className="track-main-info release-track-muted">
-                <p className="track-title">{item.title}</p>
-                <p className="track-artist">{item.artistName}</p>
-              </div>
-
-              <div className="track-side-actions">
-                <span className="track-duration release-track-muted">
-                  {formatTrackDuration(item.duration)}
-                </span>
-
+            <TrackRow key={item.id} playable={false}>
+              <TrackRow.Index index={item.trackNumber || index + 1} playable={false} />
+              <TrackRow.Main title={item.title} subtitle={item.artistName} />
+              <TrackRow.Meta>{formatTrackDuration(item.duration)}</TrackRow.Meta>
+              <TrackRow.Actions>
                 <button
                   className="release-track-download-btn"
                   disabled={isBusy || isDone}
@@ -299,14 +289,14 @@ export function ReleaseComponent() {
                   ) : item.downloadStatus === "failed" ? (
                     <Ph.WarningCircle size={20} weight="bold" style={{ color: "var(--icon-muted)" }} />
                   ) : (
-                    <Ph.DownloadSimple size={20} weight="bold" />
+                    <Ph.CloudArrowDown size={20} weight="bold" />
                   )}
                 </button>
-              </div>
-            </div>
+              </TrackRow.Actions>
+            </TrackRow>
           );
         })}
-      </div>
+      </TrackList>
     </section>
   );
 }

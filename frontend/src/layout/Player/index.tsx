@@ -1472,7 +1472,7 @@ export function Player() {
       </section>
       <section style={{ flex: 1, justifyContent: "flex-end" }}>
         {(() => {
-          const currentTrackId = playing?.id ?? "";
+          const currentTrackId = activeTrackId ?? "";
           const isCurrentFavorite = currentTrackId
             ? isFavorite(currentTrackId)
             : false;
@@ -1500,6 +1500,7 @@ export function Player() {
         <button
           className={`lyrics-button${isLyrics ? " active" : ""}`}
           aria-pressed={isLyrics}
+          disabled={!displayTrack && !isLyrics}
           onClick={() => (isLyrics ? navigate(-1) : navigate("/lyrics"))}
         >
           <Ph.MicrophoneStage size={24} weight="bold" />
@@ -1508,6 +1509,7 @@ export function Player() {
           className={`queue-button${queueOpen ? " active" : ""}`}
           aria-pressed={queueOpen}
           aria-label="Fila"
+          disabled={!displayTrack && !queueOpen && playlist.length === 0}
           onClick={() => {
             const next = !queueOpen;
             setQueueOpen(next);
