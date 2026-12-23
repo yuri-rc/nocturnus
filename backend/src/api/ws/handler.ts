@@ -601,7 +601,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           }
           s.state.isPlaying = true;
           bumpStateVersion(s);
-          broadcastSessionStateToRoles(s, ["controller"], deviceId);
+          broadcastSessionState(s, deviceId);
           broadcastSessionList();
           const queueItems = (s.state.queue || []).map((tid: string) => ({
             trackId: tid,
@@ -622,7 +622,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           }
           s.state.isPlaying = false;
           bumpStateVersion(s);
-          broadcastSessionStateToRoles(s, ["controller"], deviceId);
+          broadcastSessionState(s, deviceId);
           broadcastSessionList();
           break;
         }
@@ -631,7 +631,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
             s.state.currentTime = msg.payload.currentTime;
           }
           bumpStateVersion(s);
-          broadcastSessionStateToRoles(s, ["controller"], deviceId);
+          broadcastSessionState(s, deviceId);
           break;
         }
         if (msg.action === "SET_REPEAT") {
@@ -639,7 +639,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           if (nextRepeat) {
             s.state.repeatMode = nextRepeat;
             bumpStateVersion(s);
-            broadcastSessionStateToRoles(s, ["controller"], deviceId);
+            broadcastSessionState(s, deviceId);
           }
           break;
         }
@@ -650,7 +650,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
               s.state.queue = msg.payload.queue;
             }
             bumpStateVersion(s);
-            broadcastSessionStateToRoles(s, ["controller"], deviceId);
+            broadcastSessionState(s, deviceId);
             if (Array.isArray(msg.payload?.queue)) {
               const qi = (s.state.queue || []).map((tid: string) => ({
                 trackId: tid,
@@ -687,7 +687,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
                 nextIdx,
                 cacheKey,
               );
-              broadcastSessionStateToRoles(s, ["controller"], deviceId);
+              broadcastSessionState(s, deviceId);
               broadcastSessionList();
             }
           }

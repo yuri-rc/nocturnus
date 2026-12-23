@@ -805,7 +805,7 @@ export function Player() {
         ? Math.min(rawSyncedTime, rt.duration)
         : rawSyncedTime;
 
-    if (rt && rt.trackId !== playing?.id) {
+    if (rt && rt.trackId !== playingRef.current?.id) {
       pendingRemoteSeekRef.current = syncedTime > 0 ? syncedTime : null;
       const resolved = buildStubOrCachedTrack(rt.trackId, rt);
       setPlaying(resolved);
@@ -817,7 +817,7 @@ export function Player() {
       }
       setIsPlaying(remoteState.isPlaying);
     } else {
-      if (rt && isStubTrack(playing)) {
+      if (rt && isStubTrack(playingRef.current)) {
         const resolved = buildStubOrCachedTrack(rt.trackId, rt);
         if (!isStubTrack(resolved)) setPlaying(resolved);
         else hydrateMissingTracks([rt.trackId]);
@@ -900,7 +900,7 @@ export function Player() {
       if (Array.isArray(payload?.queue) && payload.queue.length > 0) {
         syncQueueFromIds(payload.queue, payload?.trackId ? payload : undefined);
       }
-      if (payload?.trackId && payload.trackId !== playing?.id) {
+      if (payload?.trackId && payload.trackId !== playingRef.current?.id) {
         const targetPos =
           typeof payload?.currentTime === "number"
             ? payload.currentTime + delta
@@ -917,7 +917,7 @@ export function Player() {
         if (
           typeof payload?.currentTime === "number" &&
           audioRef.current &&
-          (!payload?.trackId || payload.trackId === playing?.id)
+          (!payload?.trackId || payload.trackId === playingRef.current?.id)
         ) {
           const target = payload.currentTime + delta;
           audioRef.current.currentTime = target;
@@ -970,6 +970,8 @@ export function Player() {
         repeatModeRef.current,
       );
       if (nextIdx !== null && playlistRef.current[nextIdx]) {
+        pendingRemoteSeekRef.current = null;
+        setCurrentTime(0);
         setPlaying(playlistRef.current[nextIdx]);
       }
     } else if (action === "PREV" && playlistRef.current.length > 0) {
@@ -979,6 +981,8 @@ export function Player() {
         repeatModeRef.current,
       );
       if (prevIdx !== null && playlistRef.current[prevIdx]) {
+        pendingRemoteSeekRef.current = null;
+        setCurrentTime(0);
         setPlaying(playlistRef.current[prevIdx]);
       }
     }

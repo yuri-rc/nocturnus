@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed
+- **Backend, Desktop & Mobile (Listen Together / Jam sync):** Broadcast authoritative `STATE_UPDATE` to all session roles (including other `player` devices, not only `controller`) on `PLAY`/`PAUSE`/`SEEK`/`SET_REPEAT`/`SET_SHUFFLE`/`NEXT`/`PREV` in `handler.ts`; replaced stale `playing?.id` closures with `playingRef.current?.id` and reset `pendingRemoteSeekRef`/`currentTime` on remote `NEXT`/`PREV` in Desktop `Player`; allowed Android `player` role to react to `STATE_UPDATE` track changes (not only `isSync == true`).
 
 ## [1.7.0] - 2026-12-23
 ### Added
