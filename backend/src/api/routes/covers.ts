@@ -6,6 +6,9 @@ import fs from "fs";
 import path from "path";
 import { execFileSync } from "child_process";
 
+const COVER_CACHE_CONTROL = "public, max-age=604800";
+const ARTIST_COVER_CACHE_CONTROL = "public, max-age=86400";
+
 function serveCoverFromTrack(filePath: string, rep: any) {
   if (!filePath || !fs.existsSync(filePath)) {
     return rep.code(404).send({ error: "File not found" });
@@ -18,6 +21,7 @@ function serveCoverFromTrack(filePath: string, rep: any) {
       buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a";
     return rep
       .header("Content-Type", isPng ? "image/png" : "image/jpeg")
+      .header("Cache-Control", COVER_CACHE_CONTROL)
       .send(buf);
   }
 
@@ -51,6 +55,7 @@ function serveCoverFromTrack(filePath: string, rep: any) {
     buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a";
   return rep
     .header("Content-Type", isPng ? "image/png" : "image/jpeg")
+    .header("Cache-Control", COVER_CACHE_CONTROL)
     .send(buf);
 }
 
@@ -67,6 +72,7 @@ function serveAlbumCover(albumId: string, rep: any) {
         buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a";
       return rep
         .header("Content-Type", isPng ? "image/png" : "image/jpeg")
+        .header("Cache-Control", COVER_CACHE_CONTROL)
         .send(buf);
     }
   }
@@ -95,6 +101,7 @@ export async function coverRoutes(app: FastifyInstance) {
             buf.length >= 8 && buf.toString("hex", 0, 8) === "89504e470d0a1a0a";
           return rep
             .header("Content-Type", isPng ? "image/png" : "image/jpeg")
+            .header("Cache-Control", COVER_CACHE_CONTROL)
             .send(buf);
         }
       }
@@ -138,9 +145,16 @@ function detectImageContentType(buf: Buffer, filePath?: string): string {
   return "image/jpeg";
 }
 
-function sendImageFile(filePath: string, rep: any) {
+function sendImageFile(
+  filePath: string,
+  rep: any,
+  cacheControl = ARTIST_COVER_CACHE_CONTROL,
+) {
   const buf = fs.readFileSync(filePath);
-  return rep.header("Content-Type", detectImageContentType(buf, filePath)).send(buf);
+  return rep
+    .header("Content-Type", detectImageContentType(buf, filePath))
+    .header("Cache-Control", cacheControl)
+    .send(buf);
 }
 
   app.get("/artist/:id", async (req, rep) => {
@@ -225,6 +239,7 @@ function sendImageFile(filePath: string, rep: any) {
       };
       return rep
         .header("Content-Type", mime[ext] || "application/octet-stream")
+        .header("Cache-Control", COVER_CACHE_CONTROL)
         .send(fs.createReadStream(inCoversCache));
     }
 
@@ -248,6 +263,7 @@ function sendImageFile(filePath: string, rep: any) {
     };
     return rep
       .header("Content-Type", mime[ext] || "application/octet-stream")
+      .header("Cache-Control", COVER_CACHE_CONTROL)
       .send(fs.createReadStream(resolved));
   });
 }
