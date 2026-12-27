@@ -54,10 +54,12 @@ export function Modal({
 function ModalHeader({
   title,
   onClose,
+  closeDisabled = false,
   children,
 }: {
   title?: ReactNode;
   onClose?: () => void;
+  closeDisabled?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -71,6 +73,7 @@ function ModalHeader({
           icon={<Ph.X size={20} weight="bold" />}
           ariaLabel="Fechar"
           size="sm"
+          disabled={closeDisabled}
           onClick={onClose}
         />
       )}

@@ -1,65 +1,17 @@
-.add-playlist-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--bg-overlay);
-  backdrop-filter: blur(4px);
-  z-index: var(--z-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.add-playlist-modal-box {
-  width: 672px;
-  max-width: 90vw;
+.ui-modal-dialog.add-playlist-modal {
   height: 414px;
   max-height: 85vh;
-  background: var(--bg-sidebar);
-  border-radius: 16px;
-  padding: 24px;
+}
+
+.add-playlist-body {
   display: flex;
   flex-direction: column;
-  box-shadow: var(--shadow-cover);
-  box-sizing: border-box;
-}
-
-.add-playlist-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-}
-
-.add-playlist-header h2 {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.add-playlist-close-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-primary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border-radius: 50%;
-  opacity: 0.8;
-  transition: opacity 0.15s;
-}
-
-.add-playlist-close-btn:hover {
-  opacity: 1;
 }
 
 .add-playlist-list {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  margin-top: 24px;
   overflow-y: auto;
   padding-right: 6px;
   flex: 1;
@@ -124,30 +76,4 @@
   margin-left: 4px;
 }
 
-.add-playlist-toggle-btn {
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  border-radius: 50%;
-  background: var(--bg-surface);
-  border: none;
-  color: var(--text-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    transform 0.15s;
-}
 
-.add-playlist-toggle-btn:hover {
-  background: var(--bg-surface-active);
-  transform: scale(1.08);
-}
-
-.add-playlist-toggle-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none;
-}

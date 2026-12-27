@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import * as Ph from "phosphor-react";
 import { useWs, SessionListItem } from "../../context/WsContext";
 import { Input } from "../Input";
+import { IconButton } from "../ui/IconButton";
 import "./styles.css";
 
 export function DeviceModal() {
@@ -61,25 +62,25 @@ export function DeviceModal() {
           />
         </div>
         <div className="device-header-actions">
-          <button
-            type="button"
-            className="icon-btn"
+          <IconButton
+            variant="ghost"
+            size="sm"
+            className="device-icon-btn"
             title="Atualizar sessões"
-            aria-label="Atualizar sessões"
+            ariaLabel="Atualizar sessões"
             onClick={refreshSessions}
             disabled={!wsConnected}
-          >
-            <Ph.ArrowCounterClockwise size={18} weight="bold" />
-          </button>
-          <button
-            type="button"
-            className="icon-btn close-btn"
+            icon={<Ph.ArrowCounterClockwise size={18} weight="bold" />}
+          />
+          <IconButton
+            variant="ghost"
+            size="sm"
+            className="device-icon-btn"
             title="Fechar"
-            aria-label="Fechar"
+            ariaLabel="Fechar"
             onClick={() => setDeviceModalOpen(false)}
-          >
-            <Ph.X size={18} weight="bold" />
-          </button>
+            icon={<Ph.X size={18} weight="bold" />}
+          />
         </div>
       </header>
 
@@ -121,31 +122,31 @@ export function DeviceModal() {
                   >
                     Salvar
                   </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    className="device-icon-btn"
                     title="Cancelar"
-                    aria-label="Cancelar edição"
+                    ariaLabel="Cancelar edição"
                     onClick={handleCancelName}
-                  >
-                    <Ph.X size={15} weight="bold" />
-                  </button>
+                    icon={<Ph.X size={15} weight="bold" />}
+                  />
                 </div>
               ) : (
                 <div className="local-name-row">
                   <span className="local-name-text">{deviceName}</span>
-                  <button
-                    type="button"
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
                     className="edit-name-btn"
                     title="Editar nome"
-                    aria-label="Editar nome do dispositivo"
+                    ariaLabel="Editar nome do dispositivo"
                     onClick={() => {
                       setTempName(deviceName);
                       setEditingName(true);
                     }}
-                  >
-                    <Ph.PencilSimple size={15} weight="bold" />
-                  </button>
+                    icon={<Ph.PencilSimple size={15} weight="bold" />}
+                  />
                 </div>
               )}
               <p className="local-status-text">{localStatusText}</p>

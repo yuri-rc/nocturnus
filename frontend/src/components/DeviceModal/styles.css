@@ -74,33 +74,9 @@
   flex-shrink: 0;
 }
 
-.icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.ui-icon-button.device-icon-btn {
   width: 30px;
   height: 30px;
-  border-radius: 50%;
-  background: transparent;
-  border: none;
-  color: var(--text-primary);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.15s ease, color 0.15s ease;
-
-  &:hover:not(:disabled) {
-    background-color: var(--bg-surface);
-    color: var(--text-primary);
-  }
-
-  &:disabled {
-    color: var(--text-secondary);
-    cursor: not-allowed;
-  }
-
-  &.close-btn {
-    color: var(--text-primary);
-  }
 }
 
 .device-body {
@@ -239,24 +215,9 @@
   white-space: nowrap;
 }
 
-.edit-name-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.ui-icon-button.edit-name-btn {
   width: 24px;
   height: 24px;
-  border-radius: 50%;
-  background: transparent;
-  border: none;
-  color: var(--icon-default);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.15s ease, color 0.15s ease;
-
-  &:hover {
-    background-color: var(--bg-surface);
-    color: var(--text-primary);
-  }
 }
 
 .local-status-text {

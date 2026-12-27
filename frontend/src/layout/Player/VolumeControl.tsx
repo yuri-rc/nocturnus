@@ -1,5 +1,6 @@
 import * as Ph from "phosphor-react";
 import { ProgressBar } from "../../components/ProgressBar";
+import { IconButton } from "../../components/ui/IconButton";
 
 interface VolumeControlProps {
   volume: number;
@@ -21,26 +22,29 @@ export function VolumeControl({
 
   return (
     <div className="volume-container">
-      <button
+      <IconButton
+        variant="ghost"
+        size="sm"
         className="volume-button"
         disabled={disabled}
         onClick={() => {
           if (!disabled) onToggleMute();
         }}
-        aria-label={
+        ariaLabel={
           disabled
             ? "Áudio desativado no modo Controle"
             : effectiveMuted
               ? "Desmutar"
               : "Mutar"
         }
-      >
-        {effectiveMuted || volume === 0 ? (
-          <Ph.SpeakerSlash size={24} weight="bold" />
-        ) : (
-          <Ph.SpeakerHigh size={24} weight="bold" />
-        )}
-      </button>
+        icon={
+          effectiveMuted || volume === 0 ? (
+            <Ph.SpeakerSlash size={24} weight="bold" />
+          ) : (
+            <Ph.SpeakerHigh size={24} weight="bold" />
+          )
+        }
+      />
       <ProgressBar
         value={display}
         max={1}
