@@ -10,6 +10,7 @@ import {
 } from "../../api/client";
 import { ProfileContext } from "../../context/ProfileContext";
 import { RetrospectiveStories } from "../../components/Retrospective/RetrospectiveStories";
+import { StateView } from "../../components/ui";
 import "./styles.css";
 
 export const DEBUG_BANNER_STORAGE_KEY = "nocturnus_debug_retro_banner";
@@ -121,13 +122,12 @@ export function Retrospectives() {
       {loading ? (
         <p className="retrospectives-empty">Carregando retrospectivas...</p>
       ) : items.length === 0 ? (
-        <div className="retrospectives-empty-box">
-          <Ph.Clock size={32} weight="bold" />
-          <p>Nenhuma retrospectiva gerada ainda.</p>
-          <span>
-            Suas retrospectivas mensais chegam todo dia 1º e a anual em dezembro.
-          </span>
-        </div>
+        <StateView
+          variant="empty"
+          icon={<Ph.Clock size={32} weight="bold" />}
+          title="Nenhuma retrospectiva gerada ainda."
+          description="Suas retrospectivas mensais chegam todo dia 1º e a anual em dezembro."
+        />
       ) : (
         <div className="retrospectives-grid">
           {items.map((item) => (

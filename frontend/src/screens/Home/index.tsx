@@ -21,6 +21,7 @@ import {
 } from "../../api/client";
 import { Card } from "../../components/Card";
 import { HorizontalCarousel } from "../../components/HorizontalCarousel";
+import { ActionButton, Section, StateView } from "../../components/ui";
 import { RetrospectiveBanner } from "../../components/Retrospective/RetrospectiveBanner";
 import {
   RetrospectiveStories,
@@ -343,87 +344,109 @@ export function Home() {
       )}
 
       {releases.length > 0 && (
-        <>
-          <div className="home-section-header">
-            <h1>Lançamentos</h1>
-            <button
-              type="button"
-              className="home-section-action"
-              onClick={handleMarkAllReleasesSeen}
-            >
-              Marcar tudo como visto
-            </button>
-          </div>
-          <HorizontalCarousel>
-            {releases.map((rel) => (
-              <div key={rel.id} className="release-card-wrapper">
-                <Card
-                  onClick={() => navigate(`/releases/${rel.id}`)}
-                  ariaLabel={rel.title}
-                >
-                  <Card.Cover
-                    shape="square"
-                    src={rel.coverUrl}
-                    alt={rel.title}
-                  />
-                  <Card.Content align="left">
-                    <Card.Title>{rel.title}</Card.Title>
-                    <Card.Subtitle>{formatReleaseSubtitle(rel)}</Card.Subtitle>
-                  </Card.Content>
-                </Card>
-                <span className="release-card-badge">NOVO</span>
-              </div>
-            ))}
-          </HorizontalCarousel>
-        </>
+        <Section>
+          <Section.Header>
+            <Section.Title>Lançamentos</Section.Title>
+            <Section.Action>
+              <ActionButton variant="ghost" onClick={handleMarkAllReleasesSeen}>
+                Marcar tudo como visto
+              </ActionButton>
+            </Section.Action>
+          </Section.Header>
+          <Section.Content>
+            <HorizontalCarousel>
+              {releases.map((rel) => (
+                <div key={rel.id} className="release-card-wrapper">
+                  <Card
+                    onClick={() => navigate(`/releases/${rel.id}`)}
+                    ariaLabel={rel.title}
+                  >
+                    <Card.Cover
+                      shape="square"
+                      src={rel.coverUrl}
+                      alt={rel.title}
+                    />
+                    <Card.Content align="left">
+                      <Card.Title>{rel.title}</Card.Title>
+                      <Card.Subtitle>{formatReleaseSubtitle(rel)}</Card.Subtitle>
+                    </Card.Content>
+                  </Card>
+                  <span className="release-card-badge">NOVO</span>
+                </div>
+              ))}
+            </HorizontalCarousel>
+          </Section.Content>
+        </Section>
       )}
 
       {recentlyPlayed.length > 0 && (
-        <>
-          <h1>Reproduzidos recentemente</h1>
-          <HorizontalCarousel>{recentlyPlayed.map(renderItem)}</HorizontalCarousel>
-        </>
+        <Section>
+          <Section.Header>
+            <Section.Title>Reproduzidos recentemente</Section.Title>
+          </Section.Header>
+          <Section.Content>
+            <HorizontalCarousel>{recentlyPlayed.map(renderItem)}</HorizontalCarousel>
+          </Section.Content>
+        </Section>
       )}
 
       {frequentlyPlayed.length > 0 && (
-        <>
-          <h1>Reproduzidos com frequência</h1>
-          <HorizontalCarousel>
-            {frequentlyPlayed.map(renderItem)}
-          </HorizontalCarousel>
-        </>
+        <Section>
+          <Section.Header>
+            <Section.Title>Reproduzidos com frequência</Section.Title>
+          </Section.Header>
+          <Section.Content>
+            <HorizontalCarousel>
+              {frequentlyPlayed.map(renderItem)}
+            </HorizontalCarousel>
+          </Section.Content>
+        </Section>
       )}
 
       {!hasHistory && (
         <>
           {discover.recentAlbums.length > 0 && (
-            <>
-              <h1>Adicionados recentemente</h1>
-              <HorizontalCarousel>
-                {discover.recentAlbums.map(renderItem)}
-              </HorizontalCarousel>
-            </>
+            <Section>
+              <Section.Header>
+                <Section.Title>Adicionados recentemente</Section.Title>
+              </Section.Header>
+              <Section.Content>
+                <HorizontalCarousel>
+                  {discover.recentAlbums.map(renderItem)}
+                </HorizontalCarousel>
+              </Section.Content>
+            </Section>
           )}
           {discover.artists.length > 0 && (
-            <>
-              <h1>Artistas</h1>
-              <HorizontalCarousel>
-                {discover.artists.map(renderItem)}
-              </HorizontalCarousel>
-            </>
+            <Section>
+              <Section.Header>
+                <Section.Title>Artistas</Section.Title>
+              </Section.Header>
+              <Section.Content>
+                <HorizontalCarousel>
+                  {discover.artists.map(renderItem)}
+                </HorizontalCarousel>
+              </Section.Content>
+            </Section>
           )}
           {discover.sharedPlaylists.length > 0 && (
-            <>
-              <h1>Playlists compartilhadas</h1>
-              <HorizontalCarousel>
-                {discover.sharedPlaylists.map(renderItem)}
-              </HorizontalCarousel>
-            </>
+            <Section>
+              <Section.Header>
+                <Section.Title>Playlists compartilhadas</Section.Title>
+              </Section.Header>
+              <Section.Content>
+                <HorizontalCarousel>
+                  {discover.sharedPlaylists.map(renderItem)}
+                </HorizontalCarousel>
+              </Section.Content>
+            </Section>
           )}
           {loaded && !hasDiscover && (
-            <div style={{ color: "var(--text-secondary)", paddingTop: 24 }}>
-              <p>Sua biblioteca ainda está vazia. Use a busca para começar.</p>
-            </div>
+            <StateView
+              variant="empty"
+              title="Sua biblioteca ainda está vazia"
+              description="Use a busca para começar."
+            />
           )}
         </>
       )}

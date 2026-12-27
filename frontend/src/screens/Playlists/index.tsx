@@ -4,6 +4,7 @@ import * as Ph from "phosphor-react";
 import logomark from "../../assets/nocturnos_logomark.svg";
 import { AppPlaylist, createPlaylist, getPlaylists } from "../../api/client";
 import { Input } from "../../components/Input";
+import { ActionButton, IconButton } from "../../components/ui";
 import { ProfileContext } from "../../context/ProfileContext";
 import { patchQueryData } from "../../data/queryCache";
 import { useCachedQuery } from "../../hooks/useCachedQuery";
@@ -115,13 +116,14 @@ export function Playlists() {
       <div className="playlists-header">
         <div className="playlists-title-area">
           <h1>Playlists ({filtered.length})</h1>
-          <button
-            className="create-btn"
+          <IconButton
+            variant="accent"
+            size="md"
+            ariaLabel="Criar playlist"
             title="Criar playlist"
+            icon={<Ph.Plus size={20} weight="bold" />}
             onClick={() => setIsModalOpen(true)}
-          >
-            <Ph.Plus size={20} weight="bold" />
-          </button>
+          />
         </div>
 
         <Input.Root size="md" className="playlists-search">
@@ -155,14 +157,15 @@ export function Playlists() {
             <div className="playlist-info">
               <div className="playlist-card-top">
                 <h2 title={item.name}>{item.name}</h2>
-                <button
-                  className="card-menu-btn"
+                <IconButton
+                  variant="ghost"
+                  size="sm"
+                  ariaLabel="Opções da playlist"
+                  icon={<Ph.DotsThree size={24} weight="bold" />}
                   onClick={(e) => {
                     e.stopPropagation();
                   }}
-                >
-                  <Ph.DotsThree size={24} weight="bold" />
-                </button>
+                />
               </div>
 
               {item.description ? (
@@ -195,13 +198,14 @@ export function Playlists() {
           <div className="create-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>Nova playlist</h2>
-              <button
-                className="modal-close-btn"
+              <IconButton
+                variant="ghost"
+                size="sm"
+                ariaLabel="Fechar"
                 title="Fechar"
+                icon={<Ph.X size={20} weight="bold" />}
                 onClick={() => setIsModalOpen(false)}
-              >
-                <Ph.X size={20} weight="bold" />
-              </button>
+              />
             </div>
 
             <form onSubmit={handleCreate} className="modal-form">
@@ -245,13 +249,13 @@ export function Playlists() {
               </div>
 
               <div className="modal-footer">
-                <button
+                <ActionButton
                   type="submit"
-                  className="modal-confirm-btn"
+                  variant="accent"
                   disabled={!newName.trim()}
                 >
                   Confirmar
-                </button>
+                </ActionButton>
               </div>
             </form>
           </div>
