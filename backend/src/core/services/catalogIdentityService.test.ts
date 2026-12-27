@@ -69,7 +69,7 @@ test("materializeArtistForAction creates artist and artist_external_ids idempote
   db.close();
 });
 
-test("mergeArtistDiscography sorts chronologically, preserves Deluxe editions, and classifies availability", () => {
+test("mergeArtistDiscography sorts chronologically, deduplicates canonical editions, and classifies availability", () => {
   const merged = mergeArtistDiscography({
     localAlbums: [
       {
@@ -137,15 +137,15 @@ test("mergeArtistDiscography sorts chronologically, preserves Deluxe editions, a
     ],
   });
 
-  assert.equal(merged.length, 4);
+  assert.equal(merged.length, 3);
   assert.equal(merged[0].externalId, "td:alb-1-deluxe");
-  assert.equal(merged[0].availability, "remote");
-  assert.equal(merged[1].externalId, "td:alb-1");
-  assert.equal(merged[1].availability, "full");
-  assert.equal(merged[2].externalId, "td:alb-2");
-  assert.equal(merged[2].availability, "partial");
-  assert.equal(merged[3].externalId, "td:alb-3");
-  assert.equal(merged[3].availability, "remote");
+  assert.equal(merged[0].localAlbumId, "loc-1");
+  assert.equal(merged[0].year, 2013);
+  assert.equal(merged[0].availability, "partial");
+  assert.equal(merged[1].externalId, "td:alb-2");
+  assert.equal(merged[1].availability, "partial");
+  assert.equal(merged[2].externalId, "td:alb-3");
+  assert.equal(merged[2].availability, "remote");
 });
 
 test("mergeAlbumTracklist preserves local track IDs and marks remote tracks with ext: prefix and file_path null", () => {

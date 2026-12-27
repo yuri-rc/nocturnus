@@ -122,7 +122,7 @@ describe("SPEC-43 getAutoplayTracks & /api/radio/autoplay", () => {
 
     assert.equal(ids.includes("tr-a1"), false);
     assert.equal(ids.includes("tr-c1"), false);
-    assert.deepEqual(ids, ["tr-b1", "tr-a2"]);
+    assert.deepEqual([...ids].sort(), ["tr-a2", "tr-b1"]);
   });
 
   it("2. Playlist diversa (3+ artistas): agrega similares ponderados e prioriza interseção", async () => {

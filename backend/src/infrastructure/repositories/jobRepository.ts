@@ -1,10 +1,8 @@
 import type Database from "better-sqlite3";
-import {
-  getDb,
-  generateId,
-  nowSeconds,
-} from "../database/client.js";
+import { generateId, getDb, nowSeconds } from "../database/client.js";
 import type { Job } from "../../core/types/domain.js";
+
+export type DownloadJobStatus = "pending" | "running" | "failed";
 
 export function createJob(
   userId: string,
@@ -17,6 +15,95 @@ export function createJob(
     "INSERT INTO jobs (id, user_id, type, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(id, userId, type, JSON.stringify(payload), "pending", nowSeconds());
   return db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as Job;
+}
+
+export { createJob as insertJob };
+
+export function listDownloadJobsByStatuses(
+  statuses: DownloadJobStatus[],
+  db: Database.Database = getDb(),
+): Array<{ status: string; payload: string }> {
+  if (statuses.length === 0) return [];
+  const placeholders = statuses.map(() => "?").join(", ");
+  return db
+    .prepare(
+      `SELECT status, payload
+       FROM jobs
+       WHERE type = 'download'
+         AND status IN (${placeholders})
+       ORDER BY created_at DESC`,
+    )
+    .all(...statuses) as Array<{ status: string; payload: string }>;
+}
+
+export function findActiveTrackJobByTargetTrackId(
+  trackId: string,
+  db: Database.Database = getDb(),
+): Job | null {
+  const job = db
+    .prepare(
+      `SELECT * FROM jobs
+       WHERE type = 'download'
+         AND status IN ('pending', 'running')
+         AND json_extract(payload, '$.targetTrackId') = ?
+       ORDER BY created_at DESC
+       LIMIT 1`,
+    )
+    .get(trackId) as Job | undefined;
+  return job || null;
+}
+
+export function findActiveTrackJobForUser(
+  userId: string,
+  query: { artist?: string; title?: string; isrc?: string },
+  targetTrackId?: string,
+  db: Database.Database = getDb(),
+): Job | null {
+  const cleanTargetId = targetTrackId ? String(targetTrackId).trim() : "";
+  if (cleanTargetId) {
+    const byTarget = db
+      .prepare(
+        "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND json_extract(payload,'$.targetTrackId') = ?",
+      )
+      .get(userId, cleanTargetId) as Job | undefined;
+    if (byTarget) return byTarget;
+  }
+  const isrc = query?.isrc ? String(query.isrc).trim() : "";
+  if (isrc) {
+    const byIsrc = db
+      .prepare(
+        "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND json_extract(payload,'$.query.isrc') = ?",
+      )
+      .get(userId, isrc) as Job | undefined;
+    if (byIsrc) return byIsrc;
+  }
+  const artist = String(query?.artist || "")
+    .toLowerCase()
+    .trim();
+  const title = String(query?.title || "")
+    .toLowerCase()
+    .trim();
+  if (!artist || !title) return null;
+  const byArtistTitle = db
+    .prepare(
+      "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND lower(json_extract(payload,'$.query.artist')) = ? AND lower(json_extract(payload,'$.query.title')) = ?",
+    )
+    .get(userId, artist, title) as Job | undefined;
+  return byArtistTitle || null;
+}
+
+export function resetFailedTrackJobPayload(
+  id: string,
+  mergedPayload: Record<string, unknown>,
+  db: Database.Database = getDb(),
+): Job | null {
+  db.prepare(
+    "UPDATE jobs SET payload = ?, status = 'pending', retry_count = retry_count + 1, error_message = NULL, completed_at = NULL, started_at = NULL WHERE id = ?",
+  ).run(JSON.stringify(mergedPayload), id);
+  const job = db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as
+    | Job
+    | undefined;
+  return job || null;
 }
 
 export function findJobById(
