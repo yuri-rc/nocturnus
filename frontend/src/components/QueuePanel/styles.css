@@ -49,12 +49,7 @@
   }
 }
 
-.queue-close {
-  display: flex;
-  background: none;
-  border: none;
-  color: var(--text-primary);
-  cursor: pointer;
+.ui-icon-button.queue-close {
   flex-shrink: 0;
 }
 
@@ -148,12 +143,7 @@
   margin-top: 2px;
 }
 
-.queue-more {
-  display: flex;
-  background: none;
-  border: none;
-  color: var(--icon-default);
-  cursor: pointer;
+.ui-icon-button.queue-more {
   flex-shrink: 0;
 }
 

@@ -1,10 +1,11 @@
-import "./styles.css";
 import logo from "../../assets/nocturnus_logotype.svg";
 import * as Ph from "phosphor-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useContext } from "react";
 import { SearchContext } from "../../context/SearchContext";
 import { Input } from "../../components/Input";
+import { IconButton } from "../../components/ui/IconButton";
+import "./styles.css";
 
 export default function Header() {
   const navigate = useNavigate();
@@ -38,27 +39,33 @@ export default function Header() {
           />
         </div>
         <nav className="titlebar-navigator">
-          <button
+          <IconButton
+            variant="ghost"
+            size="sm"
             className="tb-btn"
+            ariaLabel="Ir para trás"
             title="Ir para trás"
             onClick={() => navigate(-1)}
-          >
-            <Ph.CaretLeft size={22} weight="bold" />
-          </button>
-          <button
+            icon={<Ph.CaretLeft size={22} weight="bold" />}
+          />
+          <IconButton
+            variant="ghost"
+            size="sm"
             className="tb-btn"
+            ariaLabel="Ir para frente"
             title="Ir para frente"
             onClick={() => navigate(1)}
-          >
-            <Ph.CaretRight size={22} weight="bold" />
-          </button>
-          <button
+            icon={<Ph.CaretRight size={22} weight="bold" />}
+          />
+          <IconButton
+            variant="ghost"
+            size="sm"
             className="tb-btn"
+            ariaLabel="Recarregar"
             title="Recarregar"
             onClick={() => window.location.reload()}
-          >
-            <Ph.ArrowCounterClockwise size={22} weight="bold" />
-          </button>
+            icon={<Ph.ArrowCounterClockwise size={22} weight="bold" />}
+          />
         </nav>
       </div>
 
@@ -84,20 +91,24 @@ export default function Header() {
 
       {/* Direita: Controles de Janela */}
       <section className="titlebar-controls">
-        <button
+        <IconButton
+          variant="ghost"
+          size="sm"
           className="tb-btn"
+          ariaLabel="Minimizar"
           onClick={() => window.electronAPI?.minimize?.()}
           title="Minimizar"
-        >
-          <Ph.Minus size={20} />
-        </button>
-        <button
+          icon={<Ph.Minus size={20} />}
+        />
+        <IconButton
+          variant="ghost"
+          size="sm"
           className="tb-btn"
+          ariaLabel="Fechar"
           onClick={() => window.electronAPI?.close?.()}
           title="Fechar"
-        >
-          <Ph.X size={20} />
-        </button>
+          icon={<Ph.X size={20} />}
+        />
       </section>
     </header>
   );

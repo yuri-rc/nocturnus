@@ -1,61 +1,14 @@
-.manual-link-backdrop {
-  position: fixed;
-  inset: 0;
-  background: var(--bg-overlay);
-  backdrop-filter: blur(4px);
-  z-index: var(--z-modal);
+.manual-link-form {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
 }
 
-.manual-link-modal-box {
-  width: 520px;
-  max-width: 90vw;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 16px;
-  padding: 24px;
+.manual-link-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  box-sizing: border-box;
-}
-
-.manual-link-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.manual-link-header h2 {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.manual-link-close-btn {
-  background: transparent;
-  border: none;
-  color: var(--icon-default);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border-radius: 50%;
-  transition: color 0.15s;
-}
-
-.manual-link-close-btn:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-
-.manual-link-close-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 .manual-link-track-context {
@@ -104,13 +57,6 @@
 .manual-link-error svg {
   color: var(--text-secondary);
   flex-shrink: 0;
-}
-
-.manual-link-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
 }
 
 .manual-link-btn-cancel,

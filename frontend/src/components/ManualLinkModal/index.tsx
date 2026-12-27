@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import * as Ph from "phosphor-react";
 import type { DownloadTrackItem } from "../../api/client";
 import { Input } from "../Input";
+import { Modal } from "../ui/Modal";
 import "./styles.css";
 
 const URL_RE = /^https?:\/\/.+/i;
@@ -29,17 +30,6 @@ export function ManualLinkModal({
     }
   }, [track]);
 
-  useEffect(() => {
-    if (!track) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [track, busy, onClose]);
-
   if (!track) return null;
 
   const handleSubmit = async (e: FormEvent) => {
@@ -53,65 +43,61 @@ export function ManualLinkModal({
     await onSubmit(track, trimmed);
   };
 
-  const handleBackdropClick = () => {
+  const handleSafeClose = () => {
     if (!busy) onClose();
   };
 
   return (
-    <div className="manual-link-backdrop" onClick={handleBackdropClick}>
-      <form
-        className="manual-link-modal-box"
-        onClick={(e) => e.stopPropagation()}
-        onSubmit={handleSubmit}
-      >
-        <div className="manual-link-header">
-          <h2>Inserir link da fonte</h2>
-          <button
-            type="button"
-            className="manual-link-close-btn"
-            onClick={handleBackdropClick}
-            disabled={busy}
-            title="Fechar"
-          >
-            <Ph.X size={20} weight="bold" />
-          </button>
-        </div>
+    <Modal
+      isOpen={Boolean(track)}
+      onClose={handleSafeClose}
+      size="md"
+      className="manual-link-modal"
+    >
+      <form className="manual-link-form" onSubmit={handleSubmit}>
+        <Modal.Header
+          title="Inserir link da fonte"
+          onClose={handleSafeClose}
+          closeDisabled={busy}
+        />
 
-        <div className="manual-link-track-context">
-          <p className="manual-link-track-title" title={track.title}>
-            {track.title}
-          </p>
-          <p className="manual-link-track-artist" title={track.artist}>
-            {track.artist}
-          </p>
-        </div>
-
-        <div className="manual-link-field">
-          <Input.Root size="md" fullWidth disabled={busy}>
-            <Input.Field
-              placeholder="https://..."
-              value={url}
-              onChange={(e) => {
-                setUrl(e.target.value);
-                if (error) setError("");
-              }}
-              disabled={busy}
-              autoFocus
-            />
-          </Input.Root>
-          {error && (
-            <p className="manual-link-error">
-              <Ph.WarningCircle size={16} weight="bold" />
-              <span>{error}</span>
+        <Modal.Body className="manual-link-body">
+          <div className="manual-link-track-context">
+            <p className="manual-link-track-title" title={track.title}>
+              {track.title}
             </p>
-          )}
-        </div>
+            <p className="manual-link-track-artist" title={track.artist}>
+              {track.artist}
+            </p>
+          </div>
 
-        <div className="manual-link-footer">
+          <div className="manual-link-field">
+            <Input.Root size="md" fullWidth disabled={busy}>
+              <Input.Field
+                placeholder="https://..."
+                value={url}
+                onChange={(e) => {
+                  setUrl(e.target.value);
+                  if (error) setError("");
+                }}
+                disabled={busy}
+                autoFocus
+              />
+            </Input.Root>
+            {error && (
+              <p className="manual-link-error">
+                <Ph.WarningCircle size={16} weight="bold" />
+                <span>{error}</span>
+              </p>
+            )}
+          </div>
+        </Modal.Body>
+
+        <Modal.Footer>
           <button
             type="button"
             className="manual-link-btn-cancel"
-            onClick={handleBackdropClick}
+            onClick={handleSafeClose}
             disabled={busy}
           >
             Cancelar
@@ -123,8 +109,8 @@ export function ManualLinkModal({
           >
             Enviar link
           </button>
-        </div>
+        </Modal.Footer>
       </form>
-    </div>
+    </Modal>
   );
 }

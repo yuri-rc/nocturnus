@@ -4,6 +4,7 @@ import "./styles.css";
 import * as Ph from "phosphor-react";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { addToFavorites, coverUrl } from "../../api/client";
+import { IconButton } from "../ui/IconButton";
 
 interface MenuState {
   id: string;
@@ -113,16 +114,17 @@ export function QueuePanel() {
             : String(t.artist || "")}
         </p>
       </div>
-      <button
+      <IconButton
+        variant="ghost"
+        size="sm"
         className="queue-more"
-        aria-label="Mais opções"
+        ariaLabel="Mais opções"
         onClick={(e) => {
           e.stopPropagation();
           openMenu(e, t.id, inQueue);
         }}
-      >
-        <Ph.DotsThreeVertical size={20} weight="bold" />
-      </button>
+        icon={<Ph.DotsThreeVertical size={20} weight="bold" />}
+      />
     </div>
   );
 
@@ -143,13 +145,14 @@ export function QueuePanel() {
             Tocadas recentemente
           </button>
         </div>
-        <button
+        <IconButton
+          variant="ghost"
+          size="sm"
           className="queue-close"
           onClick={() => setQueueOpen(false)}
-          aria-label="Fechar fila"
-        >
-          <Ph.X size={20} weight="bold" />
-        </button>
+          ariaLabel="Fechar fila"
+          icon={<Ph.X size={20} weight="bold" />}
+        />
       </div>
 
       <div className="queue-list">

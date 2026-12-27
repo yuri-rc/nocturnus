@@ -111,20 +111,9 @@
   -webkit-app-region: no-drag;
 }
 
-.tb-btn {
+.titlebar .ui-icon-button.tb-btn {
   -webkit-app-region: no-drag;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: none;
+  width: 30px;
+  height: 30px;
   color: var(--icon-default);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 4px;
-  transition: color var(--duration-fast) var(--ease-standard);
-}
-
-.tb-btn:hover {
-  color: var(--text-primary);
 }

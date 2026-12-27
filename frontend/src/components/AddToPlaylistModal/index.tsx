@@ -9,6 +9,8 @@ import {
 } from "../../api/client";
 import { Track } from "../../screens/Album";
 import logomark from "../../assets/nocturnos_logomark.svg";
+import { IconButton } from "../ui/IconButton";
+import { Modal } from "../ui/Modal";
 import "./styles.css";
 
 interface AddToPlaylistModalProps {
@@ -115,24 +117,15 @@ export function AddToPlaylistModal({
   };
 
   return (
-    <div className="add-playlist-backdrop" onClick={onClose}>
-      <div
-        className="add-playlist-modal-box"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header (Figma Group 69) */}
-        <div className="add-playlist-header">
-          <h2>Adicionar à playlist</h2>
-          <button
-            className="add-playlist-close-btn"
-            onClick={onClose}
-            title="Fechar"
-          >
-            <Ph.X size={20} weight="bold" />
-          </button>
-        </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="lg"
+      className="add-playlist-modal"
+    >
+      <Modal.Header title="Adicionar à playlist" onClose={onClose} />
 
-        {/* Lista de Playlists */}
+      <Modal.Body className="add-playlist-body">
         <div className="add-playlist-list">
           {playlists.length === 0 ? (
             <p className="add-playlist-empty">Nenhuma playlist encontrada</p>
@@ -162,8 +155,15 @@ export function AddToPlaylistModal({
                   </span>
 
                   {/* Botão Redondo 32x32 com Plus ou Minus (Figma Group 69) */}
-                  <button
+                  <IconButton
+                    size="sm"
+                    variant="surface"
                     className="add-playlist-toggle-btn"
+                    ariaLabel={
+                      inPlaylist
+                        ? "Remover desta playlist"
+                        : "Adicionar a esta playlist"
+                    }
                     title={
                       inPlaylist
                         ? "Remover desta playlist"
@@ -171,19 +171,20 @@ export function AddToPlaylistModal({
                     }
                     onClick={() => handleTogglePlaylist(playlist)}
                     disabled={isLoading}
-                  >
-                    {inPlaylist ? (
-                      <Ph.Minus size={18} weight="bold" />
-                    ) : (
-                      <Ph.Plus size={18} weight="bold" />
-                    )}
-                  </button>
+                    icon={
+                      inPlaylist ? (
+                        <Ph.Minus size={18} weight="bold" />
+                      ) : (
+                        <Ph.Plus size={18} weight="bold" />
+                      )
+                    }
+                  />
                 </div>
               );
             })
           )}
         </div>
-      </div>
-    </div>
+      </Modal.Body>
+    </Modal>
   );
 }
