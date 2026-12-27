@@ -14,6 +14,7 @@ import {
   materializeAlbumForDownload,
   materializeSingleTrackForDownload,
 } from "./albumMaterializationService.js";
+import { DomainEventBus } from "../events/eventBus.js";
 import { saveAlbumForUser } from "./personalLibraryService.js";
 
 function createTestDb() {
@@ -212,5 +213,59 @@ describe("albumMaterializationService (SPEC-49)", () => {
     assert.equal(artistOrigin, "library");
     assert.equal(albumOrigin, "library");
     assert.equal(trackOrigin, "library");
+  });
+
+  it("emits artist:library-ready on new artist creation and radio promotion, but not on idempotent repeat", () => {
+    const db = createTestDb();
+    const bus = new DomainEventBus();
+    const emitted: Array<{ artistId: string; artistName: string }> = [];
+    bus.on("artist:library-ready", (payload) => {
+      emitted.push(payload);
+    });
+
+    // 1. New artist created -> emits once
+    const first = materializeAlbumForDownload(
+      db,
+      {
+        artistName: "Event Bus Band",
+        albumTitle: "Debut LP",
+        tracks: [{ title: "Track 1", trackNumber: 1, discNumber: 1 }],
+      },
+      { eventBus: bus },
+    );
+    assert.equal(emitted.length, 1);
+    assert.equal(emitted[0].artistId, first.artistId);
+    assert.equal(emitted[0].artistName, "Event Bus Band");
+
+    // 2. Idempotent repeat -> does not emit again
+    materializeAlbumForDownload(
+      db,
+      {
+        artistName: "Event Bus Band",
+        albumTitle: "Debut LP",
+        tracks: [{ title: "Track 1", trackNumber: 1, discNumber: 1 }],
+      },
+      { eventBus: bus },
+    );
+    assert.equal(emitted.length, 1);
+
+    // 3. Promoting existing radio artist -> emits
+    const now = Math.floor(Date.now() / 1000);
+    db.prepare(
+      "INSERT INTO artists (id, name, origin, created_at) VALUES (?, ?, 'radio', ?)",
+    ).run("ar-promo", "Radio Promo Artist", now);
+
+    materializeAlbumForDownload(
+      db,
+      {
+        artistName: "Radio Promo Artist",
+        albumTitle: "Library LP",
+        tracks: [{ title: "Track 1", trackNumber: 1, discNumber: 1 }],
+      },
+      { eventBus: bus },
+    );
+    assert.equal(emitted.length, 2);
+    assert.equal(emitted[1].artistId, "ar-promo");
+    assert.equal(emitted[1].artistName, "Radio Promo Artist");
   });
 });

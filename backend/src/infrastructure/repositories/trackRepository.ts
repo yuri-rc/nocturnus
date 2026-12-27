@@ -215,3 +215,31 @@ export function findLocalDownloadedTracksByIsrcsOrTitles(
     )
     .all(...params) as LocalDownloadedTrackRow[];
 }
+
+export function findTrackFilePathById(
+  trackId: string,
+  db: Database.Database = getDb(),
+): string | null {
+  const row = db
+    .prepare("SELECT file_path FROM tracks WHERE id = ?")
+    .get(trackId) as { file_path: string | null } | undefined;
+  return row?.file_path ?? null;
+}
+
+export function listStaleUnpinnedTracks(
+  cutoffTimestamp: number,
+  db: Database.Database = getDb(),
+): Array<{ id: string; file_path: string }> {
+  return db
+    .prepare(
+      `SELECT t.id, t.file_path FROM tracks t WHERE COALESCE(t.last_played_at, t.created_at) < ? AND t.file_path IS NOT NULL AND NOT EXISTS (SELECT 1 FROM favorites f WHERE f.track_id = t.id) AND NOT EXISTS (SELECT 1 FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id WHERE pt.track_id = t.id AND p.is_radio = 0)`,
+    )
+    .all(cutoffTimestamp) as Array<{ id: string; file_path: string }>;
+}
+
+export function clearTrackFilePath(
+  trackId: string,
+  db: Database.Database = getDb(),
+): void {
+  db.prepare("UPDATE tracks SET file_path = NULL WHERE id = ?").run(trackId);
+}
