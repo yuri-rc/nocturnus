@@ -14,74 +14,9 @@ import {
   materializeAlbumForDownload,
   materializeSingleTrackForDownload,
 } from "../../core/services/albumMaterializationService.js";
+import { upsertTrackJob } from "../../core/services/trackDownloadEnqueueService.js";
 
-function findActiveTrackJob(
-  db: any,
-  userId: string,
-  query: any,
-  targetTrackId?: string,
-): any {
-  const cleanTargetId = targetTrackId ? String(targetTrackId).trim() : "";
-  if (cleanTargetId) {
-    const byTarget = db
-      .prepare(
-        "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND json_extract(payload,'$.targetTrackId') = ?",
-      )
-      .get(userId, cleanTargetId);
-    if (byTarget) return byTarget;
-  }
-  const isrc = query?.isrc ? String(query.isrc).trim() : "";
-  if (isrc) {
-    const byIsrc = db
-      .prepare(
-        "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND json_extract(payload,'$.query.isrc') = ?",
-      )
-      .get(userId, isrc);
-    if (byIsrc) return byIsrc;
-  }
-  const artist = String(query?.artist || "")
-    .toLowerCase()
-    .trim();
-  const title = String(query?.title || "")
-    .toLowerCase()
-    .trim();
-  if (!artist || !title) return undefined;
-  return db
-    .prepare(
-      "SELECT * FROM jobs WHERE user_id = ? AND type = 'download' AND status IN ('pending','running','failed') AND json_extract(payload,'$.type') = 'track' AND lower(json_extract(payload,'$.query.artist')) = ? AND lower(json_extract(payload,'$.query.title')) = ?",
-    )
-    .get(userId, artist, title);
-}
-
-export function upsertTrackJob(
-  userId: string,
-  query: any,
-  extra: {
-    sourceUrl?: string;
-    releaseId?: string;
-    targetTrackId?: string;
-    targetAlbumId?: string;
-  } = {},
-): any {
-  const db = getDb();
-  const existing = findActiveTrackJob(db, userId, query, extra.targetTrackId);
-  const payload: any = { type: "track", query };
-  if (extra.sourceUrl) payload.sourceUrl = extra.sourceUrl;
-  if (extra.releaseId) payload.releaseId = extra.releaseId;
-  if (extra.targetTrackId) payload.targetTrackId = extra.targetTrackId;
-  if (extra.targetAlbumId) payload.targetAlbumId = extra.targetAlbumId;
-  if (existing) {
-    if (existing.status === "failed") {
-      const merged = { ...JSON.parse(existing.payload), ...payload };
-      db.prepare(
-        "UPDATE jobs SET payload = ?, status = 'pending', retry_count = retry_count + 1, error_message = NULL, completed_at = NULL, started_at = NULL WHERE id = ?",
-      ).run(JSON.stringify(merged), existing.id);
-      return db.prepare("SELECT * FROM jobs WHERE id = ?").get(existing.id);
-    }
-    return existing;
-  }
-  return enqueueJob(userId, "download", payload);
-}
+export { upsertTrackJob };
 
 export async function downloadRoutes(app: FastifyInstance) {
   const uid = (req: any) => req.userId;
