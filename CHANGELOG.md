@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- **Frontend (`frontend/`):** Switched `Albums` and `Artists` screens to a unified responsive vertical CSS grid (`.library-grid`, `repeat(auto-fill, minmax(200px, 1fr))`) reusing `AlbumCard` and `ArtistCard`.
+
 ### Fixed
 - **Backend (`backend/`):** Fixed `SQLITE_ERROR: no such column: ca.image` across `GET /api/albums`, `GET /api/favorites`, `GET /api/playlists`, `GET /api/playlists/:id`, and `GET /api/artists/:id/favorites` by using the actual `catalog_albums.cover_url` column.
 
