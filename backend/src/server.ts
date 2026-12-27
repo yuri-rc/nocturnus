@@ -6,11 +6,13 @@ import { getDb } from "./infrastructure/database/client.js";
 import { runMigrations } from "./infrastructure/database/migrations/runner.js";
 import { loadStorageAdapter, getStorageAdapter } from "./infrastructure/storage/index.js";
 import { loadDownloadAdapter } from "./infrastructure/download/index.js";
+import { registerDomainListeners } from "./core/events/registerDomainListeners.js";
 import {
   getWorkerStatus,
   startJobWorker,
-  scheduleDiscNumberBackfill,
+  stopJobWorker,
 } from "./core/services/jobQueueService.js";
+import { scheduleDiscNumberBackfill } from "./core/services/discNumberBackfillService.js";
 import { scheduleArtistMetadataBackfill } from "./core/services/radioService.js";
 import {
   initCacheDir,
@@ -128,6 +130,7 @@ app.register(releaseRoutes, { prefix: "/api/releases" });
 app.register(wsRoutes, { prefix: "/ws" });
 
 process.on("SIGTERM", async () => {
+  stopJobWorker();
   stopReleaseScheduler();
   stopRadioGcScheduler();
   stopWeeklyDiscoveryScheduler();
@@ -137,6 +140,7 @@ process.on("SIGTERM", async () => {
 });
 
 process.on("SIGINT", async () => {
+  stopJobWorker();
   stopReleaseScheduler();
   stopRadioGcScheduler();
   stopWeeklyDiscoveryScheduler();
@@ -154,6 +158,7 @@ async function start() {
     initCacheDir();
     initCoversCacheDir();
     await loadDownloadAdapter();
+    registerDomainListeners();
     startJobWorker();
     scheduleDiscNumberBackfill();
     scheduleArtistMetadataBackfill();

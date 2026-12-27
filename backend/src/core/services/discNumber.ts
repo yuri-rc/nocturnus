@@ -1,3 +1,9 @@
+import fs from "fs";
+import { execFile } from "child_process";
+import { promisify } from "util";
+
+const execFileAsync = promisify(execFile);
+
 /**
  * Normaliza valores brutos de número de disco (números, strings "2/3", "02", tags de áudio)
  * para um inteiro positivo >= 1. Valores inválidos retornam 1.
@@ -44,4 +50,42 @@ export function compareMultiDiscTracks(
   return String(a.title ?? "").localeCompare(String(b.title ?? ""), undefined, {
     sensitivity: "base",
   });
+}
+
+/**
+ * Lê a tag de número de disco embutida em um arquivo de áudio via ffprobe.
+ */
+export async function readAudioDiscNumberFromFile(
+  filePath: string,
+): Promise<number | null> {
+  try {
+    if (!filePath || !fs.existsSync(filePath)) return null;
+    const { stdout } = await execFileAsync(
+      "ffprobe",
+      [
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
+        "-show_entries",
+        "format_tags=disc,DISC,TPOS,DISCNUMBER,discnumber",
+        filePath,
+      ],
+      { timeout: 5000 },
+    );
+    const parsed = JSON.parse(stdout || "{}");
+    const tags = parsed?.format?.tags || {};
+    const raw =
+      tags.disc ??
+      tags.DISC ??
+      tags.TPOS ??
+      tags.DISCNUMBER ??
+      tags.discnumber;
+    if (raw === undefined || raw === null || String(raw).trim() === "") {
+      return null;
+    }
+    return parseDiscNumber(raw);
+  } catch {
+    return null;
+  }
 }

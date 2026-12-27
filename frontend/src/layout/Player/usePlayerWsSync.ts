@@ -121,7 +121,7 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
     const syncedTime =
       rt?.duration && rt.duration > 0 ? Math.min(rawSyncedTime, rt.duration) : rawSyncedTime;
 
-    if (rt && rt.trackId !== playing?.id) {
+    if (rt && rt.trackId !== refs.playingRef.current?.id) {
       refs.pendingRemoteSeekRef.current = syncedTime > 0 ? syncedTime : null;
       const resolved = hydration.buildStubOrCachedTrack(rt.trackId, rt);
       p.setPlaying(resolved);
@@ -129,7 +129,7 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
       if (typeof remoteState.currentTime === "number") p.setCurrentTime(syncedTime);
       p.setIsPlaying(remoteState.isPlaying);
     } else {
-      if (rt && hydration.isStubTrack(playing)) {
+      if (rt && hydration.isStubTrack(refs.playingRef.current)) {
         const resolved = hydration.buildStubOrCachedTrack(rt.trackId, rt);
         if (!hydration.isStubTrack(resolved)) p.setPlaying(resolved);
         else hydration.hydrateMissingTracks([rt.trackId]);
@@ -194,7 +194,7 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
       if (Array.isArray(payload?.queue) && payload.queue.length > 0) {
         hydration.syncQueueFromIds(payload.queue, payload?.trackId ? payload : undefined);
       }
-      if (payload?.trackId && payload.trackId !== playing?.id) {
+      if (payload?.trackId && payload.trackId !== refs.playingRef.current?.id) {
         const targetPos = typeof payload?.currentTime === "number" ? payload.currentTime + delta : 0;
         refs.pendingRemoteSeekRef.current = targetPos > 0 ? targetPos : null;
         const resolved = hydration.buildStubOrCachedTrack(payload.trackId, payload);
@@ -203,7 +203,7 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
         p.setCurrentTime(targetPos);
         p.setIsPlaying(true);
       } else {
-        if (typeof payload?.currentTime === "number" && refs.audioRef.current && (!payload?.trackId || payload.trackId === playing?.id)) {
+        if (typeof payload?.currentTime === "number" && refs.audioRef.current && (!payload?.trackId || payload.trackId === refs.playingRef.current?.id)) {
           const target = payload.currentTime + delta;
           refs.audioRef.current.currentTime = target;
           p.setCurrentTime(target);
@@ -228,10 +228,18 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
       p.sendStateUpdate(buildCurrentState({ queue: nextQueue.map((t) => t.id), shuffleEnabled: payload.enabled }));
     } else if (action === "NEXT" && refs.playlistRef.current.length > 0) {
       const nextIdx = resolveNextIndex(refs.currentIndexRef.current, refs.playlistRef.current.length, refs.repeatModeRef.current);
-      if (nextIdx !== null && refs.playlistRef.current[nextIdx]) p.setPlaying(refs.playlistRef.current[nextIdx]);
+      if (nextIdx !== null && refs.playlistRef.current[nextIdx]) {
+        refs.pendingRemoteSeekRef.current = null;
+        p.setCurrentTime(0);
+        p.setPlaying(refs.playlistRef.current[nextIdx]);
+      }
     } else if (action === "PREV" && refs.playlistRef.current.length > 0) {
       const prevIdx = resolvePrevIndex(refs.currentIndexRef.current, refs.playlistRef.current.length, refs.repeatModeRef.current);
-      if (prevIdx !== null && refs.playlistRef.current[prevIdx]) p.setPlaying(refs.playlistRef.current[prevIdx]);
+      if (prevIdx !== null && refs.playlistRef.current[prevIdx]) {
+        refs.pendingRemoteSeekRef.current = null;
+        p.setCurrentTime(0);
+        p.setPlaying(refs.playlistRef.current[prevIdx]);
+      }
     }
 
     const timer = setTimeout(() => {

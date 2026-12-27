@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "dev": "tsx src/server.ts",
     "format": "prettier --write \"src/**/*.{ts,js,json}\"",
-    "migrate": "tsx src/infrastructure/database/migrations/runner.ts"
+    "migrate": "tsx src/infrastructure/database/migrations/runner.ts",
+    "test": "ACOUST_ID_API_KEY=${ACOUST_ID_API_KEY:-test} tsx --test $(find src -name '*.test.ts' | sort)"
   },
   "dependencies": {
     "@fastify/compress": "^9.3.1",
