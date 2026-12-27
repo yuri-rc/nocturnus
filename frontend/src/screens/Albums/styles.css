@@ -5,4 +5,83 @@
   gap: 24px;
   display: flex;
   flex-direction: column;
+
+  .content-items {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    min-height: fit-content;
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .item {
+    padding: 8px;
+    cursor: pointer;
+    border-radius: 16px;
+    color: var(--text-primary);
+    transition: background-color var(--duration-fast) var(--ease-standard);
+    text-align: start;
+    font-weight: 600;
+    max-width: 261px;
+
+    &:hover {
+      background-color: var(--bg-surface);
+    }
+
+    img {
+      margin-bottom: 8px;
+      border-radius: 16px;
+    }
+
+    :last-child {
+      color: var(--text-secondary);
+      margin-top: 4px;
+
+      :hover {
+        text-decoration: underline;
+      }
+    }
+  }
+}
+
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+  width: 100%;
+
+  .nocturnus-card {
+    max-width: none;
+    width: 100%;
+  }
+
+  .nocturnus-card-cover {
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    min-height: 0;
+    aspect-ratio: 1 / 1;
+  }
+}
+
+.library-empty-state {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 24px 0;
+}
+
+.library-empty-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.library-empty-subtitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-secondary);
 }

@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { Artist } from "../Home";
 import { getArtists } from "../../api/client";
 import { ArtistCard } from "../../components/Card";
-import { HorizontalCarousel } from "../../components/HorizontalCarousel";
 import { StateView } from "../../components/ui";
 import { ProfileContext } from "../../context/ProfileContext";
 import { useCachedQuery } from "../../hooks/useCachedQuery";
@@ -31,7 +30,7 @@ export function ArtistsComponent() {
           description="Use a busca para encontrar e seguir artistas do servidor."
         />
       ) : (
-        <HorizontalCarousel>
+        <div className="library-grid">
           {artistList.map((a) => (
             <ArtistCard
               key={a.id}
@@ -39,7 +38,7 @@ export function ArtistsComponent() {
               onClick={() => navigate(`/artists/${a.id}`)}
             />
           ))}
-        </HorizontalCarousel>
+        </div>
       )}
     </section>
   );

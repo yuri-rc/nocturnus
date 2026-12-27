@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { Album } from "../Home";
 import { getAlbums } from "../../api/client";
 import { AlbumCard } from "../../components/Card";
-import { HorizontalCarousel } from "../../components/HorizontalCarousel";
 import { StateView } from "../../components/ui";
 import { ProfileContext } from "../../context/ProfileContext";
 import { useCachedQuery } from "../../hooks/useCachedQuery";
@@ -31,7 +30,7 @@ export function AlbumsComponent() {
           description="Use a busca para encontrar e salvar álbuns do servidor."
         />
       ) : (
-        <HorizontalCarousel>
+        <div className="library-grid">
           {albumList.map((album) => (
             <AlbumCard
               key={album.id}
@@ -42,7 +41,7 @@ export function AlbumsComponent() {
               }}
             />
           ))}
-        </HorizontalCarousel>
+        </div>
       )}
     </section>
   );
