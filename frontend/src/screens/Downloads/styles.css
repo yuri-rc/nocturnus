@@ -47,10 +47,6 @@
     }
   }
 
-  .spin {
-    animation: spin 1s linear infinite;
-  }
-
   .dl-msg {
     margin: 0;
     padding: 10px 14px;
@@ -66,34 +62,8 @@
     flex-shrink: 0;
   }
 
-  .dl-msg-close {
-    background: transparent;
-    border: none;
-    color: var(--icon-default);
-    cursor: pointer;
-    transition: color var(--duration-fast) var(--ease-standard);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 2px;
-    border-radius: 4px;
-
-    &:hover {
-      color: var(--text-primary);
-    }
-  }
-
   .dl-empty {
     flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .dl-hint {
-    margin: 0;
-    color: var(--text-secondary);
-    font-size: 14px;
   }
 
   .dl-layout {
@@ -364,33 +334,6 @@
       align-items: center;
       gap: 8px;
       flex-shrink: 0;
-    }
-
-    .dl-track-action-btn {
-      width: 32px;
-      height: 32px;
-      background: transparent;
-      border: none;
-      border-radius: 50%;
-      color: var(--icon-default);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      padding: 0;
-      transition:
-        color 0.15s,
-        background 0.15s;
-
-      &:hover:not(:disabled) {
-        color: var(--text-primary);
-        background: var(--bg-surface-hover);
-      }
-
-      &:disabled {
-        opacity: 0.4;
-        cursor: not-allowed;
-      }
     }
   }
 }

@@ -30,28 +30,6 @@
   margin: 0;
 }
 
-.create-btn {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
-  color: var(--text-primary);
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 4px 12px var(--border-accent);
-  transition:
-    transform 0.15s,
-    filter 0.15s;
-}
-
-.create-btn:hover {
-  filter: brightness(1.1);
-  transform: scale(1.05);
-}
-
 /* Busca */
 .playlists-search {
   width: 292px;
@@ -167,26 +145,6 @@
   text-overflow: ellipsis;
 }
 
-.card-menu-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-primary);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  opacity: 0.8;
-  transition:
-    opacity 0.15s,
-    background 0.15s;
-}
-
-.card-menu-btn:hover {
-  opacity: 1;
-  background: var(--bg-surface-hover);
-}
-
 .playlist-desc {
   font-size: 14px;
   font-weight: 400;
@@ -261,24 +219,6 @@
   font-weight: 700;
   color: var(--text-primary);
   margin: 0;
-}
-
-.modal-close-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-primary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
-  border-radius: 50%;
-  opacity: 0.8;
-  transition: opacity 0.15s;
-}
-
-.modal-close-btn:hover {
-  opacity: 1;
 }
 
 .modal-form {
@@ -361,34 +301,4 @@
   display: flex;
   justify-content: flex-end;
   width: 100%;
-}
-
-.modal-confirm-btn {
-  width: 123px;
-  height: 44px;
-  border-radius: 22px;
-  background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
-  color: var(--text-primary);
-  font-weight: 600;
-  font-size: 15px;
-  border: none;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    filter 0.15s,
-    transform 0.15s;
-}
-
-.modal-confirm-btn:hover {
-  filter: brightness(1.1);
-  transform: scale(1.02);
-}
-
-.modal-confirm-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none;
-  filter: none;
 }

@@ -16,26 +16,6 @@
   margin: 8px 0 0 0;
 }
 
-.settings-back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px 6px 6px;
-  background: transparent;
-  border: none;
-  border-radius: 8px;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
-
-.settings-back-btn:hover {
-  color: var(--text-primary);
-  background-color: var(--bg-surface);
-}
-
 .settings-hub-list {
   display: flex;
   flex-direction: column;
@@ -121,13 +101,6 @@
   margin: 0;
 }
 
-.settings-empty-state {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  margin: 8px 0 0 0;
-}
-
 .settings-blocked-list {
   display: flex;
   flex-direction: column;
@@ -158,29 +131,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.settings-unblock-btn {
-  height: 36px;
-  padding: 0 14px;
-  border-radius: 8px;
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background-color 0.15s ease;
-}
-
-.settings-unblock-btn:hover:not(:disabled) {
-  background-color: var(--bg-surface-hover);
-}
-
-.settings-unblock-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .settings-server-card {
@@ -221,50 +171,6 @@
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
-}
-
-.settings-server-primary-btn {
-  height: 44px;
-  padding: 0 24px;
-  border: none;
-  border-radius: 22px;
-  background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-secondary) 100%);
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.15s ease;
-}
-
-.settings-server-primary-btn:hover:not(:disabled) {
-  opacity: 0.92;
-}
-
-.settings-server-primary-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.settings-server-secondary-btn {
-  height: 44px;
-  padding: 0 20px;
-  border-radius: 22px;
-  background-color: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.settings-server-secondary-btn:hover:not(:disabled) {
-  background-color: var(--bg-surface-hover);
-}
-
-.settings-server-secondary-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 
 .settings-releases-artist-list {

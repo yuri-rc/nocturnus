@@ -13,6 +13,7 @@ import {
 } from "../../api/client";
 import { Card } from "../../components/Card";
 import { ManualLinkModal } from "../../components/ManualLinkModal";
+import { IconButton, StateView } from "../../components/ui";
 import { invalidateDomains } from "../../data/queryCache";
 import "./styles.css";
 
@@ -34,7 +35,7 @@ function renderStatusIcon(status: DownloadTrackItem["status"]) {
           size={18}
           weight="bold"
           style={{ color: "var(--icon-active)" }}
-          className="spin"
+          className="nocturnus-spin"
         />
       );
     case "pending":
@@ -168,7 +169,7 @@ export function Downloads() {
             <>
               <Ph.Spinner
                 size={16}
-                className="spin"
+                className="nocturnus-spin"
                 weight="bold"
                 style={{ color: "var(--icon-active)" }}
               />
@@ -186,21 +187,23 @@ export function Downloads() {
       {msg && (
         <div className="dl-msg">
           <span>{msg}</span>
-          <button
-            type="button"
-            className="dl-msg-close"
-            onClick={() => setMsg("")}
+          <IconButton
+            variant="ghost"
+            size="sm"
+            ariaLabel="Fechar mensagem"
             title="Fechar mensagem"
-          >
-            <Ph.X size={16} weight="bold" />
-          </button>
+            icon={<Ph.X size={16} weight="bold" />}
+            onClick={() => setMsg("")}
+          />
         </div>
       )}
 
       {sessions.length === 0 ? (
-        <div className="dl-empty">
-          <p className="dl-hint">Nenhum download iniciado.</p>
-        </div>
+        <StateView
+          variant="empty"
+          title="Nenhum download iniciado."
+          className="dl-empty"
+        />
       ) : (
         <div className="dl-layout">
           <aside className="dl-master">
@@ -336,37 +339,37 @@ export function Downloads() {
                       <div className="dl-track-actions">
                         {isActionable && (
                           <>
-                            <button
-                              type="button"
-                              className="dl-track-action-btn"
+                            <IconButton
+                              variant="ghost"
+                              size="sm"
+                              ariaLabel="Tentar download novamente"
                               title="Tentar download novamente"
                               disabled={busy}
+                              icon={<Ph.DownloadSimple size={18} weight="bold" />}
                               onClick={() => handleRetry(t.jobId)}
-                            >
-                              <Ph.DownloadSimple size={18} weight="bold" />
-                            </button>
-                            <button
-                              type="button"
-                              className="dl-track-action-btn"
+                            />
+                            <IconButton
+                              variant="ghost"
+                              size="sm"
+                              ariaLabel="Inserir link manual"
                               title="Inserir link manual"
                               disabled={busy}
+                              icon={<Ph.Link size={18} weight="bold" />}
                               onClick={() => setModalTrack(t)}
-                            >
-                              <Ph.Link size={18} weight="bold" />
-                            </button>
+                            />
                           </>
                         )}
 
                         {isProgressing && (
-                          <button
-                            type="button"
-                            className="dl-track-action-btn"
+                          <IconButton
+                            variant="ghost"
+                            size="sm"
+                            ariaLabel="Cancelar download"
                             title="Cancelar download"
                             disabled={busy}
+                            icon={<Ph.X size={18} weight="bold" />}
                             onClick={() => handleCancel(t.jobId)}
-                          >
-                            <Ph.X size={18} weight="bold" />
-                          </button>
+                          />
                         )}
                       </div>
                     </div>

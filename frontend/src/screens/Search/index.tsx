@@ -16,6 +16,7 @@ import {
 } from "../../api/client";
 import { Card } from "../../components/Card";
 import { HorizontalCarousel } from "../../components/HorizontalCarousel";
+import { IconButton, Section, StateView } from "../../components/ui";
 import "./styles.css";
 
 const norm = (s?: string | null) =>
@@ -321,29 +322,33 @@ export function Search() {
             alt={label}
           />
           {isExternalDownloadable && (
-            <button
-              type="button"
+            <IconButton
               className={`external-download-btn ${status || ""} ${isSubmitting ? "submitting" : ""}`.trim()}
-              disabled={isDownloadDisabled}
-              aria-label={downloadLabel}
+              variant="surface"
+              size="md"
+              ariaLabel={downloadLabel}
               title={downloadLabel}
+              active={status === "downloading" || status === "downloaded"}
+              loading={isSubmitting || status === "downloading"}
+              disabled={isDownloadDisabled}
               onClick={(e) => {
                 e.stopPropagation();
                 handleExternalDownload(item, itemKey);
               }}
-            >
-              {isSubmitting ? (
-                <Ph.CircleNotch size={18} weight="bold" className="nocturnus-spin" />
-              ) : status === "downloading" ? (
-                <Ph.Spinner size={18} weight="bold" className="nocturnus-spin" />
-              ) : status === "queued" ? (
-                <Ph.Clock size={18} weight="bold" />
-              ) : status === "downloaded" ? (
-                <Ph.Check size={18} weight="bold" />
-              ) : (
-                <Ph.CloudArrowDown size={18} weight="bold" />
-              )}
-            </button>
+              icon={
+                isSubmitting ? (
+                  <Ph.CircleNotch size={18} weight="bold" />
+                ) : status === "downloading" ? (
+                  <Ph.Spinner size={18} weight="bold" />
+                ) : status === "queued" ? (
+                  <Ph.Clock size={18} weight="bold" />
+                ) : status === "downloaded" ? (
+                  <Ph.Check size={18} weight="bold" />
+                ) : (
+                  <Ph.CloudArrowDown size={18} weight="bold" />
+                )
+              }
+            />
           )}
         </div>
         <Card.Content align={isArtist ? "center" : "left"}>
@@ -358,44 +363,59 @@ export function Search() {
   return (
     <section className="search">
       {!query.trim() && (
-        <p className="search-hint">
-          Digite no campo de pesquisa acima para buscar músicas, álbuns e
-          artistas.
-        </p>
+        <StateView
+          variant="empty"
+          icon={<Ph.MagnifyingGlass size={40} weight="bold" />}
+          title="Buscar no Nocturnus"
+          description="Digite no campo de pesquisa acima para buscar músicas, álbuns e artistas."
+        />
       )}
 
-      {error && <p className="search-error">{error}</p>}
-      {loading && <p className="search-hint">Buscando...</p>}
+      {error && <StateView variant="error" title={error} />}
+      {loading && <StateView variant="loading" title="Buscando..." />}
       {!loading && !loadingExternal && !error && query.trim() && itemsCount === 0 && (
-        <p className="search-hint">
-          Nenhum resultado encontrado para "{query}".
-        </p>
+        <StateView
+          variant="empty"
+          title={`Nenhum resultado encontrado para "${query}".`}
+        />
       )}
 
       {!loading &&
         activeSectionOrder.map((sectionKey) => {
           if (sectionKey === "artists" && artists.length > 0) {
             return (
-              <div key="artists" className="search-section">
-                <h1>Artistas</h1>
-                <HorizontalCarousel>{artists.map(renderCard)}</HorizontalCarousel>
-              </div>
+              <Section key="artists">
+                <Section.Header>
+                  <Section.Title>Artistas</Section.Title>
+                </Section.Header>
+                <Section.Content>
+                  <HorizontalCarousel>{artists.map(renderCard)}</HorizontalCarousel>
+                </Section.Content>
+              </Section>
             );
           }
           if (sectionKey === "albums" && albums.length > 0) {
             return (
-              <div key="albums" className="search-section">
-                <h1>Álbuns</h1>
-                <HorizontalCarousel>{albums.map(renderCard)}</HorizontalCarousel>
-              </div>
+              <Section key="albums">
+                <Section.Header>
+                  <Section.Title>Álbuns</Section.Title>
+                </Section.Header>
+                <Section.Content>
+                  <HorizontalCarousel>{albums.map(renderCard)}</HorizontalCarousel>
+                </Section.Content>
+              </Section>
             );
           }
           if (sectionKey === "tracks" && tracks.length > 0) {
             return (
-              <div key="tracks" className="search-section">
-                <h1>Músicas</h1>
-                <HorizontalCarousel>{tracks.map(renderCard)}</HorizontalCarousel>
-              </div>
+              <Section key="tracks">
+                <Section.Header>
+                  <Section.Title>Músicas</Section.Title>
+                </Section.Header>
+                <Section.Content>
+                  <HorizontalCarousel>{tracks.map(renderCard)}</HorizontalCarousel>
+                </Section.Content>
+              </Section>
             );
           }
           return null;
