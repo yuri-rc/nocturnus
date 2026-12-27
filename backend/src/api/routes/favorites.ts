@@ -10,8 +10,8 @@ export async function favoriteRoutes(app: FastifyInstance) {
       favorites: getDb()
         .prepare(
           `SELECT t.*,
-                  COALESCE(t.cover_path, al.cover_path, ca.image) AS cover_path,
-                  COALESCE(al.cover_path, ca.image) AS album_cover,
+                  COALESCE(t.cover_path, al.cover_path, ca.cover_url) AS cover_path,
+                  COALESCE(al.cover_path, ca.cover_url) AS album_cover,
                   al.title AS album_title,
                   al.year AS album_year,
                   al.artist_id AS artist_id,

@@ -30,7 +30,7 @@ export async function playlistRoutes(app: FastifyInstance) {
       .all(userId) as any[];
 
     const getCoversStmt = db.prepare(`
-      SELECT pt.track_id, t.album_id, t.cover_path AS track_cover, COALESCE(al.cover_path, ca.image) AS album_cover
+      SELECT pt.track_id, t.album_id, t.cover_path AS track_cover, COALESCE(al.cover_path, ca.cover_url) AS album_cover
       FROM playlist_tracks pt
       JOIN tracks t ON t.id = pt.track_id
       JOIN albums al ON al.id = t.album_id
@@ -110,8 +110,8 @@ export async function playlistRoutes(app: FastifyInstance) {
     const tracks = db
       .prepare(
         `SELECT t.*,
-                COALESCE(t.cover_path, al.cover_path, ca.image) AS cover_path,
-                COALESCE(al.cover_path, ca.image) AS album_cover,
+                COALESCE(t.cover_path, al.cover_path, ca.cover_url) AS cover_path,
+                COALESCE(al.cover_path, ca.cover_url) AS album_cover,
                 al.title AS album_title,
                 al.artist_id AS artist_id,
                 COALESCE(t.artist_name, ar.name) AS artist_name,
