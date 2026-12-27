@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Changed
+- **Frontend (`frontend/`):** Switched `Albums` and `Artists` screens to a unified responsive vertical CSS grid (`.library-grid`, `repeat(auto-fill, minmax(200px, 1fr))`) reusing `AlbumCard` and `ArtistCard`.
 
 ## [1.7.0] - 2026-12-23
 ### Added
