@@ -16,6 +16,11 @@ export interface DownloadedAlbumSummaryRow {
   unplayable_count: number;
 }
 
+export interface AlbumSummaryRow {
+  id: string;
+  cover_path: string | null;
+}
+
 export function listSavedAlbums(
   params: {
     userId: string;
@@ -124,6 +129,33 @@ export function findAlbumFolderPath(
   const row = db
     .prepare("SELECT folder_path FROM albums WHERE id = ?")
     .get(albumId) as { folder_path: string | null } | undefined;
+  return row || null;
+}
+
+export function findAlbumSummaryByArtistAndTitle(
+  artistName: string,
+  albumTitle: string,
+  db: Database.Database = getDb(),
+): AlbumSummaryRow | null {
+  const row = db
+    .prepare(
+      `SELECT al.id, al.cover_path
+       FROM albums al
+       JOIN artists ar ON ar.id = al.artist_id
+       WHERE LOWER(ar.name) = LOWER(?) AND LOWER(al.title) = LOWER(?)`,
+    )
+    .get(artistName, albumTitle) as AlbumSummaryRow | undefined;
+  return row || null;
+}
+
+export function findAlbumByTitleAndArtistId(
+  title: string,
+  artistId: string,
+  db: Database.Database = getDb(),
+): { id: string } | null {
+  const row = db
+    .prepare("SELECT id FROM albums WHERE title = ? AND artist_id = ?")
+    .get(title, artistId) as { id: string } | undefined;
   return row || null;
 }
 

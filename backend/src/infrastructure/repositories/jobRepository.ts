@@ -36,6 +36,63 @@ export function listDownloadJobsByStatuses(
     .all(...statuses) as Array<{ status: string; payload: string }>;
 }
 
+export function listAllDownloadJobs(db: Database.Database = getDb()): Job[] {
+  return db
+    .prepare("SELECT * FROM jobs WHERE type = 'download' ORDER BY created_at DESC")
+    .all() as Job[];
+}
+
+export function listUserJobs(
+  params: { userId: string; status?: string; limit: number; offset: number },
+  db: Database.Database = getDb(),
+): Job[] {
+  let sql = "SELECT * FROM jobs WHERE user_id = ?";
+  const values: unknown[] = [params.userId];
+  if (params.status) {
+    sql += " AND status = ?";
+    values.push(params.status);
+  }
+  sql += " ORDER BY created_at DESC LIMIT ? OFFSET ?";
+  values.push(params.limit, params.offset);
+  return db.prepare(sql).all(...values) as Job[];
+}
+
+export function findJobById(
+  id: string,
+  db: Database.Database = getDb(),
+): Job | null {
+  const job = db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as
+    | Job
+    | undefined;
+  return job || null;
+}
+
+export function findJobByIdForUser(
+  id: string,
+  userId: string,
+  db: Database.Database = getDb(),
+): Job | null {
+  const job = db
+    .prepare("SELECT * FROM jobs WHERE id = ? AND user_id = ?")
+    .get(id, userId) as Job | undefined;
+  return job || null;
+}
+
+export function listDownloadJobsByReleaseId(
+  releaseId: string,
+  db: Database.Database = getDb(),
+): Array<{ status: string; payload: string }> {
+  return db
+    .prepare(
+      `SELECT status, payload
+       FROM jobs
+       WHERE type = 'download'
+         AND json_extract(payload, '$.releaseId') = ?
+       ORDER BY created_at DESC`,
+    )
+    .all(releaseId) as Array<{ status: string; payload: string }>;
+}
+
 export function findActiveTrackJobByTargetTrackId(
   trackId: string,
   db: Database.Database = getDb(),
@@ -106,14 +163,12 @@ export function resetFailedTrackJobPayload(
   return job || null;
 }
 
-export function findJobById(
+export function resetJobPayloadForRetry(
   id: string,
+  mergedPayload: Record<string, unknown>,
   db: Database.Database = getDb(),
 ): Job | null {
-  const job = db.prepare("SELECT * FROM jobs WHERE id = ?").get(id) as
-    | Job
-    | undefined;
-  return job || null;
+  return resetFailedTrackJobPayload(id, mergedPayload, db);
 }
 
 export function findJobStatus(
