@@ -69,7 +69,7 @@ export async function albumRoutes(app: FastifyInstance) {
       lim = Math.min(parseInt(limit) || 20, 1000),
       off = parseInt(offset) || 0;
     let sql = `SELECT al.*, ar.name AS artist_name, ar.cover_path AS artist_cover,
-       COALESCE(al.cover_path, ca.image) AS cover_path, ca.image AS image,
+       COALESCE(al.cover_path, ca.cover_url) AS cover_path, ca.cover_url AS image,
        1 AS is_saved, usa.created_at AS saved_at,
        (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id) AS total_tracks,
        (SELECT COUNT(*) FROM tracks t WHERE t.album_id = al.id AND t.file_path IS NOT NULL) AS downloaded_tracks,

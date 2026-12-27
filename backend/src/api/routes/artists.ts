@@ -349,10 +349,10 @@ export async function artistRoutes(app: FastifyInstance) {
     const tracks = db
       .prepare(
         `SELECT t.*,
-                COALESCE(t.cover_path, al.cover_path, ca.image) AS cover_path,
+                COALESCE(t.cover_path, al.cover_path, ca.cover_url) AS cover_path,
                 al.title AS album_title,
                 al.year AS album_year,
-                COALESCE(al.cover_path, ca.image) AS album_cover,
+                COALESCE(al.cover_path, ca.cover_url) AS album_cover,
                 al.artist_id AS artist_id,
                 COALESCE(t.artist_name, ar.name) AS artist_name,
                 ar.cover_path AS artist_cover,

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 ### Changed
 - **Frontend (`frontend/`):** Switched `Albums` and `Artists` screens to a unified responsive vertical CSS grid (`.library-grid`, `repeat(auto-fill, minmax(200px, 1fr))`) reusing `AlbumCard` and `ArtistCard`.
 
+### Fixed
+- **Backend (`backend/`):** Fixed `SQLITE_ERROR: no such column: ca.image` across `GET /api/albums`, `GET /api/favorites`, `GET /api/playlists`, `GET /api/playlists/:id`, and `GET /api/artists/:id/favorites` by using the actual `catalog_albums.cover_url` column.
+
 ## [1.7.0] - 2026-12-23
 ### Added
 - **Backend, Desktop & Mobile (`SPEC-49`):** Materialized `artist`, `album` (`origin='library'`, `external_id`), and full tracklist (`file_path = NULL`) immediately on download enqueue (`POST /api/downloads/album`, `POST /api/downloads`, `POST /api/albums/:id/download-missing`) via new `albumMaterializationService.ts` (+ unit tests), without auto-saving into `user_saved_albums`/`user_saved_artists`. Separated interaction (`hasLocalAlbum`/`canInteractTrack`: save album, favorite, add/remove playlist) from playback/offline (`isPlayable`), added non-blocking cover cache warmup and `COALESCE(cover_path, catalog_albums.image)` fallbacks, prioritized `targetAlbumId`/`targetTrackId` reconciliation in `jobQueueService.ts`, and added `AlbumInteractionGuardsTest.kt` on Android.
