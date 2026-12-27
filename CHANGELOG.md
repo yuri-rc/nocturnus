@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 
 ### Fixed
 - **Backend (`backend/`):** Fixed `SQLITE_ERROR: no such column: ca.image` across `GET /api/albums`, `GET /api/favorites`, `GET /api/playlists`, `GET /api/playlists/:id`, and `GET /api/artists/:id/favorites` by using the actual `catalog_albums.cover_url` column.
+- **Backend, Desktop & Mobile (Listen Together / Jam sync):** Broadcast authoritative `STATE_UPDATE` to all session roles (including other `player` devices, not only `controller`) on `PLAY`/`PAUSE`/`SEEK`/`SET_REPEAT`/`SET_SHUFFLE`/`NEXT`/`PREV` in `handler.ts`; replaced stale `playing?.id` closures with `playingRef.current?.id` and reset `pendingRemoteSeekRef`/`currentTime` on remote `NEXT`/`PREV` in Desktop `Player`; allowed Android `player` role to react to `STATE_UPDATE` track changes (not only `isSync == true`).
 
 ## [1.7.0] - 2026-12-23
 ### Added
