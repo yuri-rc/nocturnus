@@ -1,82 +1,53 @@
 import { FastifyInstance } from "fastify";
 import {
-  getDb,
-  generateId,
-  nowSeconds,
-} from "../../infrastructure/database/client.js";
+  createDevice,
+  deleteDevice,
+  getDeviceById,
+  listDevices,
+  updateDevice,
+} from "../../core/services/deviceService.js";
+import { handleRouteError } from "../http/errorHandler.js";
 
 export async function deviceRoutes(app: FastifyInstance) {
-  const uid = (req: any) => req.userId;
+  const uid = (req: any) => req.userId as string;
 
-  app.get("/", async (req, rep) => {
-    return {
-      devices: getDb()
-        .prepare(
-          "SELECT * FROM devices WHERE user_id = ? ORDER BY last_seen_at DESC",
-        )
-        .all(uid(req)),
-    };
+  app.get("/", async (req) => {
+    return { devices: listDevices(uid(req)) };
   });
 
   app.post("/", async (req, rep) => {
-    const b = req.body as any;
-    if (!b?.name?.trim())
-      return rep.code(400).send({ error: "name is required" });
-    const db = getDb(),
-      id = generateId();
-    db.prepare(
-      "INSERT INTO devices (id, user_id, name, type, last_seen_at, is_active) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run(id, uid(req), b.name.trim(), b.type || null, nowSeconds(), 1);
-    return rep
-      .code(201)
-      .send(db.prepare("SELECT * FROM devices WHERE id = ?").get(id));
+    try {
+      return rep.code(201).send(createDevice(uid(req), req.body));
+    } catch (err) {
+      return handleRouteError(rep, err);
+    }
   });
 
   app.get("/:id", async (req, rep) => {
-    const { id } = req.params as any;
-    const d = getDb()
-      .prepare("SELECT * FROM devices WHERE id = ? AND user_id = ?")
-      .get(id, uid(req));
-    if (!d) return rep.code(404).send({ error: "Not Found" });
-    return d;
+    try {
+      const { id } = req.params as { id: string };
+      return getDeviceById(uid(req), id);
+    } catch (err) {
+      return handleRouteError(rep, err);
+    }
   });
 
   app.put("/:id", async (req, rep) => {
-    const { id } = req.params as any;
-    const b = req.body as any;
-    const db = getDb();
-    const d = db
-      .prepare("SELECT * FROM devices WHERE id = ? AND user_id = ?")
-      .get(id, uid(req));
-    if (!d) return rep.code(404).send({ error: "Not Found" });
-    const up: string[] = [],
-      vals: any[] = [];
-    if (b.name !== undefined) {
-      up.push("name = ?");
-      vals.push(b.name.trim());
+    try {
+      const { id } = req.params as { id: string };
+      return updateDevice(uid(req), id, req.body);
+    } catch (err) {
+      return handleRouteError(rep, err);
     }
-    if (b.type !== undefined) {
-      up.push("type = ?");
-      vals.push(b.type);
-    }
-    if (b.isActive !== undefined) {
-      up.push("is_active = ?");
-      vals.push(b.isActive ? 1 : 0);
-    }
-    up.push("last_seen_at = ?");
-    vals.push(nowSeconds());
-    if (!up.length) return rep.code(400).send({ error: "Nothing to update" });
-    vals.push(id);
-    db.prepare(`UPDATE devices SET ${up.join(", ")} WHERE id = ?`).run(...vals);
-    return db.prepare("SELECT * FROM devices WHERE id = ?").get(id);
   });
 
   app.delete("/:id", async (req, rep) => {
-    const { id } = req.params as any;
-    const r = getDb()
-      .prepare("DELETE FROM devices WHERE id = ? AND user_id = ?")
-      .run(id, uid(req));
-    if (r.changes === 0) return rep.code(404).send({ error: "Not Found" });
-    return rep.code(204).send();
+    try {
+      const { id } = req.params as { id: string };
+      deleteDevice(uid(req), id);
+      return rep.code(204).send();
+    } catch (err) {
+      return handleRouteError(rep, err);
+    }
   });
 }

@@ -22,6 +22,12 @@ export class ValidationError extends DomainError {
   }
 }
 
+export class UnauthorizedError extends DomainError {
+  constructor(message = "Unauthorized", payload?: Record<string, unknown>) {
+    super(message, 401, { code: "UNAUTHORIZED", payload });
+  }
+}
+
 export class ForbiddenError extends DomainError {
   constructor(message: string, payload?: Record<string, unknown>) {
     super(message, 403, { code: "FORBIDDEN", payload });
@@ -43,6 +49,18 @@ export class ConflictError extends DomainError {
 export class RangeNotSatisfiableError extends DomainError {
   constructor(message: string, payload?: Record<string, unknown>) {
     super(message, 416, { code: "RANGE_NOT_SATISFIABLE", payload });
+  }
+}
+
+export class RateLimitError extends DomainError {
+  public readonly retryAfterSec: number;
+
+  constructor(retryAfterSec = 60, message = "RATE_LIMITED") {
+    super(message, 429, {
+      code: "RATE_LIMITED",
+      payload: { error: "RATE_LIMITED", retryAfterSec },
+    });
+    this.retryAfterSec = retryAfterSec;
   }
 }
 
