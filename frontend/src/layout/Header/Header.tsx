@@ -1,4 +1,3 @@
-import "./styles.css";
 import logo from "../../assets/nocturnus_logotype.svg";
 import * as Ph from "phosphor-react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -6,6 +5,7 @@ import { useContext } from "react";
 import { SearchContext } from "../../context/SearchContext";
 import { Input } from "../../components/Input";
 import { IconButton } from "../../components/ui/IconButton";
+import "./styles.css";
 
 export default function Header() {
   const navigate = useNavigate();

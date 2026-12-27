@@ -111,13 +111,9 @@
   -webkit-app-region: no-drag;
 }
 
-.ui-icon-button.tb-btn {
+.titlebar .ui-icon-button.tb-btn {
   -webkit-app-region: no-drag;
   width: 30px;
   height: 30px;
   color: var(--icon-default);
-}
-
-.ui-icon-button.tb-btn:hover:not(:disabled) {
-  color: var(--text-primary);
 }
