@@ -36,6 +36,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -458,8 +459,8 @@ private fun QueueTabContent(
             ) { upNextIdx, item ->
                 val isDragging = draggingKey == item.key
                 val itemModifier = if (!isDragging) Modifier.animateItem() else Modifier
-                if (safeManualCount > 0 && upNextIdx == safeManualCount) {
-                    Column(modifier = itemModifier) {
+                Column(modifier = itemModifier) {
+                    if (safeManualCount > 0 && upNextIdx == safeManualCount) {
                         Text(
                             text = "Próximas",
                             style = NocturnusTypography.labelMedium,
@@ -468,10 +469,10 @@ private fun QueueTabContent(
                                 .padding(horizontal = 20.dp)
                                 .padding(top = 16.dp, bottom = 8.dp),
                         )
+                    }
+                    key(item.key) {
                         renderDraggableItem(upNextIdx, item, Modifier)
                     }
-                } else {
-                    renderDraggableItem(upNextIdx, item, itemModifier)
                 }
             }
         }

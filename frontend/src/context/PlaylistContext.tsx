@@ -123,8 +123,14 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   const setPlaylistInternal = (
     updater: React.SetStateAction<Track[]>,
   ) => {
+    if (typeof updater !== "function") {
+      const next = updater.filter((t) => Boolean(t.filePath));
+      playlistRef.current = next;
+      setPlaylistState(next);
+      return;
+    }
     setPlaylistState((prev) => {
-      const next = typeof updater === "function" ? updater(prev) : updater;
+      const next = updater(prev);
       return next.filter((t) => Boolean(t.filePath));
     });
   };
@@ -145,6 +151,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
         : -1;
       markTrackedPlaying(activeId, nextIdx);
     }
+    playlistRef.current = next;
     setPlaylistState(next);
   };
   const [playing, setPlaying] = useState<Track>();
@@ -353,6 +360,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
       );
       markTrackedPlaying(currentPlaying.id, newCurrentIdx);
     }
+    playlistRef.current = remaining;
     setPlaylistInternal(remaining);
   };
 
@@ -381,6 +389,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     );
     setManualQueueCount(nextManual);
     markTrackedPlaying(currentPlaying?.id, newCurrentIdx);
+    playlistRef.current = next;
     setPlaylistInternal(next);
   };
 
