@@ -183,7 +183,6 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
     if (action === "PAUSE") {
       refs.audioRef.current?.pause();
       p.setIsPlaying(false);
-      p.sendStateUpdate(buildCurrentState({ isPlaying: false }));
     } else if (action === "PLAY") {
       if (payload?.resetAutoplay === true) {
         const seedIds =
@@ -205,21 +204,14 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
         if (hydration.isStubTrack(resolved)) hydration.hydrateMissingTracks([payload.trackId]);
         p.setCurrentTime(targetPos);
         p.setIsPlaying(true);
-        p.sendStateUpdate({
-          ...buildCurrentState({ currentTime: targetPos, isPlaying: true }),
-          currentTrack: buildTrackPayload(resolved, duration),
-        });
       } else {
-        let nextTime: number | undefined;
         if (typeof payload?.currentTime === "number" && refs.audioRef.current && (!payload?.trackId || payload.trackId === refs.playingRef.current?.id)) {
           const target = payload.currentTime + delta;
           refs.audioRef.current.currentTime = target;
           p.setCurrentTime(target);
-          nextTime = target;
         }
         refs.audioRef.current?.play().catch(() => {});
         p.setIsPlaying(true);
-        p.sendStateUpdate(buildCurrentState({ currentTime: nextTime, isPlaying: true }));
       }
     } else if (action === "REORDER_QUEUE" && Array.isArray(payload?.queue)) {
       hydration.syncQueueFromIds(payload.queue);
@@ -231,7 +223,6 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
         if (keepPlaying) refs.audioRef.current.play().catch(() => {});
       }
       p.setCurrentTime(target);
-      p.sendStateUpdate(buildCurrentState({ currentTime: target, isPlaying: keepPlaying }));
     } else if (action === "SET_REPEAT") {
       const mode = payload?.repeatMode;
       if (mode === "off" || mode === "all" || mode === "one") {

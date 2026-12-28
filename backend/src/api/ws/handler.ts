@@ -200,11 +200,7 @@ function bumpStateVersion(s: Session): { seq: number; timestamp: number } {
   return { seq: s.state.seq, timestamp: now };
 }
 
-function broadcastSessionState(
-  s: Session,
-  fromDeviceId: string = "",
-  excludeDeviceId?: string,
-): void {
+function broadcastSessionState(s: Session, fromDeviceId: string = ""): void {
   const msg: ServerMessage = {
     type: "STATE_UPDATE",
     currentTrack: s.state.currentTrack,
@@ -218,7 +214,7 @@ function broadcastSessionState(
     seq: s.state.seq ?? 0,
     playInstanceId: s.state.playInstanceId,
   };
-  broadcastToSession(s.sessionId, msg, excludeDeviceId);
+  broadcastToSession(s.sessionId, msg, fromDeviceId || undefined);
 }
 
 function broadcastSessionStateToRoles(

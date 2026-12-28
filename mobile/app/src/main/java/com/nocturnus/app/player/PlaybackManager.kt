@@ -736,9 +736,7 @@ class PlaybackManager private constructor(
                     hydrateFromRemoteState(remoteState)
                 } else {
                     val remoteTrackId = remoteState.currentTrack?.trackId
-                    val ctrlTrackId = controller?.currentMediaItem?.mediaId
-                    val trackChanged = !remoteTrackId.isNullOrBlank() &&
-                        (remoteTrackId != _currentTrack.value?.id || remoteTrackId != ctrlTrackId)
+                    val trackChanged = !remoteTrackId.isNullOrBlank() && remoteTrackId != _currentTrack.value?.id
                     val shouldApply = remoteState.isSync ||
                         (trackChanged && System.currentTimeMillis() >= suppressBroadcastUntilMs)
                     if (shouldApply) {
@@ -1028,21 +1026,16 @@ class PlaybackManager private constructor(
                     }
                     ctrl.play()
                     _isPlaying.value = true
-                    broadcastStateToWs(force = true)
                 }
             }
             "PAUSE" -> {
                 ctrl?.pause()
                 _isPlaying.value = false
-                broadcastStateToWs(force = true)
             }
             "SEEK" -> {
                 val targetMs = (((map?.get("currentTime") as? Number)?.toDouble() ?: 0.0) * 1000.0).toLong()
-                val keepPlaying = ctrl?.playWhenReady ?: _isPlaying.value
                 ctrl?.seekTo(targetMs)
                 _playbackPosition.value = targetMs
-                _isPlaying.value = keepPlaying
-                broadcastStateToWs(force = true)
             }
             "NEXT" -> {
                 next(localOnly = true)
@@ -1893,17 +1886,10 @@ class PlaybackManager private constructor(
             duration = durSec,
         )
 
-        val effectiveIsPlaying =
-            if (!isController && controller?.playWhenReady == true && controller?.playbackState == Player.STATE_BUFFERING) {
-                true
-            } else {
-                _isPlaying.value
-            }
-
         wsClient.sendStateUpdate(
             currentTrack = trackObj,
             currentTime = posSec,
-            isPlaying = effectiveIsPlaying,
+            isPlaying = _isPlaying.value,
             queue = _queue.value.map { it.id },
             repeatMode = repeatModeToWire(_repeatMode.value),
             shuffleEnabled = _shuffleEnabled.value,
