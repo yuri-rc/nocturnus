@@ -4,6 +4,7 @@ import "./styles.css";
 import * as Ph from "phosphor-react";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { addToFavorites, coverUrl } from "../../api/client";
+import { ActionButton } from "../ui/ActionButton";
 import { IconButton } from "../ui/IconButton";
 import { clampManualQueueCount } from "../../utils/queuePlayback";
 
@@ -181,13 +182,12 @@ export function QueuePanel() {
               <>
                 <div className="queue-section-header">
                   <p className="queue-section-title">A seguir na fila</p>
-                  <button
-                    type="button"
-                    className="queue-clear-btn"
+                  <ActionButton
+                    variant="ghost"
                     onClick={clearManualQueue}
                   >
                     Limpar
-                  </button>
+                  </ActionButton>
                 </div>
                 {manualQueue.map((t) => renderTrack(t, false, true))}
               </>
