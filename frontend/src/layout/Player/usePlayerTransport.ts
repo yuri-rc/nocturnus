@@ -142,7 +142,13 @@ export function usePlayerTransport({
     if (!playing) return;
     const currPos = audioRef.current?.currentTime ?? currentTime;
     if (currPos > 3) {
-      if (audioRef.current) audioRef.current.currentTime = 0;
+      const shouldKeepPlaying = isPlaying || Boolean(audioRef.current && !audioRef.current.paused);
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+        if (shouldKeepPlaying) {
+          audioRef.current.play().catch(() => {});
+        }
+      }
       setCurrentTime(0);
       if (sessionId && !isApplyingRemote.current) {
         sendCommand("SEEK", { currentTime: 0 });

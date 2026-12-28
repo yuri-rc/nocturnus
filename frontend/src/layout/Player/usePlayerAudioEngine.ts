@@ -62,6 +62,7 @@ export function usePlayerAudioEngine({
   const prefetch1Ref = useRef<HTMLAudioElement>(null);
   const prefetch2Ref = useRef<HTMLAudioElement>(null);
   const prevIsControllerRef = useRef<boolean>(isController);
+  const lastBroadcastQueueKeyRef = useRef<string>("");
   const prefetchedIds = useRef<{ next1: string | null; next2: string | null }>({
     next1: null,
     next2: null,
@@ -106,9 +107,7 @@ export function usePlayerAudioEngine({
       resumingFromController
         ? remoteIsPlaying === true
         : !isApplyingRemote.current || remoteIsPlaying !== false;
-    if (shouldPlay) {
-      audioRef.current.play().catch(() => {});
-    } else {
+    if (!shouldPlay) {
       audioRef.current.pause();
     }
 
@@ -126,10 +125,16 @@ export function usePlayerAudioEngine({
       if (initialSeek > 0) {
         audioRef.current.currentTime = initialSeek;
       }
+      if (shouldPlay) {
+        audioRef.current.play().catch(() => {});
+      }
     };
     audioRef.current.addEventListener("loadedmetadata", onLoadedMetadata, {
       once: true,
     });
+    if (shouldPlay) {
+      audioRef.current.play().catch(() => {});
+    }
 
     // Ao trocar de controller -> player, herda a faixa/posição/queue da sessão atual
     // em vez de disparar PLAY com currentTime: 0 e sobrescrever a fila do dono.
@@ -159,9 +164,19 @@ export function usePlayerAudioEngine({
       playlist.length > 0
     ) {
       const ids = playlist.map((t) => t.id);
+      const idsKey = JSON.stringify(ids);
       const remoteIds = remoteQueue ?? [];
-      if (JSON.stringify(ids) !== JSON.stringify(remoteIds)) {
+      const remoteKey = JSON.stringify(remoteIds);
+      // Nunca dispara REORDER_QUEUE só porque hydrateMissingTracks substituiu stubs mantendo os mesmos IDs.
+      if (
+        idsKey !== lastBroadcastQueueKeyRef.current &&
+        idsKey !== remoteKey &&
+        remoteIds.length > 0
+      ) {
+        lastBroadcastQueueKeyRef.current = idsKey;
         sendCommand("REORDER_QUEUE", { queue: ids });
+      } else if (idsKey === remoteKey) {
+        lastBroadcastQueueKeyRef.current = idsKey;
       }
     }
   }, [playlist, currentIndex]);

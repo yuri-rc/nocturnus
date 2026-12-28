@@ -225,9 +225,13 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
       hydration.syncQueueFromIds(payload.queue);
     } else if (action === "SEEK" && typeof payload?.currentTime === "number") {
       const target = payload.currentTime + delta;
-      if (refs.audioRef.current) refs.audioRef.current.currentTime = target;
+      const keepPlaying = refs.isPlayingRef.current || Boolean(refs.audioRef.current && !refs.audioRef.current.paused);
+      if (refs.audioRef.current) {
+        refs.audioRef.current.currentTime = target;
+        if (keepPlaying) refs.audioRef.current.play().catch(() => {});
+      }
       p.setCurrentTime(target);
-      p.sendStateUpdate(buildCurrentState({ currentTime: target }));
+      p.sendStateUpdate(buildCurrentState({ currentTime: target, isPlaying: keepPlaying }));
     } else if (action === "SET_REPEAT") {
       const mode = payload?.repeatMode;
       if (mode === "off" || mode === "all" || mode === "one") {
