@@ -61,10 +61,12 @@ export function usePlayerTransport({
 }: UsePlayerTransportParams) {
   const canNext = useMemo(() => {
     if (isController) {
-      const q = remoteQueue ?? [];
-      const idx = remoteCurrentTrack?.trackId
-        ? q.indexOf(remoteCurrentTrack.trackId)
-        : -1;
+      const q =
+        remoteQueue && remoteQueue.length > 0
+          ? remoteQueue
+          : playlist.map((t) => t.id);
+      const activeId = remoteCurrentTrack?.trackId || playing?.id;
+      const idx = activeId ? q.indexOf(activeId) : -1;
       return (
         q.length > 1 &&
         (effectiveRepeatMode === "all" || (idx >= 0 && idx < q.length - 1))
@@ -79,19 +81,22 @@ export function usePlayerTransport({
     isController,
     remoteQueue,
     remoteCurrentTrack?.trackId,
+    playing?.id,
     effectiveRepeatMode,
     currentIndex,
-    playlist.length,
+    playlist,
     repeatMode,
   ]);
 
   const canPrev = useMemo(() => {
     if (!hasTrack) return false;
     if (isController) {
-      const q = remoteQueue ?? [];
-      const idx = remoteCurrentTrack?.trackId
-        ? q.indexOf(remoteCurrentTrack.trackId)
-        : -1;
+      const q =
+        remoteQueue && remoteQueue.length > 0
+          ? remoteQueue
+          : playlist.map((t) => t.id);
+      const activeId = remoteCurrentTrack?.trackId || playing?.id;
+      const idx = activeId ? q.indexOf(activeId) : -1;
       return (
         idx > 0 ||
         (effectiveRepeatMode === "all" && q.length > 1) ||
@@ -108,11 +113,12 @@ export function usePlayerTransport({
     isController,
     remoteQueue,
     remoteCurrentTrack?.trackId,
+    playing?.id,
     effectiveRepeatMode,
     effectiveCurrentTime,
     currentIndex,
     repeatMode,
-    playlist.length,
+    playlist,
     currentTime,
   ]);
 
@@ -136,7 +142,13 @@ export function usePlayerTransport({
     if (!playing) return;
     const currPos = audioRef.current?.currentTime ?? currentTime;
     if (currPos > 3) {
-      if (audioRef.current) audioRef.current.currentTime = 0;
+      const shouldKeepPlaying = isPlaying || Boolean(audioRef.current && !audioRef.current.paused);
+      if (audioRef.current) {
+        audioRef.current.currentTime = 0;
+        if (shouldKeepPlaying) {
+          audioRef.current.play().catch(() => {});
+        }
+      }
       setCurrentTime(0);
       if (sessionId && !isApplyingRemote.current) {
         sendCommand("SEEK", { currentTime: 0 });

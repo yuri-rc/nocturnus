@@ -7,6 +7,10 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -21,10 +25,12 @@ import com.nocturnus.app.data.model.WsPlaybackState
 import com.nocturnus.app.data.model.WsTrackState
 import com.nocturnus.app.data.repository.NocturnusRepository
 import com.nocturnus.app.data.ws.NocturnusWsClient
+import com.nocturnus.app.service.MediaCacheProvider
 import com.nocturnus.app.service.PlaybackService
 import com.nocturnus.app.ui.AppDependencies
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -174,6 +180,8 @@ class PlaybackManager private constructor(
     private var lastBroadcastAtMs: Long = 0L
     @Volatile
     private var suppressBroadcastUntilMs: Long = 0L
+    @Volatile
+    private var ignoreRemoteTrackOverrideUntilMs: Long = 0L
     private val trackMetadataCache = ConcurrentHashMap<String, Track>()
     private val inFlightTrackIds = ConcurrentHashMap.newKeySet<String>()
     private var exoWindowStartIndex: Int = 0
@@ -185,6 +193,75 @@ class PlaybackManager private constructor(
     private var playNextAfterPrefetch: Boolean = false
     @Volatile
     private var lastAutoplayNetworkErrorMs: Long = 0L
+    private var streamPrefetchJob: Job? = null
+    @Volatile
+    private var lastPrefetchedUpcomingKey: String = ""
+
+    private fun prefetchUpcomingStreams(queue: List<Track>, currentIndex: Int) {
+        if (isController || queue.size <= 1 || currentIndex !in queue.indices) return
+        if (!isOnlineForAutoplay()) return
+
+        val repeatAll = _repeatMode.value == Player.REPEAT_MODE_ALL
+        val upcoming = buildList {
+            val next1Idx = when {
+                currentIndex + 1 < queue.size -> currentIndex + 1
+                repeatAll -> 0
+                else -> -1
+            }
+            if (next1Idx >= 0 && next1Idx != currentIndex) add(queue[next1Idx])
+            val next2Idx = when {
+                currentIndex + 2 < queue.size -> currentIndex + 2
+                repeatAll && queue.size > 2 -> (currentIndex + 2) % queue.size
+                else -> -1
+            }
+            if (next2Idx >= 0 && next2Idx != currentIndex && next2Idx != next1Idx) add(queue[next2Idx])
+        }
+        if (upcoming.isEmpty()) return
+
+        val key = upcoming.joinToString(",") { it.id }
+        if (key == lastPrefetchedUpcomingKey && streamPrefetchJob?.isActive == true) return
+        lastPrefetchedUpcomingKey = key
+        streamPrefetchJob?.cancel()
+
+        val prefetchBytes = 768L * 1024L
+        streamPrefetchJob = scope.launch(Dispatchers.IO) {
+            val cache = MediaCacheProvider.getCache(context)
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent("Nocturnus/1.0 (Android)")
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(15000)
+            val cacheDataSourceFactory = CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(httpFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+            for (track in upcoming) {
+                if (!isActive) break
+                val offlineUri = if (AppDependencies.isOfflineInitialized) {
+                    AppDependencies.offlineDownloadManager.localAudioUri(track.id)
+                } else {
+                    null
+                }
+                if (offlineUri != null) continue
+                val url = ApiClient.streamUrl(track.id)
+                val uri = Uri.parse(url)
+                val dataSpec = DataSpec(uri, 0L, prefetchBytes, null)
+                try {
+                    val alreadyCached = cache.getCachedBytes(url, 0L, prefetchBytes)
+                    if (alreadyCached >= prefetchBytes) continue
+                    CacheWriter(
+                        cacheDataSourceFactory.createDataSource(),
+                        dataSpec,
+                        ByteArray(32 * 1024),
+                        null,
+                    ).cache()
+                } catch (_: Exception) {
+                    // Best-effort prefetch; nunca interrompe playback normal
+                }
+            }
+        }
+    }
 
     private fun isOnlineForAutoplay(): Boolean =
         !AppDependencies.isOfflineInitialized ||
@@ -420,6 +497,7 @@ class PlaybackManager private constructor(
         applyRepeatModeToController(ctrl)
         ctrl.prepare()
         if (autoPlay) ctrl.play() else ctrl.pause()
+        prefetchUpcomingStreams(queue, targetIndex)
     }
 
     private fun syncExoPlayerQueuePreservingCurrent(ctrl: MediaController? = controller) {
@@ -448,6 +526,7 @@ class PlaybackManager private constructor(
             }
             exoWindowStartIndex = window.start
             applyRepeatModeToController(ctrl)
+            prefetchUpcomingStreams(queue, currIdx)
         } else if (
             exoCount > 0 &&
             ctrl.currentMediaItem?.mediaId != currentTrackId &&
@@ -505,6 +584,13 @@ class PlaybackManager private constructor(
         ctrl.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isController) return
+                // Durante seek/buffering do ExoPlayer, isPlaying cai para false temporariamente
+                // mesmo com playWhenReady=true. Não propague esse falso PAUSE para o Desktop.
+                val bufferingWithIntent =
+                    !isPlaying &&
+                        ctrl.playWhenReady &&
+                        ctrl.playbackState == Player.STATE_BUFFERING
+                if (bufferingWithIntent) return
                 _isPlaying.value = isPlaying
                 broadcastStateToWs()
             }
@@ -730,8 +816,9 @@ class PlaybackManager private constructor(
                 } else {
                     val remoteTrackId = remoteState.currentTrack?.trackId
                     val trackChanged = !remoteTrackId.isNullOrBlank() && remoteTrackId != _currentTrack.value?.id
+                    val nowMs = System.currentTimeMillis()
                     val shouldApply = remoteState.isSync ||
-                        (trackChanged && System.currentTimeMillis() >= suppressBroadcastUntilMs)
+                        (trackChanged && nowMs >= suppressBroadcastUntilMs && nowMs >= ignoreRemoteTrackOverrideUntilMs)
                     if (shouldApply) {
                         suppressBroadcastUntilMs = System.currentTimeMillis() + 800L
                         hydrateFromRemoteState(remoteState)
@@ -743,6 +830,30 @@ class PlaybackManager private constructor(
                         }
                     }
                 }
+            }
+        }
+
+        scope.launch {
+            var prevSessionId: String? = null
+            wsClient.sessionId.collect { sid ->
+                if (prevSessionId == null && sid != null && !isController && _currentTrack.value != null) {
+                    broadcastStateToWs(force = true)
+                }
+                prevSessionId = sid
+            }
+        }
+
+        scope.launch {
+            var prevDeviceCount = 0
+            wsClient.devices.collect { list ->
+                val count = list.size
+                if (count > prevDeviceCount && count > 1 && !isController && _currentTrack.value != null) {
+                    // Novo dispositivo acabou de entrar nesta sessão: o Android mantém sua faixa/fila
+                    // e ignora overrides de faixa por 2s enquanto o peer termina de sincronizar.
+                    ignoreRemoteTrackOverrideUntilMs = System.currentTimeMillis() + 2000L
+                    broadcastStateToWs(force = true)
+                }
+                prevDeviceCount = count
             }
         }
 

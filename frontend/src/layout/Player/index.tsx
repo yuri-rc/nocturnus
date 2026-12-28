@@ -1,6 +1,7 @@
 import { useContext, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./styles.css";
+import { coverUrl } from "../../api/client";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { useWs } from "../../context/WsContext";
 import { resolveNextIndex, type RepeatMode } from "../../utils/queuePlayback";
@@ -120,7 +121,9 @@ export function Player() {
     setCurrentTime: pl.setCurrentTime,
     sessionId: ws.sessionId,
     isController,
+    remoteTrackId: ws.remoteState?.currentTrack?.trackId,
     remoteIsPlaying: ws.remoteState?.isPlaying,
+    remoteCurrentTime: controllerTime,
     remoteQueue: ws.remoteState?.queue,
     isApplyingRemote,
     pendingRemoteSeekRef,
@@ -132,12 +135,16 @@ export function Player() {
   const rt = ws.remoteState?.currentTrack;
   const displayTrack =
     isController && rt
-      ? { title: rt.title, artistName: rt.artist, coverPath: rt.coverUrl || "" }
+      ? {
+          title: rt.title || pl.playing?.title || "",
+          artistName: rt.artist || pl.playing?.artist?.name?.replace(/\//g, ", ") || "",
+          coverPath: coverUrl(rt.coverUrl || pl.playing?.coverPath || ""),
+        }
       : pl.playing
         ? {
             title: pl.playing.title,
             artistName: pl.playing.artist?.name?.replace(/\//g, ", ") || "",
-            coverPath: pl.playing.coverPath || "",
+            coverPath: coverUrl(pl.playing.coverPath || ""),
           }
         : null;
 

@@ -79,6 +79,8 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
   const [controllerTime, setControllerTime] = useState(0);
 
   const buildCurrentState = (overrides: {
+    currentTime?: number;
+    isPlaying?: boolean;
     queue?: string[];
     repeatMode?: RepeatMode;
     shuffleEnabled?: boolean;
@@ -86,8 +88,8 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
     currentTrack: refs.playingRef.current
       ? buildTrackPayload(refs.playingRef.current, duration)
       : undefined,
-    currentTime: refs.audioRef.current?.currentTime ?? refs.currentTimeRef.current,
-    isPlaying: refs.isPlayingRef.current,
+    currentTime: overrides.currentTime ?? (refs.audioRef.current?.currentTime ?? refs.currentTimeRef.current),
+    isPlaying: overrides.isPlaying ?? refs.isPlayingRef.current,
     queue: overrides.queue ?? refs.playlistRef.current.map((t) => t.id),
     repeatMode: overrides.repeatMode ?? refs.repeatModeRef.current,
     shuffleEnabled: overrides.shuffleEnabled ?? refs.shuffleEnabledRef.current,
@@ -134,7 +136,7 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
         if (!hydration.isStubTrack(resolved)) p.setPlaying(resolved);
         else hydration.hydrateMissingTracks([rt.trackId]);
       }
-      if (remoteState.isPlaying !== isPlaying) {
+      if (remoteState.isPlaying !== refs.isPlayingRef.current) {
         if (remoteState.isPlaying) {
           refs.audioRef.current?.play().catch(() => {});
           p.setIsPlaying(true);
@@ -215,7 +217,11 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
       hydration.syncQueueFromIds(payload.queue);
     } else if (action === "SEEK" && typeof payload?.currentTime === "number") {
       const target = payload.currentTime + delta;
-      if (refs.audioRef.current) refs.audioRef.current.currentTime = target;
+      const keepPlaying = refs.isPlayingRef.current || Boolean(refs.audioRef.current && !refs.audioRef.current.paused);
+      if (refs.audioRef.current) {
+        refs.audioRef.current.currentTime = target;
+        if (keepPlaying) refs.audioRef.current.play().catch(() => {});
+      }
       p.setCurrentTime(target);
     } else if (action === "SET_REPEAT") {
       const mode = payload?.repeatMode;
@@ -247,6 +253,14 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
     }, 300);
     return () => clearTimeout(timer);
   }, [lastCommand, isController, sessionId]);
+
+  useEffect(() => {
+    if (!sessionId || !remoteState?.queue || remoteState.queue.length === 0) return;
+    if (!isController && remoteState.fromDeviceId && deviceId && remoteState.fromDeviceId === deviceId) {
+      return;
+    }
+    hydration.syncQueueFromIds(remoteState.queue, remoteState.currentTrack);
+  }, [sessionId, remoteState?.queue?.join(","), remoteState?.currentTrack?.trackId]);
 
   useEffect(() => {
     if (!isController) return;

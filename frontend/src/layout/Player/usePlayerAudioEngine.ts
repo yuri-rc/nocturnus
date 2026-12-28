@@ -21,7 +21,9 @@ interface UsePlayerAudioEngineParams {
   setCurrentTime: (time: number) => void;
   sessionId: string | null;
   isController: boolean;
+  remoteTrackId?: string;
   remoteIsPlaying?: boolean;
+  remoteCurrentTime?: number;
   remoteQueue?: string[];
   isApplyingRemote: MutableRefObject<boolean>;
   pendingRemoteSeekRef: MutableRefObject<number | null>;
@@ -41,7 +43,9 @@ export function usePlayerAudioEngine({
   setCurrentTime,
   sessionId,
   isController,
+  remoteTrackId,
   remoteIsPlaying,
+  remoteCurrentTime,
   remoteQueue,
   isApplyingRemote,
   pendingRemoteSeekRef,
@@ -59,6 +63,12 @@ export function usePlayerAudioEngine({
 
   const prefetch1Ref = useRef<HTMLAudioElement>(null);
   const prefetch2Ref = useRef<HTMLAudioElement>(null);
+  const prevIsControllerRef = useRef<boolean>(isController);
+  const lastRemoteTrackIdRef = useRef<string | null>(null);
+  if (remoteTrackId) {
+    lastRemoteTrackIdRef.current = remoteTrackId;
+  }
+  const lastBroadcastQueueKeyRef = useRef<string>("");
   const prefetchedIds = useRef<{ next1: string | null; next2: string | null }>({
     next1: null,
     next2: null,
@@ -89,19 +99,30 @@ export function usePlayerAudioEngine({
   }, [volume, muted]);
 
   useEffect(() => {
+    const wasController = prevIsControllerRef.current;
+    prevIsControllerRef.current = isController;
+    const resumingFromController = wasController && !isController;
+
     if (isController || !audioRef.current || !playing) return;
     lastTrackChangeAtRef.current = Date.now();
+    const isFromRemote = isApplyingRemote.current || lastRemoteTrackIdRef.current === playing.id;
     const url = streamUrl(playing.id);
     audioRef.current.src = url;
     audioRef.current.load();
-    const shouldPlay = !isApplyingRemote.current || remoteIsPlaying !== false;
-    if (shouldPlay) {
-      audioRef.current.play().catch(() => {});
-    } else {
+
+    const shouldPlay =
+      resumingFromController
+        ? remoteIsPlaying === true
+        : !isFromRemote || remoteIsPlaying !== false;
+    if (!shouldPlay) {
       audioRef.current.pause();
     }
 
-    const initialSeek = pendingRemoteSeekRef.current ?? 0;
+    const initialSeek =
+      pendingRemoteSeekRef.current ??
+      (resumingFromController && typeof remoteCurrentTime === "number"
+        ? remoteCurrentTime
+        : 0);
     pendingRemoteSeekRef.current = null;
     setCurrentTime(initialSeek);
 
@@ -111,12 +132,20 @@ export function usePlayerAudioEngine({
       if (initialSeek > 0) {
         audioRef.current.currentTime = initialSeek;
       }
+      if (shouldPlay) {
+        audioRef.current.play().catch(() => {});
+      }
     };
     audioRef.current.addEventListener("loadedmetadata", onLoadedMetadata, {
       once: true,
     });
+    if (shouldPlay) {
+      audioRef.current.play().catch(() => {});
+    }
 
-    if (sessionId && !isApplyingRemote.current) {
+    // Só envia PLAY se a faixa foi iniciada localmente — nunca devolve PLAY
+    // para uma faixa recebida da sessão (nem ao trocar controller -> player).
+    if (sessionId && !isFromRemote && !resumingFromController) {
       const trackPayload = buildTrackPayload(playing, duration);
       const shouldResetAutoplay = consumePendingResetAutoplayWs();
       sendCommand("PLAY", {
@@ -142,9 +171,19 @@ export function usePlayerAudioEngine({
       playlist.length > 0
     ) {
       const ids = playlist.map((t) => t.id);
+      const idsKey = JSON.stringify(ids);
       const remoteIds = remoteQueue ?? [];
-      if (JSON.stringify(ids) !== JSON.stringify(remoteIds)) {
+      const remoteKey = JSON.stringify(remoteIds);
+      // Nunca dispara REORDER_QUEUE só porque hydrateMissingTracks substituiu stubs mantendo os mesmos IDs.
+      if (
+        idsKey !== lastBroadcastQueueKeyRef.current &&
+        idsKey !== remoteKey &&
+        remoteIds.length > 0
+      ) {
+        lastBroadcastQueueKeyRef.current = idsKey;
         sendCommand("REORDER_QUEUE", { queue: ids });
+      } else if (idsKey === remoteKey) {
+        lastBroadcastQueueKeyRef.current = idsKey;
       }
     }
   }, [playlist, currentIndex]);
