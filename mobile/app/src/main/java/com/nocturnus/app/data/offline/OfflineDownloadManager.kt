@@ -74,7 +74,8 @@ sealed class OfflineTargetState {
 }
 
 private data class DownloadJobItem(
-    val track: Track
+    val track: Track,
+    val attemptId: Long,
 )
 
 private sealed class ExtrasJobItem {
@@ -341,10 +342,10 @@ class OfflineDownloadManager(
                 val alreadyOnDisk = onDiskMap[track.id] == true
                 if (!alreadyOnDisk) {
                     hasPendingAudio = true
-                    val isNewInFlight = trackWaiterRegistry.registerWaiter(track.id, key)
-                    if (isNewInFlight) {
+                    val registration = trackWaiterRegistry.registerWaiter(track.id, key)
+                    if (registration.isNewInFlight) {
                         db.updateTrackDownloadState(track.id, OfflineDatabase.STATUS_QUEUED)
-                        audioJobChannel.trySend(DownloadJobItem(track = track))
+                        audioJobChannel.trySend(DownloadJobItem(track = track, attemptId = registration.attemptId))
                     }
                 } else {
                     extrasChannel.trySend(ExtrasJobItem.TrackExtras(track))
@@ -596,10 +597,10 @@ class OfflineDownloadManager(
             )
 
             if (!alreadyOnDisk) {
-                val isNewInFlight = trackWaiterRegistry.registerWaiter(track.id, key)
-                if (isNewInFlight) {
+                val registration = trackWaiterRegistry.registerWaiter(track.id, key)
+                if (registration.isNewInFlight) {
                     db.updateTrackDownloadState(track.id, OfflineDatabase.STATUS_QUEUED)
-                    audioJobChannel.trySend(DownloadJobItem(track = track))
+                    audioJobChannel.trySend(DownloadJobItem(track = track, attemptId = registration.attemptId))
                 }
             } else {
                 extrasChannel.trySend(ExtrasJobItem.TrackExtras(track))
@@ -646,7 +647,6 @@ class OfflineDownloadManager(
     fun cancelCollectionDownload(userId: String, targetType: OfflineTargetType, targetId: String) {
         val key = targetKey(userId, targetType, targetId)
         cancelTargetInternal(key)
-        bumpStructuralState()
     }
 
     fun removeDownload(userId: String, targetType: OfflineTargetType, targetId: String) {
@@ -669,14 +669,29 @@ class OfflineDownloadManager(
         for (trackId in tracksToCancel) {
             activeAudioCalls.remove(trackId)?.cancel()
             clearTrackProgress(trackId)
-            File(audioDir, "$trackId.tmp").delete()
-            if (localAudioUri(trackId) == null) {
-                db.updateTrackDownloadState(
-                    trackId = trackId,
-                    status = OfflineDatabase.STATUS_NOT_DOWNLOADED,
-                    clearAudioPath = true,
-                )
+        }
+        _inProgressCollectionKeys.value = activeTargetKeys.mapNotNull { activeKey ->
+            val parts = activeKey.split(":", limit = 3)
+            if (parts.size != 3) return@mapNotNull null
+            when (parts[1]) {
+                OfflineTargetType.ALBUM.name -> "album_${parts[2]}"
+                OfflineTargetType.PLAYLIST.name -> "playlist_${parts[2]}"
+                OfflineTargetType.FAVORITES.name -> "favorites"
+                OfflineTargetType.ARTIST_FAVORITES.name -> "artist_favorites_${parts[2]}"
+                else -> null
             }
+        }.toSet()
+        scope.launch {
+            for (trackId in tracksToCancel) {
+                if (!trackWaiterRegistry.hasActiveWaiters(trackId) && localAudioUri(trackId) == null) {
+                    db.updateTrackDownloadState(
+                        trackId = trackId,
+                        status = OfflineDatabase.STATUS_NOT_DOWNLOADED,
+                        clearAudioPath = true,
+                    )
+                }
+            }
+            bumpStructuralState()
         }
     }
 
@@ -782,7 +797,8 @@ class OfflineDownloadManager(
             scope.launch {
                 for (job in audioJobChannel) {
                     val track = job.track
-                    if (!trackWaiterRegistry.hasActiveWaiters(track.id)) {
+                    val attemptId = job.attemptId
+                    if (!trackWaiterRegistry.hasActiveWaiters(track.id, attemptId)) {
                         continue
                     }
 
@@ -792,7 +808,7 @@ class OfflineDownloadManager(
                             status = OfflineDatabase.STATUS_DOWNLOADED,
                             localAudioPath = File(audioDir, "${track.id}.audio").absolutePath,
                         )
-                        val waiters = trackWaiterRegistry.completeTrack(track.id)
+                        val waiters = trackWaiterRegistry.completeTrack(track.id, attemptId)
                         extrasChannel.trySend(ExtrasJobItem.TrackExtras(track))
                         waiters.forEach { finishTargetIfDone(it) }
                         refreshDownloadedTrackIds()
@@ -804,11 +820,11 @@ class OfflineDownloadManager(
                     updateTrackProgress(track.id, 0f)
                     bumpStructuralState()
 
-                    val success = downloadTrackAudio(track)
-                    val waiters = trackWaiterRegistry.completeTrack(track.id)
-                    clearTrackProgress(track.id)
+                    val success = downloadTrackAudio(track, attemptId)
+                    val waiters = trackWaiterRegistry.completeTrack(track.id, attemptId)
 
                     if (success) {
+                        clearTrackProgress(track.id)
                         val audioFile = File(audioDir, "${track.id}.audio")
                         db.updateTrackDownloadState(
                             trackId = track.id,
@@ -819,11 +835,21 @@ class OfflineDownloadManager(
                         )
                         refreshDownloadedTrackIds()
                         extrasChannel.trySend(ExtrasJobItem.TrackExtras(track))
-                    } else {
+                    } else if (waiters.isNotEmpty()) {
+                        clearTrackProgress(track.id)
                         val anyActiveWaiter = waiters.any { !cancelledTargetKeys.contains(it) }
                         if (anyActiveWaiter) {
                             db.updateTrackDownloadState(track.id, OfflineDatabase.STATUS_FAILED)
                         } else if (localAudioUri(track.id) == null) {
+                            db.updateTrackDownloadState(
+                                trackId = track.id,
+                                status = OfflineDatabase.STATUS_NOT_DOWNLOADED,
+                                clearAudioPath = true,
+                            )
+                        }
+                    } else if (!trackWaiterRegistry.hasActiveWaiters(track.id)) {
+                        clearTrackProgress(track.id)
+                        if (localAudioUri(track.id) == null) {
                             db.updateTrackDownloadState(
                                 trackId = track.id,
                                 status = OfflineDatabase.STATUS_NOT_DOWNLOADED,
@@ -881,9 +907,9 @@ class OfflineDownloadManager(
         }
     }
 
-    private fun downloadTrackAudio(track: Track): Boolean {
+    private fun downloadTrackAudio(track: Track, attemptId: Long): Boolean {
         val destFile = File(audioDir, "${track.id}.audio")
-        val tmpFile = File(audioDir, "${track.id}.tmp")
+        val tmpFile = File(audioDir, "${track.id}.$attemptId.tmp")
         if (tmpFile.exists()) tmpFile.delete()
 
         val req = Request.Builder()
@@ -904,7 +930,7 @@ class OfflineDownloadManager(
                 body.byteStream().use { input ->
                     BufferedOutputStream(FileOutputStream(tmpFile), AUDIO_COPY_BUFFER_BYTES).use { output ->
                         while (true) {
-                            if (!trackWaiterRegistry.hasActiveWaiters(track.id) || call.isCanceled()) {
+                            if (!trackWaiterRegistry.hasActiveWaiters(track.id, attemptId) || call.isCanceled()) {
                                 tmpFile.delete()
                                 return false
                             }

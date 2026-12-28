@@ -89,7 +89,7 @@ export function PlayerActions({
         ariaLabel="Dispositivos"
         title={
           sessionId
-            ? `Conectado à sessão (${role === "player" ? "🔊 Player" : "🔇 Controller"})`
+            ? `Conectado à sessão (${role === "player" ? "Player" : "Controle"})`
             : "Conectar a um dispositivo"
         }
         onClick={onToggleDevices}

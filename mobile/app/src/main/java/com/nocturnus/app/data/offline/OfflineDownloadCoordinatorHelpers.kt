@@ -123,34 +123,54 @@ object OfflineDownloadProgressCalculator {
     }
 }
 
+data class WaiterRegistration(
+    val isNewInFlight: Boolean,
+    val attemptId: Long,
+)
+
 class TrackWaiterRegistry {
+    private data class TrackInFlightEntry(
+        val attemptId: Long,
+        val waiters: MutableSet<String>,
+    )
+
     private val lock = Any()
-    private val waitersByTrack = HashMap<String, MutableSet<String>>()
+    private var nextAttemptId = 0L
+    private val waitersByTrack = HashMap<String, TrackInFlightEntry>()
 
     /**
      * Registers [targetKey] as waiting for [trackId].
-     * @return true if this call initiated a new in-flight entry (caller must enqueue download),
-     *         false if [trackId] is already in-flight (waiter attached to existing download).
+     * @return [WaiterRegistration] with whether a new in-flight entry was created (caller must enqueue download)
+     *         and the monotonic attemptId token for this generation.
      */
-    fun registerWaiter(trackId: String, targetKey: String): Boolean {
+    fun registerWaiter(trackId: String, targetKey: String): WaiterRegistration {
         synchronized(lock) {
-            val set = waitersByTrack[trackId]
-            return if (set == null) {
-                waitersByTrack[trackId] = linkedSetOf(targetKey)
-                true
+            val entry = waitersByTrack[trackId]
+            return if (entry == null) {
+                val attemptId = ++nextAttemptId
+                waitersByTrack[trackId] = TrackInFlightEntry(
+                    attemptId = attemptId,
+                    waiters = linkedSetOf(targetKey),
+                )
+                WaiterRegistration(isNewInFlight = true, attemptId = attemptId)
             } else {
-                set.add(targetKey)
-                false
+                entry.waiters.add(targetKey)
+                WaiterRegistration(isNewInFlight = false, attemptId = entry.attemptId)
             }
         }
     }
 
     /**
-     * Marks [trackId] finished and returns all waiting target keys that should be re-evaluated.
+     * Marks [trackId] finished for the given [attemptId] and returns all waiting target keys
+     * that should be re-evaluated. If [attemptId] does not match the active attempt, returns
+     * emptySet() without touching the active attempt.
      */
-    fun completeTrack(trackId: String): Set<String> {
+    fun completeTrack(trackId: String, attemptId: Long): Set<String> {
         synchronized(lock) {
-            return waitersByTrack.remove(trackId)?.toSet() ?: emptySet()
+            val entry = waitersByTrack[trackId] ?: return emptySet()
+            if (entry.attemptId != attemptId) return emptySet()
+            waitersByTrack.remove(trackId)
+            return entry.waiters.toSet()
         }
     }
 
@@ -163,9 +183,9 @@ class TrackWaiterRegistry {
             val toCancel = linkedSetOf<String>()
             val iter = waitersByTrack.entries.iterator()
             while (iter.hasNext()) {
-                val (trackId, set) = iter.next()
-                set.remove(targetKey)
-                if (set.isEmpty()) {
+                val (trackId, entry) = iter.next()
+                entry.waiters.remove(targetKey)
+                if (entry.waiters.isEmpty()) {
                     iter.remove()
                     toCancel.add(trackId)
                 }
@@ -176,13 +196,20 @@ class TrackWaiterRegistry {
 
     fun hasActiveWaiters(trackId: String): Boolean {
         synchronized(lock) {
-            return waitersByTrack[trackId]?.isNotEmpty() == true
+            return waitersByTrack[trackId]?.waiters?.isNotEmpty() == true
+        }
+    }
+
+    fun hasActiveWaiters(trackId: String, attemptId: Long): Boolean {
+        synchronized(lock) {
+            val entry = waitersByTrack[trackId] ?: return false
+            return entry.attemptId == attemptId && entry.waiters.isNotEmpty()
         }
     }
 
     fun getWaiters(trackId: String): Set<String> {
         synchronized(lock) {
-            return waitersByTrack[trackId]?.toSet() ?: emptySet()
+            return waitersByTrack[trackId]?.waiters?.toSet() ?: emptySet()
         }
     }
 }
