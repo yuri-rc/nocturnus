@@ -255,6 +255,14 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
   }, [lastCommand, isController, sessionId]);
 
   useEffect(() => {
+    if (!sessionId || !remoteState?.queue || remoteState.queue.length === 0) return;
+    if (!isController && remoteState.fromDeviceId && deviceId && remoteState.fromDeviceId === deviceId) {
+      return;
+    }
+    hydration.syncQueueFromIds(remoteState.queue, remoteState.currentTrack);
+  }, [sessionId, remoteState?.queue?.join(","), remoteState?.currentTrack?.trackId]);
+
+  useEffect(() => {
     if (!isController) return;
     const baseTime = remoteState?.currentTime ?? 0;
     const baseTs = remoteState?.timestamp ?? p.getServerNow();
