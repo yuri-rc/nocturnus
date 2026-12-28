@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain } from 'electron';
+import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage } from 'electron';
 import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
@@ -7,6 +7,10 @@ import started from 'electron-squirrel-startup';
 
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling');
+}
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.nocturnus.app');
 }
 
 function getStableClientDeviceId() {
@@ -53,6 +57,7 @@ if (started) {
 
 let mainWindow = null;
 let mprisPlayer = null;
+let appTray = null;
 
 async function setupMprisService() {
   if (process.platform !== 'linux' || mprisPlayer) return;
@@ -122,14 +127,49 @@ function resolveAppIconPath() {
   return candidates.find((p) => fs.existsSync(p));
 }
 
+function loadAppIcon() {
+  const iconPath = resolveAppIconPath();
+  if (!iconPath) return null;
+  const img = nativeImage.createFromPath(iconPath);
+  if (img.isEmpty()) return null;
+  return { iconPath, image: img };
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function setupTray() {
+  if (appTray) return;
+  const icon = loadAppIcon();
+  if (!icon) return;
+  const trayImage = process.platform === 'win32' ? icon.iconPath : icon.image.resize({ width: 16, height: 16 });
+  appTray = new Tray(trayImage);
+  appTray.setToolTip('Nocturnus');
+  appTray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Abrir Nocturnus', click: () => showMainWindow() },
+      { type: 'separator' },
+      { label: 'Sair', click: () => app.quit() },
+    ])
+  );
+  appTray.on('click', () => showMainWindow());
+}
+
 const createWindow = () => {
-  const appIconPath = resolveAppIconPath();
+  const icon = loadAppIcon();
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    ...(appIconPath ? { icon: appIconPath } : {}),
+    ...(icon ? { icon: process.platform === 'win32' ? icon.iconPath : icon.image } : {}),
     frame: false,
     titleBarStyle: 'hidden',
     autoHideMenuBar: true,
@@ -137,6 +177,10 @@ const createWindow = () => {
       preload: path.join(__dirname, 'preload.js'),
     },
   });
+
+  if (icon) {
+    mainWindow.setIcon(process.platform === 'win32' ? icon.iconPath : icon.image);
+  }
 
   Menu.setApplicationMenu(null);
 
@@ -160,12 +204,20 @@ const createWindow = () => {
 app.whenReady().then(() => {
   setupMprisService();
   createWindow();
+  setupTray();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
     }
   });
+});
+
+app.on('before-quit', () => {
+  if (appTray) {
+    appTray.destroy();
+    appTray = null;
+  }
 });
 
 app.on('window-all-closed', () => {
