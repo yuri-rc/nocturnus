@@ -118,11 +118,7 @@ fun OfflineDownloadButton(
                 )
             }
             is OfflineTargetState.Downloading -> {
-                val fraction = if (st.total > 0) {
-                    ((st.completed.toFloat() + st.currentProgress.coerceIn(0f, 1f)) / st.total.toFloat()).coerceIn(0.05f, 1f)
-                } else {
-                    0.1f
-                }
+                val fraction = st.aggregateFraction.coerceIn(0.05f, 1f)
                 CircularProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier.size(22.dp),

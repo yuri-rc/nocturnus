@@ -115,15 +115,10 @@ fun AlbumDetailScreen(
     } else {
         remember { androidx.compose.runtime.mutableStateOf(emptySet()) }
     }
-    val activeDownloadTrackId by if (AppDependencies.isOfflineInitialized) {
-        AppDependencies.offlineDownloadManager.activeTrackId.collectAsStateWithLifecycle()
+    val trackProgressMap by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.trackProgressMap.collectAsStateWithLifecycle()
     } else {
-        remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    }
-    val activeDownloadProgress by if (AppDependencies.isOfflineInitialized) {
-        AppDependencies.offlineDownloadManager.activeTrackProgress.collectAsStateWithLifecycle()
-    } else {
-        remember { androidx.compose.runtime.mutableStateOf(0f) }
+        remember { androidx.compose.runtime.mutableStateOf(emptyMap()) }
     }
     val isServerReachable by if (AppDependencies.isOfflineInitialized) {
         AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
@@ -637,7 +632,7 @@ fun AlbumDetailScreen(
                         isLiked = canInteract && likedTrackIds.contains(track.id),
                         isDownloaded = isTrackDownloaded,
                         isDownloading = isPlayable && inProgressTrackIds.contains(track.id),
-                        downloadProgress = if (isPlayable && activeDownloadTrackId == track.id) activeDownloadProgress else null,
+                        downloadProgress = if (isPlayable) trackProgressMap[track.id] else null,
                         enabled = isRowEnabled,
                         serverDownloadStatus = track.downloadStatus,
                         isSubmittingServerDownload = state.submittingTrackIds.contains(track.id),

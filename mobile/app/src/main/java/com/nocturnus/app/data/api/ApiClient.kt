@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -129,12 +130,8 @@ object ApiClient {
     private var retrofitInstance: Retrofit? = null
     private var apiServiceInstance: NocturnusApiService? = null
 
-    private val okHttpClient: OkHttpClient by lazy {
-        val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BASIC
-        }
-
-        val authInterceptor = Interceptor { chain ->
+    private val authInterceptor: Interceptor by lazy {
+        Interceptor { chain ->
             val original = chain.request()
             val builder = original.newBuilder()
             if (original.header("X-Device-Id").isNullOrBlank()) {
@@ -159,8 +156,19 @@ object ApiClient {
             }
             response
         }
+    }
+
+    private val okHttpClient: OkHttpClient by lazy {
+        val logging = HttpLoggingInterceptor().apply {
+            level = HttpLoggingInterceptor.Level.BASIC
+        }
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = 12
+        }
 
         OkHttpClient.Builder()
+            .dispatcher(dispatcher)
             .addInterceptor(authInterceptor)
             .addInterceptor(logging)
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -171,6 +179,40 @@ object ApiClient {
 
     val okHttp: OkHttpClient
         get() = okHttpClient
+
+    val downloadOkHttp: OkHttpClient by lazy {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 16
+            maxRequestsPerHost = 8
+        }
+        okHttpClient.newBuilder()
+            .apply {
+                interceptors().clear()
+                addInterceptor(authInterceptor)
+            }
+            .dispatcher(dispatcher)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+
+    val extrasOkHttp: OkHttpClient by lazy {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 12
+            maxRequestsPerHost = 6
+        }
+        okHttpClient.newBuilder()
+            .apply {
+                interceptors().clear()
+                addInterceptor(authInterceptor)
+            }
+            .dispatcher(dispatcher)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
 
     val probeOkHttp: OkHttpClient by lazy {
         OkHttpClient.Builder()
