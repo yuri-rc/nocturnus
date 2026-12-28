@@ -2183,11 +2183,34 @@ class NocturnusRepository {
             markSuccess()
             if (res.isSuccessful && res.body() != null) {
                 val obj = res.body()!!
+                val activeJobsList = mutableListOf<ActiveDownloadJob>()
+                val activeArray = obj.get("activeJobs")?.takeIf { it.isJsonArray }?.asJsonArray
+                if (activeArray != null) {
+                    for (el in activeArray) {
+                        if (!el.isJsonObject) continue
+                        val jObj = el.asJsonObject
+                        val jId = jObj.optNullableString("jobId") ?: continue
+                        activeJobsList.add(
+                            ActiveDownloadJob(
+                                jobId = jId,
+                                title = jObj.optNullableString("title") ?: "",
+                                artist = jObj.optNullableString("artist") ?: "",
+                                album = jObj.optNullableString("album"),
+                                type = jObj.optNullableString("type"),
+                                progress = jObj.optInt("progress", 0),
+                            ),
+                        )
+                    }
+                }
+                val runningCount = obj.optInt("runningCount", activeJobsList.size)
                 return@withContext DownloadWorkerStatus(
                     running = obj.optBoolean("running", false),
                     currentJobId = obj.optNullableString("currentJobId"),
                     progress = obj.optInt("progress", 0),
-                    currentTitle = obj.optNullableString("currentTitle")
+                    currentTitle = obj.optNullableString("currentTitle"),
+                    runningCount = runningCount,
+                    concurrency = obj.optInt("concurrency", 1),
+                    activeJobs = activeJobsList,
                 )
             }
         } catch (e: Exception) {

@@ -195,6 +195,54 @@ export function findNextPendingJob(
   return job || null;
 }
 
+export function claimNextPendingJob(
+  db: Database.Database = getDb(),
+): Job | null {
+  const tx = db.transaction((): Job | null => {
+    const job = db
+      .prepare(
+        `SELECT * FROM jobs
+         WHERE status = 'pending'
+         ORDER BY CASE WHEN type = 'download' THEN 0 ELSE 1 END, created_at ASC
+         LIMIT 1`,
+      )
+      .get() as Job | undefined;
+    if (!job) return null;
+
+    const startedAt = nowSeconds();
+    const result = db
+      .prepare(
+        "UPDATE jobs SET status = 'running', started_at = ? WHERE id = ? AND status = 'pending'",
+      )
+      .run(startedAt, job.id);
+    if (result.changes === 0) return null;
+
+    return { ...job, status: "running", started_at: startedAt };
+  });
+  return tx();
+}
+
+export function recoverStaleRunningJobs(
+  db: Database.Database = getDb(),
+): number {
+  const result = db
+    .prepare(
+      "UPDATE jobs SET status = 'pending', started_at = NULL WHERE status = 'running'",
+    )
+    .run();
+  return result.changes;
+}
+
+export function isJobCancelledOrNotRunning(
+  id: string,
+  db: Database.Database = getDb(),
+): boolean {
+  const row = db
+    .prepare("SELECT status FROM jobs WHERE id = ?")
+    .get(id) as { status: string } | undefined;
+  return !row || row.status !== "running";
+}
+
 export function markJobRunning(
   id: string,
   db: Database.Database = getDb(),
@@ -207,20 +255,26 @@ export function markJobRunning(
 export function markJobCompleted(
   id: string,
   db: Database.Database = getDb(),
-): void {
-  db.prepare(
-    "UPDATE jobs SET status = 'completed', completed_at = ? WHERE id = ?",
-  ).run(nowSeconds(), id);
+): boolean {
+  const result = db
+    .prepare(
+      "UPDATE jobs SET status = 'completed', completed_at = ? WHERE id = ? AND status = 'running'",
+    )
+    .run(nowSeconds(), id);
+  return result.changes > 0;
 }
 
 export function markJobFailed(
   id: string,
   error: string,
   db: Database.Database = getDb(),
-): void {
-  db.prepare(
-    "UPDATE jobs SET status = 'failed', error_message = ?, completed_at = ? WHERE id = ?",
-  ).run(error, nowSeconds(), id);
+): boolean {
+  const result = db
+    .prepare(
+      "UPDATE jobs SET status = 'failed', error_message = ?, completed_at = ? WHERE id = ? AND status = 'running'",
+    )
+    .run(error, nowSeconds(), id);
+  return result.changes > 0;
 }
 
 export function markJobCancelled(

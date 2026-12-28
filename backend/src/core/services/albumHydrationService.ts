@@ -96,7 +96,34 @@ export async function fetchDeezerAlbumTracksForHydration(
   };
 }
 
+const inFlightAlbumHydrations = new Map<
+  string,
+  Promise<{ inserted: number; updated: number }>
+>();
+
 export async function hydrateAlbumTracklist(
+  db: Database.Database,
+  opts: {
+    albumId: string;
+    albumTitle: string;
+    artistName: string;
+    externalAlbumId?: string;
+    albumCoverUrl?: string | null;
+    entityOrigin?: "library" | "radio";
+    preferDeezer?: boolean;
+  },
+): Promise<{ inserted: number; updated: number }> {
+  const existing = inFlightAlbumHydrations.get(opts.albumId);
+  if (existing) return existing;
+
+  const task = performHydrateAlbumTracklist(db, opts).finally(() => {
+    inFlightAlbumHydrations.delete(opts.albumId);
+  });
+  inFlightAlbumHydrations.set(opts.albumId, task);
+  return task;
+}
+
+async function performHydrateAlbumTracklist(
   db: Database.Database,
   opts: {
     albumId: string;

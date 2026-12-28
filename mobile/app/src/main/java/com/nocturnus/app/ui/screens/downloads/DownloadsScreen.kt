@@ -235,7 +235,19 @@ private fun WorkerStatusPill(
     worker: DownloadWorkerStatus,
     modifier: Modifier = Modifier,
 ) {
-    val isActive = worker.running && worker.currentJobId != null
+    val activeCount = when {
+        worker.runningCount > 0 -> worker.runningCount
+        worker.activeJobs.isNotEmpty() -> worker.activeJobs.size
+        worker.running && worker.currentJobId != null -> 1
+        else -> 0
+    }
+    val singleTitle = worker.activeJobs.firstOrNull()?.let { job ->
+        if (job.artist.isNotBlank() && job.title.isNotBlank()) "${job.artist} - ${job.title}"
+        else job.title.ifBlank { job.artist }
+    }?.takeIf { it.isNotBlank() }
+        ?: worker.currentTitle?.takeIf { it.isNotBlank() }
+        ?: "..."
+
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
@@ -245,7 +257,7 @@ private fun WorkerStatusPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (isActive) {
+        if (activeCount > 0) {
             val infiniteTransition = rememberInfiniteTransition(label = "worker_spinner")
             val rotation by infiniteTransition.animateFloat(
                 initialValue = 0f,
@@ -265,7 +277,11 @@ private fun WorkerStatusPill(
                     .rotate(rotation),
             )
             Text(
-                text = "Baixando: ${worker.currentTitle?.takeIf { it.isNotBlank() } ?: "..."}",
+                text = if (activeCount > 1) {
+                    "Baixando $activeCount faixas simultâneas"
+                } else {
+                    "Baixando: $singleTitle"
+                },
                 style = NocturnusTypography.labelMedium,
                 color = TextPrimary,
                 maxLines = 1,

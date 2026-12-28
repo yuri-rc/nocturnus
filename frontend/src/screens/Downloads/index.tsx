@@ -154,18 +154,32 @@ export function Downloads() {
 
   const activeSession =
     sessions.find((s) => s.key === selectedKey) ?? null;
+  const activeJobs = worker.activeJobs ?? [];
+  const activeCount =
+    worker.runningCount ??
+    (activeJobs.length > 0
+      ? activeJobs.length
+      : worker.running && worker.currentJobId
+        ? 1
+        : 0);
+  const singleActiveTitle =
+    activeJobs[0]?.title || worker.currentTitle || "...";
+  const activeTitlesTooltip =
+    activeJobs.length > 0
+      ? activeJobs
+          .map((j) => (j.artist ? `${j.artist} - ${j.title}` : j.title))
+          .join("\n")
+      : worker.currentTitle || undefined;
 
   return (
     <section className="downloads">
       <div className="dl-header">
         <h1>Downloads</h1>
         <div
-          className={
-            "dl-worker " +
-            (worker.running && worker.currentJobId ? "on" : "off")
-          }
+          className={"dl-worker " + (activeCount > 0 ? "on" : "off")}
+          title={activeCount > 1 ? activeTitlesTooltip : undefined}
         >
-          {worker.running && worker.currentJobId ? (
+          {activeCount > 1 ? (
             <>
               <Ph.Spinner
                 size={16}
@@ -173,7 +187,17 @@ export function Downloads() {
                 weight="bold"
                 style={{ color: "var(--icon-active)" }}
               />
-              <span>Baixando: {worker.currentTitle || "..."}</span>
+              <span>Baixando {activeCount} faixas simultâneas</span>
+            </>
+          ) : activeCount === 1 ? (
+            <>
+              <Ph.Spinner
+                size={16}
+                className="nocturnus-spin"
+                weight="bold"
+                style={{ color: "var(--icon-active)" }}
+              />
+              <span>Baixando: {singleActiveTitle}</span>
             </>
           ) : (
             <>

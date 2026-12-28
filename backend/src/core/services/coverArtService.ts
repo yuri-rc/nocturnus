@@ -4,6 +4,7 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import type Database from "better-sqlite3";
 import { config } from "../../config/index.js";
+import { downloadCpuLimiter } from "./asyncLimiter.js";
 import { deezerGetArtistImage } from "../../infrastructure/providers/index.js";
 import { deezerSearchAlbums } from "../../infrastructure/providers/deezer.js";
 
@@ -88,18 +89,20 @@ async function resolveAndStoreAlbumCover(
     // 3. Fallback final: extrair capa embutida do arquivo via ffmpeg (assíncrono)
     if (opts.downloadedFilePath && !hasValidFile(albumCoverPath)) {
       try {
-        await execFileAsync(
-          "ffmpeg",
-          [
-            "-y",
-            "-i",
-            opts.downloadedFilePath,
-            "-an",
-            "-vcodec",
-            "copy",
-            albumCoverPath,
-          ],
-          { timeout: 15000 },
+        await downloadCpuLimiter.run(() =>
+          execFileAsync(
+            "ffmpeg",
+            [
+              "-y",
+              "-i",
+              opts.downloadedFilePath!,
+              "-an",
+              "-vcodec",
+              "copy",
+              albumCoverPath,
+            ],
+            { timeout: 15000 },
+          ),
         );
       } catch {}
     }

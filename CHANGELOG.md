@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added
+- **Backend, Desktop & Mobile (`SPEC-60`):** Added parallel download worker pool (`DOWNLOAD_CONCURRENCY`, default `4`, clamp `1..8`), CPU semaphore (`DOWNLOAD_CPU_CONCURRENCY`, default `2`, clamp `1..4`) wrapping `fpcalc`/`ffmpeg`/`ffprobe`, and MusicBrainz rate limiter (`MUSICBRAINZ_MIN_INTERVAL_MS`, default `1100`) via new `asyncLimiter.ts` (+ unit tests); atomic `claimNextPendingJob`, boot-time `recoverStaleRunningJobs`, and cancellation guards in `jobRepository.ts` and `trackIngestionService.ts`; in-flight deduplication in `albumHydrationService.ts`; transactional artist/album/track resolution during ingestion; multi-job `getWorkerStatus()` (`runningCount`, `concurrency`, `activeJobs`) preserving legacy fields; and multi-job status pills in Desktop `Downloads` and Android `WorkerStatusPill`.
+
 ### Changed
 - **Frontend (`frontend/`):** Switched `Albums` and `Artists` screens to a unified responsive vertical CSS grid (`.library-grid`, `repeat(auto-fill, minmax(200px, 1fr))`) reusing `AlbumCard` and `ArtistCard`.
 

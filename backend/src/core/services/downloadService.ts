@@ -22,7 +22,12 @@ import {
   materializeSingleTrackForDownload,
 } from "./albumMaterializationService.js";
 import { buildDownloadSessions } from "./downloadSessionBuilder.js";
-import { cancelJob, getWorkerStatus, retryJob } from "./jobQueueService.js";
+import {
+  cancelJob,
+  getWorkerStatus,
+  retryJob,
+  wakeJobWorker,
+} from "./jobQueueService.js";
 import { upsertTrackJob } from "./trackDownloadEnqueueService.js";
 
 export async function enqueueSingleDownload(
@@ -59,13 +64,16 @@ export async function enqueueSingleDownload(
       },
       db,
     );
+    wakeJobWorker();
     return {
       ...job,
       localAlbumId: materialized.albumId,
       localTrackId: materialized.localTrackId,
     };
   }
-  return upsertTrackJob(userId, body.query, {}, db);
+  const job = upsertTrackJob(userId, body.query, {}, db);
+  wakeJobWorker();
+  return job;
 }
 
 export async function enqueueAlbumDownload(
@@ -184,6 +192,8 @@ export async function enqueueAlbumDownload(
     ),
   );
 
+  if (jobs.length > 0) wakeJobWorker();
+
   return {
     localAlbumId: materialized.albumId,
     albumId: materialized.albumId,
@@ -202,13 +212,16 @@ export function listDownloadSessions(db: Database.Database = getDb()) {
 }
 
 export function getEnrichedWorkerStatus(db: Database.Database = getDb()) {
-  const st = getWorkerStatus() as any;
-  if (st.currentJobId) {
+  const st = getWorkerStatus();
+  if (st.currentJobId && !st.currentTitle) {
     const j = findJobById(st.currentJobId, db);
     if (j) {
       try {
         const p = JSON.parse(j.payload);
-        st.currentTitle = `${p.query?.artist ? p.query.artist + " - " : ""}${p.query?.title || ""}`;
+        return {
+          ...st,
+          currentTitle: `${p.query?.artist ? p.query.artist + " - " : ""}${p.query?.title || ""}`,
+        };
       } catch {}
     }
   }
@@ -287,5 +300,6 @@ export function retryJobsWithLink(
       created.push(upsertTrackJob(userId, it.query, { sourceUrl }, db));
     }
   }
+  if (created.length > 0) wakeJobWorker();
   return { jobs: created };
 }
