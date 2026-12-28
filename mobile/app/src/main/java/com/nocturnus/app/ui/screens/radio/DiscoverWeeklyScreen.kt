@@ -95,15 +95,10 @@ fun DiscoverWeeklyScreen(
     } else {
         remember { mutableStateOf(emptySet()) }
     }
-    val activeTrackId by if (AppDependencies.isOfflineInitialized) {
-        AppDependencies.offlineDownloadManager.activeTrackId.collectAsStateWithLifecycle()
+    val trackProgressMap by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.trackProgressMap.collectAsStateWithLifecycle()
     } else {
-        remember { mutableStateOf<String?>(null) }
-    }
-    val activeTrackProgress by if (AppDependencies.isOfflineInitialized) {
-        AppDependencies.offlineDownloadManager.activeTrackProgress.collectAsStateWithLifecycle()
-    } else {
-        remember { mutableStateOf(0f) }
+        remember { mutableStateOf(emptyMap()) }
     }
 
     LaunchedEffect(lastBlockedArtist) {
@@ -421,7 +416,7 @@ fun DiscoverWeeklyScreen(
             ) { index, track ->
                 val isDownloaded = downloadedTrackIds.contains(track.id)
                 val isDownloading = inProgressTrackIds.contains(track.id)
-                val progress = if (activeTrackId == track.id) activeTrackProgress else null
+                val progress = trackProgressMap[track.id]
                 val rowEnabled = isServerReachable || isDownloaded
 
                 TrackRow(

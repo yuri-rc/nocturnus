@@ -174,6 +174,8 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
         const val STATUS_FAILED = "FAILED"
     }
 
+    private val writeLock = Any()
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.enableWriteAheadLogging()
@@ -382,7 +384,12 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
 
     // region Tracks
     fun upsertTrack(record: OfflineTrackRecord) {
-        val db = writableDatabase
+        synchronized(writeLock) {
+            upsertTrackInternal(writableDatabase, record)
+        }
+    }
+
+    private fun upsertTrackInternal(db: SQLiteDatabase, record: OfflineTrackRecord) {
         val cv = ContentValues().apply {
             put("track_id", record.trackId)
             put("title", record.title)
@@ -406,6 +413,12 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     fun upsertTrackMetadataOnly(track: Track, defaultStatus: String = STATUS_QUEUED) {
+        synchronized(writeLock) {
+            upsertTrackMetadataOnlyInternal(writableDatabase, track, defaultStatus)
+        }
+    }
+
+    private fun upsertTrackMetadataOnlyInternal(db: SQLiteDatabase, track: Track, defaultStatus: String) {
         val existing = getTrack(track.id)
         val merged = OfflineTrackRecord(
             trackId = track.id,
@@ -426,7 +439,23 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
             status = existing?.status ?: defaultStatus,
             downloadedAt = existing?.downloadedAt
         )
-        upsertTrack(merged)
+        upsertTrackInternal(db, merged)
+    }
+
+    fun upsertTracksMetadataBatch(tracks: List<Track>, defaultStatusResolver: (Track) -> String) {
+        if (tracks.isEmpty()) return
+        synchronized(writeLock) {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                for (track in tracks) {
+                    upsertTrackMetadataOnlyInternal(db, track, defaultStatusResolver(track))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+        }
     }
 
     fun updateTrackStatus(
@@ -438,17 +467,94 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
         fileSize: Long? = null,
         downloadedAt: Long? = null
     ) {
-        val existing = getTrack(trackId) ?: return
-        upsertTrack(
-            existing.copy(
-                status = status,
-                localAudioPath = localAudioPath ?: existing.localAudioPath,
-                localCoverPath = localCoverPath ?: existing.localCoverPath,
-                localLyricsPath = localLyricsPath ?: existing.localLyricsPath,
-                fileSize = fileSize ?: existing.fileSize,
-                downloadedAt = downloadedAt ?: existing.downloadedAt
+        synchronized(writeLock) {
+            val existing = getTrack(trackId) ?: return
+            upsertTrackInternal(
+                writableDatabase,
+                existing.copy(
+                    status = status,
+                    localAudioPath = localAudioPath ?: existing.localAudioPath,
+                    localCoverPath = localCoverPath ?: existing.localCoverPath,
+                    localLyricsPath = localLyricsPath ?: existing.localLyricsPath,
+                    fileSize = fileSize ?: existing.fileSize,
+                    downloadedAt = downloadedAt ?: existing.downloadedAt
+                )
             )
-        )
+        }
+    }
+
+    fun updateTrackDownloadState(
+        trackId: String,
+        status: String,
+        localAudioPath: String? = null,
+        clearAudioPath: Boolean = false,
+        fileSize: Long? = null,
+        downloadedAt: Long? = null
+    ) {
+        synchronized(writeLock) {
+            val cv = ContentValues().apply {
+                put("status", status)
+                if (clearAudioPath) {
+                    putNull("local_audio_path")
+                } else if (localAudioPath != null) {
+                    put("local_audio_path", localAudioPath)
+                }
+                if (fileSize != null) {
+                    put("file_size", fileSize)
+                }
+                if (downloadedAt != null) {
+                    put("downloaded_at", downloadedAt)
+                }
+            }
+            writableDatabase.update("offline_tracks", cv, "track_id = ?", arrayOf(trackId))
+        }
+    }
+
+    fun updateTrackExtrasIfPresent(
+        trackId: String,
+        localCoverPath: String? = null,
+        localLyricsPath: String? = null
+    ) {
+        if (localCoverPath == null && localLyricsPath == null) return
+        synchronized(writeLock) {
+            val cv = ContentValues().apply {
+                if (localCoverPath != null) put("local_cover_path", localCoverPath)
+                if (localLyricsPath != null) put("local_lyrics_path", localLyricsPath)
+            }
+            writableDatabase.update("offline_tracks", cv, "track_id = ?", arrayOf(trackId))
+        }
+    }
+
+    fun resetStaleDownloadingTracks(): Int {
+        synchronized(writeLock) {
+            val cv = ContentValues().apply {
+                put("status", STATUS_NOT_DOWNLOADED)
+            }
+            return writableDatabase.update(
+                "offline_tracks",
+                cv,
+                "status IN (?, ?)",
+                arrayOf(STATUS_DOWNLOADING, STATUS_QUEUED)
+            )
+        }
+    }
+
+    fun updateCollectionLocalCoverIfPresent(
+        collectionType: String,
+        collectionId: String,
+        localCoverPath: String
+    ) {
+        synchronized(writeLock) {
+            val cv = ContentValues().apply {
+                put("local_cover_path", localCoverPath)
+            }
+            writableDatabase.update(
+                "offline_collections",
+                cv,
+                "collection_type = ? AND collection_id = ?",
+                arrayOf(collectionType, collectionId)
+            )
+        }
     }
 
     fun getTrack(trackId: String): OfflineTrackRecord? {

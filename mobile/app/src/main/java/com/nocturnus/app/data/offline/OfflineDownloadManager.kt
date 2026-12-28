@@ -3,6 +3,7 @@ package com.nocturnus.app.data.offline
 import android.content.Context
 import android.net.Uri
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.LyricsResponse
 import com.nocturnus.app.data.model.Track
@@ -14,13 +15,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.Request
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class OfflineTargetType {
     ALBUM,
@@ -50,7 +58,12 @@ sealed class OfflineTargetState {
     data class Downloading(
         val completed: Int,
         val total: Int,
-        val currentProgress: Float
+        val currentProgress: Float,
+        val aggregateFraction: Float = if (total > 0) {
+            ((completed.toFloat() + currentProgress.coerceIn(0f, 1f)) / total.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
     ) : OfflineTargetState()
     object Downloaded : OfflineTargetState()
     data class Partial(
@@ -61,14 +74,37 @@ sealed class OfflineTargetState {
 }
 
 private data class DownloadJobItem(
-    val targetKey: String,
     val track: Track
 )
+
+private sealed class ExtrasJobItem {
+    data class CollectionCoverAndArtist(
+        val collectionType: OfflineTargetType,
+        val collectionId: String,
+        val coverKey: String?,
+        val remoteCoverUrl: String?,
+        val artistId: String?,
+        val artistName: String?,
+        val artistCoverUrl: String?
+    ) : ExtrasJobItem()
+
+    data class TrackExtras(
+        val track: Track
+    ) : ExtrasJobItem()
+}
 
 class OfflineDownloadManager(
     context: Context,
     private val db: OfflineDatabase
 ) {
+    companion object {
+        const val MAX_CONCURRENT_AUDIO_DOWNLOADS = 4
+        const val MAX_CONCURRENT_EXTRAS_JOBS = 3
+        const val AUDIO_COPY_BUFFER_BYTES = 128 * 1024
+        const val PROGRESS_EMIT_INTERVAL_MS = 200L
+        const val PROGRESS_EMIT_MIN_DELTA = 0.02f
+    }
+
     private val appContext = context.applicationContext
     private val gson = Gson()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -87,26 +123,55 @@ class OfflineDownloadManager(
     private val _inProgressCollectionKeys = MutableStateFlow<Set<String>>(emptySet())
     val inProgressCollectionKeys: StateFlow<Set<String>> = _inProgressCollectionKeys.asStateFlow()
 
-    private val stateVersion = MutableStateFlow(0L)
+    private val structuralVersion = MutableStateFlow(0L)
     private val _artistAssetsVersion = MutableStateFlow(0L)
     val artistAssetsVersion: StateFlow<Long> = _artistAssetsVersion.asStateFlow()
     private val isBackfillingArtists = AtomicBoolean(false)
+
     private val activeTargetKeys = ConcurrentHashMap.newKeySet<String>()
     private val cancelledTargetKeys = ConcurrentHashMap.newKeySet<String>()
     private val targetTrackMap = ConcurrentHashMap<String, List<String>>()
+
+    private val trackWaiterRegistry = TrackWaiterRegistry()
+    private val inFlightExtrasRegistry = InFlightKeyRegistry()
+    private val activeAudioCalls = ConcurrentHashMap<String, Call>()
+    private val lastProgressEmitMs = ConcurrentHashMap<String, Long>()
+    private val lastProgressValue = ConcurrentHashMap<String, Float>()
+    private val coverTmpSeq = AtomicInteger(0)
+
+    private val _trackProgressMap = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val trackProgressMap: StateFlow<Map<String, Float>> = _trackProgressMap.asStateFlow()
+
     private val currentTrackIdFlow = MutableStateFlow<String?>(null)
     val activeTrackId: StateFlow<String?> = currentTrackIdFlow.asStateFlow()
     private val currentTrackProgress = MutableStateFlow(0f)
     val activeTrackProgress: StateFlow<Float> = currentTrackProgress.asStateFlow()
 
-    private val jobChannel = Channel<DownloadJobItem>(Channel.UNLIMITED)
+    private val audioJobChannel = Channel<DownloadJobItem>(Channel.UNLIMITED)
+    private val extrasChannel = Channel<ExtrasJobItem>(Channel.UNLIMITED)
 
     init {
+        cleanupOrphanedTempFiles()
+        db.resetStaleDownloadingTracks()
         refreshDownloadedTrackIds()
-        startWorker()
+        startAudioWorkers()
+        startExtrasWorkers()
     }
 
-    private fun bumpState() {
+    private fun cleanupOrphanedTempFiles() {
+        audioDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.endsWith(".tmp")) {
+                file.delete()
+            }
+        }
+        coversDir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.endsWith(".tmp")) {
+                file.delete()
+            }
+        }
+    }
+
+    private fun bumpStructuralState() {
         _inProgressTrackIds.value = db.getInProgressTrackIds()
         _inProgressCollectionKeys.value = activeTargetKeys.mapNotNull { key ->
             val parts = key.split(":", limit = 3)
@@ -119,7 +184,49 @@ class OfflineDownloadManager(
                 else -> null
             }
         }.toSet()
-        stateVersion.value = stateVersion.value + 1L
+        structuralVersion.value = structuralVersion.value + 1L
+    }
+
+    private fun updateTrackProgress(trackId: String, rawProgress: Float) {
+        val clamped = rawProgress.coerceIn(0f, 1f)
+        val now = System.currentTimeMillis()
+        val lastEmit = lastProgressEmitMs[trackId] ?: 0L
+        val lastVal = lastProgressValue[trackId] ?: -1f
+        if (
+            !OfflineDownloadProgressCalculator.shouldEmitProgress(
+                lastEmitMs = lastEmit,
+                nowMs = now,
+                lastProgress = lastVal,
+                newProgress = clamped,
+                intervalMs = PROGRESS_EMIT_INTERVAL_MS,
+                minDelta = PROGRESS_EMIT_MIN_DELTA,
+            )
+        ) {
+            return
+        }
+        lastProgressEmitMs[trackId] = now
+        lastProgressValue[trackId] = clamped
+        _trackProgressMap.update { current -> current + (trackId to clamped) }
+        currentTrackIdFlow.value = trackId
+        currentTrackProgress.value = clamped
+    }
+
+    private fun clearTrackProgress(trackId: String) {
+        lastProgressEmitMs.remove(trackId)
+        lastProgressValue.remove(trackId)
+        var remainingEntry: Map.Entry<String, Float>? = null
+        _trackProgressMap.update { current ->
+            if (trackId !in current) {
+                remainingEntry = current.entries.firstOrNull()
+                current
+            } else {
+                val next = current - trackId
+                remainingEntry = next.entries.firstOrNull()
+                next
+            }
+        }
+        currentTrackIdFlow.value = remainingEntry?.key
+        currentTrackProgress.value = remainingEntry?.value ?: 0f
     }
 
     private fun targetKey(userId: String, targetType: OfflineTargetType, targetId: String): String =
@@ -128,6 +235,12 @@ class OfflineDownloadManager(
     private fun refreshDownloadedTrackIds() {
         _downloadedTrackIds.value = db.getDownloadedTrackIds()
         _inProgressTrackIds.value = db.getInProgressTrackIds()
+    }
+
+    private fun existingLocalCoverPath(coverKey: String?): String? {
+        if (coverKey.isNullOrBlank()) return null
+        val f = File(coversDir, "$coverKey.img")
+        return if (f.exists() && f.length() > 0L) f.absolutePath else null
     }
 
     fun localAudioUri(trackId: String): Uri? {
@@ -190,14 +303,8 @@ class OfflineDownloadManager(
                 OfflineTargetType.PLAYLIST -> "playlist_$targetId"
                 else -> null
             }
-            val localCoverPath = if (coverKey != null && !collectionMeta.remoteCoverUrl.isNullOrBlank()) {
-                downloadCoverIfNeeded(coverKey, collectionMeta.remoteCoverUrl)
-            } else null
-
+            val existingLocalCover = existingLocalCoverPath(coverKey)
             val artistId = collectionMeta.artistId?.takeIf { it.isNotBlank() }
-            if (artistId != null) {
-                ensureArtistSaved(artistId, collectionMeta.artistName, collectionMeta.artistCoverUrl)
-            }
 
             db.upsertCollection(
                 OfflineCollectionRecord(
@@ -211,7 +318,7 @@ class OfflineDownloadManager(
                     year = collectionMeta.year,
                     ownerUserId = collectionMeta.ownerUserId,
                     isShared = collectionMeta.isShared,
-                    localCoverPath = localCoverPath,
+                    localCoverPath = existingLocalCover,
                     remoteCoverUrl = collectionMeta.remoteCoverUrl,
                     isLocalOnly = false,
                     updatedAt = now
@@ -220,37 +327,62 @@ class OfflineDownloadManager(
             db.replaceCollectionTracks(targetType.name, targetId, tracks.map { it.id })
             db.addProfileDownload(userId, targetType.name, targetId, now)
 
-            tracks.forEach { track ->
-                val alreadyOnDisk = localAudioUri(track.id) != null
-                db.upsertTrackMetadataOnly(
-                    track = track,
-                    defaultStatus = if (alreadyOnDisk) OfflineDatabase.STATUS_DOWNLOADED else OfflineDatabase.STATUS_QUEUED
-                )
-                if (!alreadyOnDisk) {
-                    db.updateTrackStatus(track.id, OfflineDatabase.STATUS_QUEUED)
-                    jobChannel.trySend(DownloadJobItem(targetKey = key, track = track))
+            val onDiskMap = tracks.associate { it.id to (localAudioUri(it.id) != null) }
+            db.upsertTracksMetadataBatch(tracks) { track ->
+                if (onDiskMap[track.id] == true) {
+                    OfflineDatabase.STATUS_DOWNLOADED
                 } else {
-                    // Ensure cover & lyrics exist even if audio was already downloaded by another profile
-                    ensureTrackExtras(track)
+                    OfflineDatabase.STATUS_QUEUED
                 }
             }
 
-            if (tracks.all { localAudioUri(it.id) != null }) {
+            var hasPendingAudio = false
+            tracks.forEach { track ->
+                val alreadyOnDisk = onDiskMap[track.id] == true
+                if (!alreadyOnDisk) {
+                    hasPendingAudio = true
+                    val isNewInFlight = trackWaiterRegistry.registerWaiter(track.id, key)
+                    if (isNewInFlight) {
+                        db.updateTrackDownloadState(track.id, OfflineDatabase.STATUS_QUEUED)
+                        audioJobChannel.trySend(DownloadJobItem(track = track))
+                    }
+                } else {
+                    extrasChannel.trySend(ExtrasJobItem.TrackExtras(track))
+                }
+            }
+
+            if (!hasPendingAudio) {
                 activeTargetKeys.remove(key)
             }
             refreshDownloadedTrackIds()
-            bumpState()
+            bumpStructuralState()
+
+            if ((coverKey != null && !collectionMeta.remoteCoverUrl.isNullOrBlank()) || artistId != null) {
+                extrasChannel.trySend(
+                    ExtrasJobItem.CollectionCoverAndArtist(
+                        collectionType = targetType,
+                        collectionId = targetId,
+                        coverKey = coverKey,
+                        remoteCoverUrl = collectionMeta.remoteCoverUrl,
+                        artistId = artistId,
+                        artistName = collectionMeta.artistName,
+                        artistCoverUrl = collectionMeta.artistCoverUrl
+                    )
+                )
+            }
 
             if (targetType == OfflineTargetType.ARTIST_FAVORITES || targetType == OfflineTargetType.FAVORITES) {
-                hydrateParentAlbumsMetadata(
-                    userId = userId,
-                    targetType = targetType,
-                    targetId = targetId,
-                    key = key,
-                    tracks = tracks,
-                    now = now,
-                )
-                bumpState()
+                scope.launch {
+                    hydrateParentAlbumsMetadata(
+                        userId = userId,
+                        targetType = targetType,
+                        targetId = targetId,
+                        key = key,
+                        tracks = tracks,
+                        now = now,
+                    )
+                    bumpStructuralState()
+                }
             }
         }
     }
@@ -268,15 +400,14 @@ class OfflineDownloadManager(
             val newIds = tracks.map { it.id }.distinct()
             if (existingIds == newIds) return@launch
             db.replaceCollectionTracks(targetType.name, targetId, newIds)
-            tracks.forEach { t ->
-                val status = if (localAudioUri(t.id) != null) {
+            db.upsertTracksMetadataBatch(tracks) { t ->
+                if (localAudioUri(t.id) != null) {
                     OfflineDatabase.STATUS_DOWNLOADED
                 } else {
                     OfflineDatabase.STATUS_NOT_DOWNLOADED
                 }
-                db.upsertTrackMetadataOnly(track = t, defaultStatus = status)
             }
-            bumpState()
+            bumpStructuralState()
         }
     }
 
@@ -375,13 +506,12 @@ class OfflineDownloadManager(
             }
             db.replaceCollectionTracks(OfflineTargetType.ALBUM.name, albumId, mergedIds)
 
-            fullAlbumTracks.forEach { t ->
-                val status = if (localAudioUri(t.id) != null) {
+            db.upsertTracksMetadataBatch(fullAlbumTracks) { t ->
+                if (localAudioUri(t.id) != null) {
                     OfflineDatabase.STATUS_DOWNLOADED
                 } else {
                     OfflineDatabase.STATUS_NOT_DOWNLOADED
                 }
-                db.upsertTrackMetadataOnly(track = t, defaultStatus = status)
             }
         }
     }
@@ -400,18 +530,16 @@ class OfflineDownloadManager(
         scope.launch {
             val now = System.currentTimeMillis() / 1000L
             val albumId = track.album?.id?.takeIf { it.isNotBlank() }
+            val effectiveArtistId = track.artist?.id?.takeIf { it.isNotBlank() }
+                ?: track.album?.artist?.id?.takeIf { it.isNotBlank() }
+            val effectiveArtistCover = track.artist?.coverPath ?: track.album?.artist?.coverPath
+
             if (albumId != null) {
                 val albumTitle = track.album.title.ifBlank { track.title }
                 val remoteAlbumCover = track.album.coverPath?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
                     ?.let { ApiClient.coverUrl(it, albumId = albumId) }
                     ?: ApiClient.coverUrl(albumId = albumId)
-                val localAlbumCover = downloadCoverIfNeeded("album_$albumId", remoteAlbumCover)
-                val effectiveArtistId = track.artist?.id?.takeIf { it.isNotBlank() }
-                    ?: track.album?.artist?.id?.takeIf { it.isNotBlank() }
-                val effectiveArtistCover = track.artist?.coverPath ?: track.album?.artist?.coverPath
-                if (effectiveArtistId != null) {
-                    ensureArtistSaved(effectiveArtistId, track.displayArtist, effectiveArtistCover)
-                }
+                val existingLocalAlbumCover = existingLocalCoverPath("album_$albumId")
                 db.upsertCollection(
                     OfflineCollectionRecord(
                         collectionType = OfflineTargetType.ALBUM.name,
@@ -424,7 +552,7 @@ class OfflineDownloadManager(
                         year = null,
                         ownerUserId = null,
                         isShared = false,
-                        localCoverPath = localAlbumCover,
+                        localCoverPath = existingLocalAlbumCover,
                         remoteCoverUrl = remoteAlbumCover,
                         isLocalOnly = false,
                         updatedAt = now,
@@ -439,21 +567,25 @@ class OfflineDownloadManager(
                 }
                 db.replaceCollectionTracks(OfflineTargetType.ALBUM.name, albumId, mergedIds)
                 db.addProfileDownload(userId, OfflineTargetType.ALBUM.name, albumId, now)
-                fullAlbumTracks.forEach { t ->
-                    val status = if (localAudioUri(t.id) != null) {
+                db.upsertTracksMetadataBatch(fullAlbumTracks) { t ->
+                    if (localAudioUri(t.id) != null) {
                         OfflineDatabase.STATUS_DOWNLOADED
                     } else {
                         OfflineDatabase.STATUS_NOT_DOWNLOADED
                     }
-                    db.upsertTrackMetadataOnly(track = t, defaultStatus = status)
                 }
+                extrasChannel.trySend(
+                    ExtrasJobItem.CollectionCoverAndArtist(
+                        collectionType = OfflineTargetType.ALBUM,
+                        collectionId = albumId,
+                        coverKey = "album_$albumId",
+                        remoteCoverUrl = remoteAlbumCover,
+                        artistId = effectiveArtistId,
+                        artistName = track.displayArtist,
+                        artistCoverUrl = effectiveArtistCover
+                    )
+                )
             } else {
-                val effectiveArtistId = track.artist?.id?.takeIf { it.isNotBlank() }
-                    ?: track.album?.artist?.id?.takeIf { it.isNotBlank() }
-                val effectiveArtistCover = track.artist?.coverPath ?: track.album?.artist?.coverPath
-                if (effectiveArtistId != null) {
-                    ensureArtistSaved(effectiveArtistId, track.displayArtist, effectiveArtistCover)
-                }
                 db.addProfileDownload(userId, OfflineTargetType.TRACK.name, track.id, now)
             }
 
@@ -464,21 +596,23 @@ class OfflineDownloadManager(
             )
 
             if (!alreadyOnDisk) {
-                db.updateTrackStatus(track.id, OfflineDatabase.STATUS_QUEUED)
-                jobChannel.trySend(DownloadJobItem(targetKey = key, track = track))
+                val isNewInFlight = trackWaiterRegistry.registerWaiter(track.id, key)
+                if (isNewInFlight) {
+                    db.updateTrackDownloadState(track.id, OfflineDatabase.STATUS_QUEUED)
+                    audioJobChannel.trySend(DownloadJobItem(track = track))
+                }
             } else {
-                ensureTrackExtras(track)
+                extrasChannel.trySend(ExtrasJobItem.TrackExtras(track))
                 activeTargetKeys.remove(key)
             }
             refreshDownloadedTrackIds()
-            bumpState()
+            bumpStructuralState()
         }
     }
 
     fun removeSingleTrackDownload(userId: String, trackId: String) {
         val key = targetKey(userId, OfflineTargetType.TRACK, trackId)
-        cancelledTargetKeys.add(key)
-        activeTargetKeys.remove(key)
+        cancelTargetInternal(key)
         targetTrackMap.remove(key)
 
         scope.launch {
@@ -488,10 +622,10 @@ class OfflineDownloadManager(
             if (audioFile.exists()) audioFile.delete()
             val tmpFile = File(audioDir, "$trackId.tmp")
             if (tmpFile.exists()) tmpFile.delete()
-            db.updateTrackStatus(
+            db.updateTrackDownloadState(
                 trackId = trackId,
                 status = OfflineDatabase.STATUS_NOT_DOWNLOADED,
-                localAudioPath = null,
+                clearAudioPath = true,
             )
 
             val albumId = existingTrack?.albumId?.takeIf { it.isNotBlank() }
@@ -505,28 +639,44 @@ class OfflineDownloadManager(
             }
 
             refreshDownloadedTrackIds()
-            bumpState()
+            bumpStructuralState()
         }
     }
 
     fun cancelCollectionDownload(userId: String, targetType: OfflineTargetType, targetId: String) {
         val key = targetKey(userId, targetType, targetId)
-        cancelledTargetKeys.add(key)
-        activeTargetKeys.remove(key)
-        bumpState()
+        cancelTargetInternal(key)
+        bumpStructuralState()
     }
 
     fun removeDownload(userId: String, targetType: OfflineTargetType, targetId: String) {
         val key = targetKey(userId, targetType, targetId)
-        cancelledTargetKeys.add(key)
-        activeTargetKeys.remove(key)
+        cancelTargetInternal(key)
         targetTrackMap.remove(key)
 
         scope.launch {
             db.removeProfileDownload(userId, targetType.name, targetId)
             runGarbageCollection()
             refreshDownloadedTrackIds()
-            bumpState()
+            bumpStructuralState()
+        }
+    }
+
+    private fun cancelTargetInternal(key: String) {
+        cancelledTargetKeys.add(key)
+        activeTargetKeys.remove(key)
+        val tracksToCancel = trackWaiterRegistry.cancelTarget(key)
+        for (trackId in tracksToCancel) {
+            activeAudioCalls.remove(trackId)?.cancel()
+            clearTrackProgress(trackId)
+            File(audioDir, "$trackId.tmp").delete()
+            if (localAudioUri(trackId) == null) {
+                db.updateTrackDownloadState(
+                    trackId = trackId,
+                    status = OfflineDatabase.STATUS_NOT_DOWNLOADED,
+                    clearAudioPath = true,
+                )
+            }
         }
     }
 
@@ -536,130 +686,186 @@ class OfflineDownloadManager(
         targetId: String
     ): Flow<OfflineTargetState> {
         val key = targetKey(userId, targetType, targetId)
-        return stateVersion.map {
-            computeTargetState(userId, targetType, targetId, key)
-        }
+        val snapshotFlow = structuralVersion
+            .map { buildTargetStructuralSnapshot(userId, targetType, targetId, key) }
+            .flowOn(Dispatchers.IO)
+
+        return combine(snapshotFlow, _trackProgressMap) { snapshot, progressMap ->
+            OfflineDownloadProgressCalculator.computeTargetState(snapshot, progressMap)
+        }.distinctUntilChanged()
     }
 
-    private fun computeTargetState(
+    private fun buildTargetStructuralSnapshot(
         userId: String,
         targetType: OfflineTargetType,
         targetId: String,
         key: String
-    ): OfflineTargetState {
+    ): TargetStructuralSnapshot {
+        val isActive = activeTargetKeys.contains(key)
         if (targetType == OfflineTargetType.TRACK) {
             val rec = db.getTrack(targetId)
-            return when {
-                localAudioUri(targetId) != null -> OfflineTargetState.Downloaded
-                rec?.status == OfflineDatabase.STATUS_DOWNLOADING -> OfflineTargetState.Downloading(
-                    completed = 0,
-                    total = 1,
-                    currentProgress = if (currentTrackIdFlow.value == targetId) currentTrackProgress.value else 0f
-                )
-                rec?.status == OfflineDatabase.STATUS_QUEUED -> OfflineTargetState.Queued
-                else -> OfflineTargetState.NotDownloaded
-            }
+            val downloaded = if (localAudioUri(targetId) != null) setOf(targetId) else emptySet()
+            val downloading = if (downloaded.isEmpty() && rec?.status == OfflineDatabase.STATUS_DOWNLOADING) setOf(targetId) else emptySet()
+            val queued = if (downloaded.isEmpty() && rec?.status == OfflineDatabase.STATUS_QUEUED) setOf(targetId) else emptySet()
+            val failed = if (downloaded.isEmpty() && rec?.status == OfflineDatabase.STATUS_FAILED) setOf(targetId) else emptySet()
+            return TargetStructuralSnapshot(
+                targetType = targetType,
+                hasProfileDownload = true,
+                isTargetActive = isActive,
+                trackIds = listOf(targetId),
+                downloadedIds = downloaded,
+                downloadingIds = downloading,
+                queuedIds = queued,
+                failedIds = failed,
+            )
         }
-        if (!db.hasProfileDownload(userId, targetType.name, targetId)) {
-            return OfflineTargetState.NotDownloaded
+
+        val hasProfileDownload = db.hasProfileDownload(userId, targetType.name, targetId)
+        if (!hasProfileDownload) {
+            return TargetStructuralSnapshot(
+                targetType = targetType,
+                hasProfileDownload = false,
+                isTargetActive = isActive,
+                trackIds = emptyList(),
+                downloadedIds = emptySet(),
+                downloadingIds = emptySet(),
+                queuedIds = emptySet(),
+                failedIds = emptySet(),
+            )
         }
-        val trackIds = when (targetType) {
-            OfflineTargetType.TRACK -> listOf(targetId)
-            else -> db.getCollectionTrackIds(targetType.name, targetId)
-                .ifEmpty { targetTrackMap[key].orEmpty() }
-        }
+
+        val trackIds = db.getCollectionTrackIds(targetType.name, targetId)
+            .ifEmpty { targetTrackMap[key].orEmpty() }
         if (trackIds.isEmpty()) {
-            if (targetType == OfflineTargetType.ARTIST_FAVORITES && !activeTargetKeys.contains(key)) {
-                return OfflineTargetState.NotDownloaded
-            }
-            return if (activeTargetKeys.contains(key)) OfflineTargetState.Queued else OfflineTargetState.Downloaded
+            return TargetStructuralSnapshot(
+                targetType = targetType,
+                hasProfileDownload = true,
+                isTargetActive = isActive,
+                trackIds = emptyList(),
+                downloadedIds = emptySet(),
+                downloadingIds = emptySet(),
+                queuedIds = emptySet(),
+                failedIds = emptySet(),
+            )
         }
 
         val records = db.getTracksByIds(trackIds).associateBy { it.trackId }
-        val total = trackIds.size
-        var downloaded = 0
-        var downloading = 0
-        var queued = 0
-        var failed = 0
+        val downloaded = HashSet<String>()
+        val downloading = HashSet<String>()
+        val queued = HashSet<String>()
+        val failed = HashSet<String>()
 
         for (tid in trackIds) {
             val rec = records[tid]
             when {
-                localAudioUri(tid) != null -> downloaded++
-                rec?.status == OfflineDatabase.STATUS_DOWNLOADING -> downloading++
-                rec?.status == OfflineDatabase.STATUS_QUEUED -> queued++
-                rec?.status == OfflineDatabase.STATUS_FAILED -> failed++
+                localAudioUri(tid) != null -> downloaded.add(tid)
+                rec?.status == OfflineDatabase.STATUS_DOWNLOADING -> downloading.add(tid)
+                rec?.status == OfflineDatabase.STATUS_QUEUED -> queued.add(tid)
+                rec?.status == OfflineDatabase.STATUS_FAILED -> failed.add(tid)
             }
         }
 
-        return when {
-            downloaded == total -> OfflineTargetState.Downloaded
-            downloading > 0 || (activeTargetKeys.contains(key) && queued > 0) -> {
-                val activeTid = currentTrackIdFlow.value
-                val prog = if (activeTid != null && trackIds.contains(activeTid)) currentTrackProgress.value else 0f
-                OfflineTargetState.Downloading(
-                    completed = downloaded,
-                    total = total,
-                    currentProgress = prog
-                )
+        return TargetStructuralSnapshot(
+            targetType = targetType,
+            hasProfileDownload = true,
+            isTargetActive = isActive,
+            trackIds = trackIds,
+            downloadedIds = downloaded,
+            downloadingIds = downloading,
+            queuedIds = queued,
+            failedIds = failed,
+        )
+    }
+
+    private fun startAudioWorkers() {
+        repeat(MAX_CONCURRENT_AUDIO_DOWNLOADS) {
+            scope.launch {
+                for (job in audioJobChannel) {
+                    val track = job.track
+                    if (!trackWaiterRegistry.hasActiveWaiters(track.id)) {
+                        continue
+                    }
+
+                    if (localAudioUri(track.id) != null) {
+                        db.updateTrackDownloadState(
+                            trackId = track.id,
+                            status = OfflineDatabase.STATUS_DOWNLOADED,
+                            localAudioPath = File(audioDir, "${track.id}.audio").absolutePath,
+                        )
+                        val waiters = trackWaiterRegistry.completeTrack(track.id)
+                        extrasChannel.trySend(ExtrasJobItem.TrackExtras(track))
+                        waiters.forEach { finishTargetIfDone(it) }
+                        refreshDownloadedTrackIds()
+                        bumpStructuralState()
+                        continue
+                    }
+
+                    db.updateTrackDownloadState(track.id, OfflineDatabase.STATUS_DOWNLOADING)
+                    updateTrackProgress(track.id, 0f)
+                    bumpStructuralState()
+
+                    val success = downloadTrackAudio(track)
+                    val waiters = trackWaiterRegistry.completeTrack(track.id)
+                    clearTrackProgress(track.id)
+
+                    if (success) {
+                        val audioFile = File(audioDir, "${track.id}.audio")
+                        db.updateTrackDownloadState(
+                            trackId = track.id,
+                            status = OfflineDatabase.STATUS_DOWNLOADED,
+                            localAudioPath = audioFile.absolutePath,
+                            fileSize = audioFile.length(),
+                            downloadedAt = System.currentTimeMillis() / 1000L
+                        )
+                        refreshDownloadedTrackIds()
+                        extrasChannel.trySend(ExtrasJobItem.TrackExtras(track))
+                    } else {
+                        val anyActiveWaiter = waiters.any { !cancelledTargetKeys.contains(it) }
+                        if (anyActiveWaiter) {
+                            db.updateTrackDownloadState(track.id, OfflineDatabase.STATUS_FAILED)
+                        } else if (localAudioUri(track.id) == null) {
+                            db.updateTrackDownloadState(
+                                trackId = track.id,
+                                status = OfflineDatabase.STATUS_NOT_DOWNLOADED,
+                                clearAudioPath = true,
+                            )
+                        }
+                    }
+
+                    waiters.forEach { finishTargetIfDone(it) }
+                    bumpStructuralState()
+                }
             }
-            queued > 0 -> OfflineTargetState.Queued
-            downloaded > 0 -> OfflineTargetState.Partial(downloadedCount = downloaded, totalCount = total)
-            failed > 0 -> OfflineTargetState.Failed
-            else -> OfflineTargetState.NotDownloaded
         }
     }
 
-    private fun startWorker() {
-        scope.launch {
-            for (job in jobChannel) {
-                if (cancelledTargetKeys.contains(job.targetKey)) {
-                    continue
-                }
-                val track = job.track
-                if (localAudioUri(track.id) != null) {
-                    ensureTrackExtras(track)
-                    finishTargetIfDone(job.targetKey)
-                    bumpState()
-                    continue
-                }
-
-                currentTrackIdFlow.value = track.id
-                currentTrackProgress.value = 0f
-                db.updateTrackStatus(track.id, OfflineDatabase.STATUS_DOWNLOADING)
-                bumpState()
-
-                val success = downloadTrackAudio(track, job.targetKey)
-                if (success) {
-                    val coverPath = ensureTrackCover(track)
-                    val lyricsPath = ensureTrackLyrics(track.id)
-                    val effectiveArtistId = track.artist?.id?.takeIf { it.isNotBlank() }
-                        ?: track.album?.artist?.id?.takeIf { it.isNotBlank() }
-                    val effectiveArtistCover = track.artist?.coverPath ?: track.album?.artist?.coverPath
-                    if (effectiveArtistId != null) {
-                        ensureArtistSaved(effectiveArtistId, track.displayArtist, effectiveArtistCover)
-                    }
-                    val audioFile = File(audioDir, "${track.id}.audio")
-                    db.updateTrackStatus(
-                        trackId = track.id,
-                        status = OfflineDatabase.STATUS_DOWNLOADED,
-                        localAudioPath = audioFile.absolutePath,
-                        localCoverPath = coverPath,
-                        localLyricsPath = lyricsPath,
-                        fileSize = audioFile.length(),
-                        downloadedAt = System.currentTimeMillis() / 1000L
-                    )
-                    refreshDownloadedTrackIds()
-                } else {
-                    if (!cancelledTargetKeys.contains(job.targetKey)) {
-                        db.updateTrackStatus(track.id, OfflineDatabase.STATUS_FAILED)
+    private fun startExtrasWorkers() {
+        repeat(MAX_CONCURRENT_EXTRAS_JOBS) {
+            scope.launch {
+                for (item in extrasChannel) {
+                    when (item) {
+                        is ExtrasJobItem.CollectionCoverAndArtist -> {
+                            val coverKey = item.coverKey
+                            val remoteUrl = item.remoteCoverUrl
+                            if (!coverKey.isNullOrBlank() && !remoteUrl.isNullOrBlank()) {
+                                val localCover = downloadCoverIfNeeded(coverKey, remoteUrl)
+                                if (localCover != null) {
+                                    db.updateCollectionLocalCoverIfPresent(
+                                        collectionType = item.collectionType.name,
+                                        collectionId = item.collectionId,
+                                        localCoverPath = localCover,
+                                    )
+                                }
+                            }
+                            if (!item.artistId.isNullOrBlank()) {
+                                ensureArtistSaved(item.artistId, item.artistName, item.artistCoverUrl)
+                            }
+                        }
+                        is ExtrasJobItem.TrackExtras -> {
+                            ensureTrackExtras(item.track)
+                        }
                     }
                 }
-
-                currentTrackIdFlow.value = null
-                currentTrackProgress.value = 0f
-                finishTargetIfDone(job.targetKey)
-                bumpState()
             }
         }
     }
@@ -675,29 +881,30 @@ class OfflineDownloadManager(
         }
     }
 
-    private fun downloadTrackAudio(track: Track, targetKey: String): Boolean {
+    private fun downloadTrackAudio(track: Track): Boolean {
         val destFile = File(audioDir, "${track.id}.audio")
         val tmpFile = File(audioDir, "${track.id}.tmp")
         if (tmpFile.exists()) tmpFile.delete()
 
-        return try {
-            val req = Request.Builder()
-                .url(ApiClient.streamUrl(track.id))
-                .get()
-                .build()
+        val req = Request.Builder()
+            .url(ApiClient.streamUrl(track.id))
+            .get()
+            .build()
+        val call = ApiClient.downloadOkHttp.newCall(req)
+        activeAudioCalls[track.id] = call
 
-            ApiClient.okHttp.newCall(req).execute().use { resp ->
+        return try {
+            call.execute().use { resp ->
                 if (!resp.isSuccessful) return false
                 val body = resp.body ?: return false
                 val contentLength = body.contentLength()
                 var bytesReadTotal = 0L
-                val buffer = ByteArray(16 * 1024)
-                var lastProgressEmit = 0L
+                val buffer = ByteArray(AUDIO_COPY_BUFFER_BYTES)
 
                 body.byteStream().use { input ->
-                    FileOutputStream(tmpFile).use { output ->
+                    BufferedOutputStream(FileOutputStream(tmpFile), AUDIO_COPY_BUFFER_BYTES).use { output ->
                         while (true) {
-                            if (cancelledTargetKeys.contains(targetKey)) {
+                            if (!trackWaiterRegistry.hasActiveWaiters(track.id) || call.isCanceled()) {
                                 tmpFile.delete()
                                 return false
                             }
@@ -706,13 +913,8 @@ class OfflineDownloadManager(
                             output.write(buffer, 0, read)
                             bytesReadTotal += read
                             if (contentLength > 0L) {
-                                val now = System.currentTimeMillis()
-                                if (now - lastProgressEmit >= 250L) {
-                                    currentTrackProgress.value =
-                                        (bytesReadTotal.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f)
-                                    bumpState()
-                                    lastProgressEmit = now
-                                }
+                                val progress = (bytesReadTotal.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f)
+                                updateTrackProgress(track.id, progress)
                             }
                         }
                         output.flush()
@@ -730,6 +932,8 @@ class OfflineDownloadManager(
         } catch (_: Exception) {
             tmpFile.delete()
             false
+        } finally {
+            activeAudioCalls.remove(track.id, call)
         }
     }
 
@@ -743,15 +947,11 @@ class OfflineDownloadManager(
         }
         val lyricsPath = ensureTrackLyrics(track.id)
         if (coverPath != null || lyricsPath != null) {
-            val existing = db.getTrack(track.id)
-            if (existing != null) {
-                db.updateTrackStatus(
-                    trackId = track.id,
-                    status = existing.status,
-                    localCoverPath = coverPath ?: existing.localCoverPath,
-                    localLyricsPath = lyricsPath ?: existing.localLyricsPath
-                )
-            }
+            db.updateTrackExtrasIfPresent(
+                trackId = track.id,
+                localCoverPath = coverPath,
+                localLyricsPath = lyricsPath,
+            )
         }
     }
 
@@ -761,88 +961,96 @@ class OfflineDownloadManager(
         remoteArtistCoverUrl: String?
     ): String? {
         if (artistId.isNullOrBlank()) return null
-        val existingArtist = db.getArtist(artistId)
-        var resolvedName = artistName
-            ?.takeIf { it.isNotBlank() && it != "Desconhecido" }
-            ?: existingArtist?.name?.takeIf { it.isNotBlank() && it != "Desconhecido" }
-            ?: "Desconhecido"
+        val dedupKey = "artist:$artistId"
+        if (!inFlightExtrasRegistry.tryAcquire(dedupKey)) {
+            return existingLocalCoverPath("artist_$artistId")
+        }
+        return try {
+            val existingArtist = db.getArtist(artistId)
+            var resolvedName = artistName
+                ?.takeIf { it.isNotBlank() && it != "Desconhecido" }
+                ?: existingArtist?.name?.takeIf { it.isNotBlank() && it != "Desconhecido" }
+                ?: "Desconhecido"
 
-        val normalizedInputUrl = remoteArtistCoverUrl
-            ?.trim()
-            ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
-            ?.let { if (it.startsWith("http://") || it.startsWith("https://")) it else ApiClient.coverUrl(it) }
+            val normalizedInputUrl = remoteArtistCoverUrl
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
+                ?.let { if (it.startsWith("http://") || it.startsWith("https://")) it else ApiClient.coverUrl(it) }
 
-        val existingFile = File(coversDir, "artist_$artistId.img")
-        if (existingFile.exists() && existingFile.length() > 0L) {
+            val existingFile = File(coversDir, "artist_$artistId.img")
+            if (existingFile.exists() && existingFile.length() > 0L) {
+                db.upsertArtist(
+                    artistId = artistId,
+                    name = resolvedName,
+                    localCoverPath = existingFile.absolutePath,
+                    remoteCoverUrl = normalizedInputUrl ?: existingArtist?.remoteCoverUrl
+                )
+                return existingFile.absolutePath
+            }
+
+            val candidates = linkedSetOf<String>()
+            if (!normalizedInputUrl.isNullOrBlank()) candidates.add(normalizedInputUrl)
+            existingArtist?.remoteCoverUrl
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
+                ?.let { if (it.startsWith("http://") || it.startsWith("https://")) it else ApiClient.coverUrl(it) }
+                ?.let { candidates.add(it) }
+            ApiClient.coverUrl("/covers/artist/$artistId")
+                .takeIf { it.isNotBlank() && !it.startsWith("file://") }
+                ?.let { candidates.add(it) }
+
+            var downloadedPath: String? = null
+            var effectiveRemoteUrl: String? = normalizedInputUrl ?: existingArtist?.remoteCoverUrl
+
+            for (url in candidates) {
+                val path = downloadCoverIfNeeded("artist_$artistId", url)
+                if (path != null) {
+                    downloadedPath = path
+                    effectiveRemoteUrl = url
+                    break
+                }
+            }
+
+            if (downloadedPath == null && normalizedInputUrl.isNullOrBlank()) {
+                try {
+                    val res = ApiClient.apiService.getArtist(artistId)
+                    if (res.isSuccessful && res.body() != null) {
+                        val obj = res.body()!!
+                        val apiName = if (obj.has("name") && !obj.get("name").isJsonNull) obj.get("name").asString else null
+                        if (!apiName.isNullOrBlank()) {
+                            resolvedName = apiName
+                        }
+                        val apiCover = if (obj.has("cover_path") && !obj.get("cover_path").isJsonNull) obj.get("cover_path").asString else null
+                        val apiUrl = apiCover
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
+                            ?.let { if (it.startsWith("http://") || it.startsWith("https://")) it else ApiClient.coverUrl(it) }
+                        if (!apiUrl.isNullOrBlank()) {
+                            val path = downloadCoverIfNeeded("artist_$artistId", apiUrl)
+                            if (path != null) {
+                                downloadedPath = path
+                                effectiveRemoteUrl = apiUrl
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Keep metadata even if cover lookup fails
+                }
+            }
+
             db.upsertArtist(
                 artistId = artistId,
                 name = resolvedName,
-                localCoverPath = existingFile.absolutePath,
-                remoteCoverUrl = normalizedInputUrl ?: existingArtist?.remoteCoverUrl
+                localCoverPath = downloadedPath,
+                remoteCoverUrl = effectiveRemoteUrl
             )
-            return existingFile.absolutePath
-        }
-
-        val candidates = linkedSetOf<String>()
-        if (!normalizedInputUrl.isNullOrBlank()) candidates.add(normalizedInputUrl)
-        existingArtist?.remoteCoverUrl
-            ?.trim()
-            ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
-            ?.let { if (it.startsWith("http://") || it.startsWith("https://")) it else ApiClient.coverUrl(it) }
-            ?.let { candidates.add(it) }
-        ApiClient.coverUrl("/covers/artist/$artistId")
-            .takeIf { it.isNotBlank() && !it.startsWith("file://") }
-            ?.let { candidates.add(it) }
-
-        var downloadedPath: String? = null
-        var effectiveRemoteUrl: String? = normalizedInputUrl ?: existingArtist?.remoteCoverUrl
-
-        for (url in candidates) {
-            val path = downloadCoverIfNeeded("artist_$artistId", url)
-            if (path != null) {
-                downloadedPath = path
-                effectiveRemoteUrl = url
-                break
+            if (downloadedPath != null) {
+                _artistAssetsVersion.value = _artistAssetsVersion.value + 1L
             }
+            downloadedPath
+        } finally {
+            inFlightExtrasRegistry.release(dedupKey)
         }
-
-        if (downloadedPath == null && normalizedInputUrl.isNullOrBlank()) {
-            try {
-                val res = ApiClient.apiService.getArtist(artistId)
-                if (res.isSuccessful && res.body() != null) {
-                    val obj = res.body()!!
-                    val apiName = if (obj.has("name") && !obj.get("name").isJsonNull) obj.get("name").asString else null
-                    if (!apiName.isNullOrBlank()) {
-                        resolvedName = apiName
-                    }
-                    val apiCover = if (obj.has("cover_path") && !obj.get("cover_path").isJsonNull) obj.get("cover_path").asString else null
-                    val apiUrl = apiCover
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
-                        ?.let { if (it.startsWith("http://") || it.startsWith("https://")) it else ApiClient.coverUrl(it) }
-                    if (!apiUrl.isNullOrBlank()) {
-                        val path = downloadCoverIfNeeded("artist_$artistId", apiUrl)
-                        if (path != null) {
-                            downloadedPath = path
-                            effectiveRemoteUrl = apiUrl
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-                // Keep metadata even if cover lookup fails
-            }
-        }
-
-        db.upsertArtist(
-            artistId = artistId,
-            name = resolvedName,
-            localCoverPath = downloadedPath,
-            remoteCoverUrl = effectiveRemoteUrl
-        )
-        if (downloadedPath != null) {
-            _artistAssetsVersion.value = _artistAssetsVersion.value + 1L
-        }
-        return downloadedPath
     }
 
     fun backfillMissingArtistAssetsIfOnline() {
@@ -937,7 +1145,7 @@ class OfflineDownloadManager(
 
                 if (updatedAny) {
                     _artistAssetsVersion.value = _artistAssetsVersion.value + 1L
-                    bumpState()
+                    bumpStructuralState()
                 }
             } finally {
                 isBackfillingArtists.set(false)
@@ -981,11 +1189,16 @@ class OfflineDownloadManager(
         }
         if (remoteUrl.isBlank() || remoteUrl.startsWith("file://")) return null
 
-        val tmpFile = File(coversDir, "$coverKey.tmp")
+        val dedupKey = "cover:$coverKey"
+        if (!inFlightExtrasRegistry.tryAcquire(dedupKey)) {
+            return if (destFile.exists() && destFile.length() > 0L) destFile.absolutePath else null
+        }
+
+        val tmpFile = File(coversDir, "$coverKey.${coverTmpSeq.incrementAndGet()}.tmp")
         return try {
             val req = Request.Builder().url(remoteUrl).get().build()
             var contentType = ""
-            ApiClient.okHttp.newCall(req).execute().use { resp ->
+            ApiClient.extrasOkHttp.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return null
                 contentType = (resp.header("Content-Type") ?: "").lowercase()
                 if (contentType.contains("text/html") || contentType.contains("application/json")) {
@@ -993,8 +1206,9 @@ class OfflineDownloadManager(
                 }
                 val body = resp.body ?: return null
                 body.byteStream().use { input ->
-                    FileOutputStream(tmpFile).use { output ->
+                    BufferedOutputStream(FileOutputStream(tmpFile), 32 * 1024).use { output ->
                         input.copyTo(output)
+                        output.flush()
                     }
                 }
             }
@@ -1009,18 +1223,31 @@ class OfflineDownloadManager(
         } catch (_: Exception) {
             tmpFile.delete()
             null
+        } finally {
+            tmpFile.delete()
+            inFlightExtrasRegistry.release(dedupKey)
         }
     }
 
-    private suspend fun ensureTrackLyrics(trackId: String): String? {
+    private fun ensureTrackLyrics(trackId: String): String? {
         val destFile = File(lyricsDir, "$trackId.json")
         if (destFile.exists() && destFile.length() > 0L) {
             return destFile.absolutePath
         }
+        val dedupKey = "lyrics:$trackId"
+        if (!inFlightExtrasRegistry.tryAcquire(dedupKey)) {
+            return if (destFile.exists() && destFile.length() > 0L) destFile.absolutePath else null
+        }
         return try {
-            val res = ApiClient.apiService.getLyrics(trackId)
-            if (res.isSuccessful && res.body() != null) {
-                val obj = res.body()!!
+            val req = Request.Builder()
+                .url("${ApiClient.cleanBaseUrl()}/api/tracks/$trackId/lyrics")
+                .get()
+                .build()
+            ApiClient.extrasOkHttp.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val rawBody = resp.body?.string() ?: return null
+                val obj = JsonParser.parseString(rawBody).takeIf { it.isJsonObject }?.asJsonObject
+                    ?: return null
                 val lyrics = if (obj.has("lyrics") && !obj.get("lyrics").isJsonNull) obj.get("lyrics").asString else null
                 val synced = when {
                     obj.has("lyricsSynced") && !obj.get("lyricsSynced").isJsonNull -> obj.get("lyricsSynced").asBoolean
@@ -1037,6 +1264,8 @@ class OfflineDownloadManager(
         } catch (_: Exception) {
             // Failure fetching lyrics must never abort audio download
             null
+        } finally {
+            inFlightExtrasRegistry.release(dedupKey)
         }
     }
 

@@ -95,15 +95,10 @@ fun FavoritesScreen(
     } else {
         remember { mutableStateOf(emptySet()) }
     }
-    val activeDownloadTrackId by if (AppDependencies.isOfflineInitialized) {
-        AppDependencies.offlineDownloadManager.activeTrackId.collectAsStateWithLifecycle()
+    val trackProgressMap by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.trackProgressMap.collectAsStateWithLifecycle()
     } else {
-        remember { mutableStateOf<String?>(null) }
-    }
-    val activeDownloadProgress by if (AppDependencies.isOfflineInitialized) {
-        AppDependencies.offlineDownloadManager.activeTrackProgress.collectAsStateWithLifecycle()
-    } else {
-        remember { mutableStateOf(0f) }
+        remember { mutableStateOf(emptyMap()) }
     }
     val isServerReachable by if (AppDependencies.isOfflineInitialized) {
         AppDependencies.reachabilityMonitor.isServerReachable.collectAsStateWithLifecycle()
@@ -487,7 +482,7 @@ fun FavoritesScreen(
                     showCover = true,
                     isDownloaded = isTrackDownloaded,
                     isDownloading = inProgressTrackIds.contains(track.id),
-                    downloadProgress = if (activeDownloadTrackId == track.id) activeDownloadProgress else null,
+                    downloadProgress = trackProgressMap[track.id],
                     enabled = isRowEnabled,
                     onClick = onRowClick,
                     onLikeClick = onLike,

@@ -360,15 +360,10 @@ private fun UnifiedSearchResultsList(
     } else {
         remember { mutableStateOf(emptySet()) }
     }
-    val activeDownloadTrackId by if (AppDependencies.isOfflineInitialized) {
-        AppDependencies.offlineDownloadManager.activeTrackId.collectAsStateWithLifecycle()
+    val trackProgressMap by if (AppDependencies.isOfflineInitialized) {
+        AppDependencies.offlineDownloadManager.trackProgressMap.collectAsStateWithLifecycle()
     } else {
-        remember { mutableStateOf<String?>(null) }
-    }
-    val activeDownloadProgress by if (AppDependencies.isOfflineInitialized) {
-        AppDependencies.offlineDownloadManager.activeTrackProgress.collectAsStateWithLifecycle()
-    } else {
-        remember { mutableStateOf(0f) }
+        remember { mutableStateOf(emptyMap()) }
     }
     val activeTrackId = currentTrack?.id
 
@@ -464,7 +459,7 @@ private fun UnifiedSearchResultsList(
                             showCover = true,
                             isDownloaded = downloadedTrackIds.contains(track.id),
                             isDownloading = inProgressTrackIds.contains(track.id),
-                            downloadProgress = if (activeDownloadTrackId == track.id) activeDownloadProgress else null,
+                            downloadProgress = trackProgressMap[track.id],
                             onMoreClick = if (onTrackMoreClick != null && track.id.isNotBlank()) {
                                 { onTrackMoreClick(track) }
                             } else {
