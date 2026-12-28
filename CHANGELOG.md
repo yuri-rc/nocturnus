@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.8.0] - 2026-12-28
 ### Added
 - **Desktop & Mobile (`SPEC-59`):** Added priority manual FIFO queue and `Play Next` parity across `queuePlayback.ts` and `QueueWindowSync.kt`, separating manual items (*"A seguir na fila"*) from context items (*"Próximas"*) with a `Clear` action and consistent `manualQueueCount` adjustments on skip, remove, reorder, and shuffle toggle.
 - **Backend, Desktop & Mobile (`SPEC-60`):** Added parallel download worker pool (`DOWNLOAD_CONCURRENCY`, default `4`, clamp `1..8`), CPU semaphore (`DOWNLOAD_CPU_CONCURRENCY`, default `2`, clamp `1..4`) wrapping `fpcalc`/`ffmpeg`/`ffprobe`, and MusicBrainz rate limiter (`MUSICBRAINZ_MIN_INTERVAL_MS`, default `1100`) via new `asyncLimiter.ts` (+ unit tests); atomic `claimNextPendingJob`, boot-time `recoverStaleRunningJobs`, and cancellation guards in `jobRepository.ts` and `trackIngestionService.ts`; in-flight deduplication in `albumHydrationService.ts`; transactional artist/album/track resolution during ingestion; multi-job `getWorkerStatus()` (`runningCount`, `concurrency`, `activeJobs`) preserving legacy fields; and multi-job status pills in Desktop `Downloads` and Android `WorkerStatusPill`.
@@ -22,6 +24,28 @@ and this project adheres to [Semantic Versioning (SemVer)](https://semver.org/sp
 - **Backend, Desktop & Mobile (Listen Together / Jam sync, `PR #62` + `FIX-01`):** Broadcast authoritative `STATE_UPDATE` to all session roles (including other `player` devices, not only `controller`) on `PLAY`/`PAUSE`/`SEEK`/`SET_REPEAT`/`SET_SHUFFLE`/`NEXT`/`PREV` in `handler.ts`; replaced stale `playing?.id` closures with `playingRef.current?.id` and reset `pendingRemoteSeekRef`/`currentTime` on remote `NEXT`/`PREV` in Desktop `Player`; restored `coverUrl` fallback on controller display; preserved remote sync stubs (`isAllowedInQueue` + `__isSyncStub`), removed `remoteQueue.length > 0` gate on `REORDER_QUEUE`, consumed `pendingRemoteTrackIdRef` with `loadedmetadata` cleanup, and removed duplicate queue sync effect in `usePlayerWsSync.ts`; on Android, guarded `JOIN_SESSION` ownership via `lastSessionActionWasStart` and session-scoped `devices.collect`, and handled pause during `STATE_BUFFERING` via `onPlayWhenReadyChanged` and `!ctrl.playWhenReady`.
 - **Desktop & Mobile (`SPEC-62`):** Hardened manual queue mutations with synchronous `playlistRef.current` updates in `PlaylistContext.tsx`, isolated offline temp files per `attemptId` with `TrackWaiterRegistry` in `OfflineDownloadManager.kt`, and kept an unconditional `Column` wrapper with `Modifier.animateItem()` gated on `!isDragging` in `QueueSheet.kt` to preserve drag across section headers.
 - **Frontend (`PR #60`/`#61`):** Added system tray icon and taskbar `AppUserModelId`, restored horizontal carousel layout, and used `ActionButton` in `QueuePanel`.
+
+<details>
+<summary>🇧🇷 Português</summary>
+
+### Adicionado
+- **Desktop e Mobile (`SPEC-59`):** Fila manual FIFO prioritária e paridade de *Reproduzir a seguir* em `queuePlayback.ts` e `QueueWindowSync.kt`, separando itens manuais (*"A seguir na fila"*) do contexto (*"Próximas"*) com ação `Limpar` e ajuste consistente de `manualQueueCount` ao avançar, remover, reordenar e alternar aleatório.
+- **Backend, Desktop e Mobile (`SPEC-60`):** Pool paralelo de downloads (`DOWNLOAD_CONCURRENCY`, padrão `4`, limite `1..8`), semáforo de CPU (`DOWNLOAD_CPU_CONCURRENCY`, padrão `2`, limite `1..4`) para `fpcalc`/`ffmpeg`/`ffprobe` e rate limiter de MusicBrainz (`MUSICBRAINZ_MIN_INTERVAL_MS`, padrão `1100`) via `asyncLimiter.ts` (+ testes unitários); `claimNextPendingJob` atômico, `recoverStaleRunningJobs` no boot e guardas de cancelamento em `jobRepository.ts` e `trackIngestionService.ts`; deduplicação in-flight em `albumHydrationService.ts`; resolução transacional de artista/álbum/faixa na ingestão; `getWorkerStatus()` multi-job (`runningCount`, `concurrency`, `activeJobs`) preservando campos legados; e pills de status multi-job no Desktop (`Downloads`) e Android (`WorkerStatusPill`).
+- **Mobile (`SPEC-61`):** Downloads offline paralelos com rastreamento de progresso em memória (`OfflineDownloadManager.kt`).
+- **Mobile (`PR #62`):** Prefetch de 768 KB das próximas duas faixas no `MediaCache` com `CacheWriter` cancelável (`invokeOnCompletion`), incluindo transições via `onMediaItemTransition` e `setRepeatMode`.
+
+### Alterado
+- **Backend (`SPEC-51`–`SPEC-56`):** Decomposição de `jobQueueService` com `JobRepository` e `EventBus`, extração de repositórios de catálogo/usuário/biblioteca/domínios e thin routes, strategy de provedores de catálogo e decomposição dos serviços de materialização, verificação de áudio, sync de lançamentos, streaming, rádio, retrospectiva e descobertas semanais.
+- **Frontend (`SPEC-57`/`SPEC-58`):** Fatiamento do `Player` desktop em hooks dedicados (`usePlayerAudioEngine`, `usePlayerWsSync`, `useTrackHydration`, `usePlayerTransport`, `usePlayerAutoplay`, `useListeningTelemetry`, `usePlayerMediaSession`) e adoção do kit de UI Design System v2 nas telas restantes do desktop.
+- **Frontend (`frontend/`):** Telas `Albums` e `Artists` convertidas para grid vertical responsivo unificado (`.library-grid`, `repeat(auto-fill, minmax(200px, 1fr))`) reutilizando `AlbumCard` e `ArtistCard`.
+
+### Corrigido
+- **Backend (`backend/`):** Corrigido `SQLITE_ERROR: no such column: ca.image` em `GET /api/albums`, `GET /api/favorites`, `GET /api/playlists`, `GET /api/playlists/:id` e `GET /api/artists/:id/favorites` usando a coluna real `catalog_albums.cover_url`.
+- **Backend, Desktop e Mobile (Listen Together / Jam sync, `PR #62` + `FIX-01`):** Broadcast autoritativo de `STATE_UPDATE` para todos os papéis da sessão (incluindo outros `player`, não apenas `controller`) em `PLAY`/`PAUSE`/`SEEK`/`SET_REPEAT`/`SET_SHUFFLE`/`NEXT`/`PREV` em `handler.ts`; substituição de closures antigas `playing?.id` por `playingRef.current?.id` e reset de `pendingRemoteSeekRef`/`currentTime` em `NEXT`/`PREV` remoto no `Player` Desktop; restauração de `coverUrl` no controller; preservação de stubs de sync remoto (`isAllowedInQueue` + `__isSyncStub`), remoção do bloqueio `remoteQueue.length > 0` em `REORDER_QUEUE`, consumo de `pendingRemoteTrackIdRef` com cleanup de `loadedmetadata` e remoção do `useEffect` duplicado em `usePlayerWsSync.ts`; no Android, proteção de propriedade do `JOIN_SESSION` via `lastSessionActionWasStart` e `devices.collect` com escopo de sessão, além de tratamento de pausa durante `STATE_BUFFERING` via `onPlayWhenReadyChanged` e `!ctrl.playWhenReady`.
+- **Desktop e Mobile (`SPEC-62`):** Mutações da fila manual protegidas com atualização síncrona de `playlistRef.current` em `PlaylistContext.tsx`, arquivos temporários offline isolados por `attemptId` com `TrackWaiterRegistry` em `OfflineDownloadManager.kt` e wrapper `Column` incondicional com `Modifier.animateItem()` condicionado a `!isDragging` em `QueueSheet.kt` para preservar o arraste entre cabeçalhos de seção.
+- **Frontend (`PR #60`/`#61`):** Adicionado ícone na bandeja do sistema e `AppUserModelId` na barra de tarefas, restaurado layout de carrossel horizontal e usado `ActionButton` em `QueuePanel`.
+
+</details>
 
 ## [1.7.0] - 2026-12-23
 ### Added
