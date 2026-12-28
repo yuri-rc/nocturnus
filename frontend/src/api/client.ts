@@ -1139,10 +1139,22 @@ export interface DownloadSession {
   completed: number;
 }
 
+export interface ActiveDownloadJob {
+  jobId: string;
+  title: string;
+  artist: string;
+  album?: string;
+  type?: "download" | "radio";
+  progress: number;
+}
+
 export interface WorkerStatus {
   running: boolean;
   currentJobId?: string | null;
   currentTitle?: string | null;
+  runningCount?: number;
+  concurrency?: number;
+  activeJobs?: ActiveDownloadJob[];
 }
 
 export async function getDownloadSessions(): Promise<DownloadSession[]> {

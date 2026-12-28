@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { config } from "../../config/index.js";
+import { downloadCpuLimiter } from "./asyncLimiter.js";
 import {
   lookupAcoustIdCandidates,
   type AcoustIdLookupCandidate,
@@ -57,9 +58,11 @@ export async function extractAudioFingerprint(
   timeoutMs: number,
 ): Promise<AudioFingerprintResult | null> {
   try {
-    const { stdout } = await execFileAsync("fpcalc", ["-json", filePath], {
-      timeout: timeoutMs,
-    });
+    const { stdout } = await downloadCpuLimiter.run(() =>
+      execFileAsync("fpcalc", ["-json", filePath], {
+        timeout: timeoutMs,
+      }),
+    );
     const parsed = JSON.parse(stdout || "{}") as {
       duration?: unknown;
       fingerprint?: unknown;

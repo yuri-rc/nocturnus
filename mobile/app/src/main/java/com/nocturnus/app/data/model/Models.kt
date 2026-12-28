@@ -218,11 +218,23 @@ data class ArtistReleaseSyncResponse(
     @SerializedName("checkedAt") val checkedAt: Long,
 )
 
+data class ActiveDownloadJob(
+    @SerializedName("jobId") val jobId: String,
+    @SerializedName("title") val title: String = "",
+    @SerializedName("artist") val artist: String = "",
+    @SerializedName("album") val album: String? = null,
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("progress") val progress: Int = 0,
+)
+
 data class DownloadWorkerStatus(
     @SerializedName("running") val running: Boolean = false,
     @SerializedName("currentJobId") val currentJobId: String? = null,
     @SerializedName("progress") val progress: Int = 0,
-    @SerializedName("currentTitle") val currentTitle: String? = null
+    @SerializedName("currentTitle") val currentTitle: String? = null,
+    @SerializedName("runningCount") val runningCount: Int = 0,
+    @SerializedName("concurrency") val concurrency: Int = 1,
+    @SerializedName("activeJobs") val activeJobs: List<ActiveDownloadJob> = emptyList(),
 )
 
 data class DownloadTrackItem(

@@ -34,6 +34,25 @@ function createTestDb() {
   return db;
 }
 
+function insertJobRow(db: Database.Database, job: Job): Job {
+  db.prepare(
+    `INSERT OR REPLACE INTO jobs (id, user_id, type, payload, status, retry_count, error_message, created_at, started_at, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    job.id,
+    job.user_id,
+    job.type,
+    job.payload,
+    job.status,
+    job.retry_count,
+    job.error_message,
+    job.created_at,
+    job.started_at,
+    job.completed_at,
+  );
+  return job;
+}
+
 function makeJob(
   overrides: Partial<Job> & { payloadObj?: object },
 ): Job {
@@ -157,7 +176,7 @@ describe("trackIngestionService", () => {
       },
     });
 
-    const result = await processTrackJob(job, deps);
+    const result = await processTrackJob(insertJobRow(db, job), deps);
     assert.equal(result.trackId, "tr-1");
     assert.equal(result.albumId, "al-1");
     assert.equal(result.artistId, "ar-1");
@@ -214,7 +233,7 @@ describe("trackIngestionService", () => {
       },
     });
 
-    const result = await processTrackJob(job, deps);
+    const result = await processTrackJob(insertJobRow(db, job), deps);
     assert.equal(getDownloadCalls(), 0);
     assert.equal(getSaveCalls(), 0);
 
@@ -255,7 +274,7 @@ describe("trackIngestionService", () => {
       },
     });
 
-    await assert.rejects(() => processTrackJob(job, deps), /Audio mismatch detected/);
+    await assert.rejects(() => processTrackJob(insertJobRow(db, job), deps), /Audio mismatch detected/);
     assert.equal(getSaveCalls(), 0);
     assert.equal((db.prepare("SELECT COUNT(*) as c FROM tracks").get() as any).c, 0);
     assert.equal(ingested.length, 0);
@@ -290,7 +309,7 @@ describe("trackIngestionService", () => {
         },
       },
     });
-    const radioRes = await processTrackJob(radioJob, deps);
+    const radioRes = await processTrackJob(insertJobRow(db, radioJob), deps);
 
     assert.equal(
       (db.prepare("SELECT origin FROM artists WHERE id = ?").get(radioRes.artistId) as any).origin,
@@ -322,7 +341,7 @@ describe("trackIngestionService", () => {
         },
       },
     });
-    const libRes = await processTrackJob(libJob, deps);
+    const libRes = await processTrackJob(insertJobRow(db, libJob), deps);
     assert.equal(libRes.trackId, radioRes.trackId);
 
     assert.equal(

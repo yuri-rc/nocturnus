@@ -3,14 +3,17 @@ import assert from "node:assert/strict";
 import Database from "better-sqlite3";
 import { migration001 } from "../database/migrations/001_initial_schema.js";
 import {
+  claimNextPendingJob,
   createJob,
   findJobById,
   findJobStatus,
   findNextPendingJob,
+  isJobCancelledOrNotRunning,
   markJobRunning,
   markJobCompleted,
   markJobFailed,
   markJobCancelled,
+  recoverStaleRunningJobs,
   resetJobForRetry,
 } from "./jobRepository.js";
 
@@ -55,18 +58,22 @@ describe("jobRepository", () => {
 
     const next1 = findNextPendingJob(db);
     assert.equal(next1?.id, downloadFirst.id);
+    markJobRunning(next1!.id, db);
     markJobCompleted(next1!.id, db);
 
     const next2 = findNextPendingJob(db);
     assert.equal(next2?.id, downloadSecond.id);
+    markJobRunning(next2!.id, db);
     markJobCompleted(next2!.id, db);
 
     const next3 = findNextPendingJob(db);
     assert.equal(next3?.id, radioOld.id);
+    markJobRunning(next3!.id, db);
     markJobCompleted(next3!.id, db);
 
     const next4 = findNextPendingJob(db);
     assert.equal(next4?.id, radioNew.id);
+    markJobRunning(next4!.id, db);
     markJobCompleted(next4!.id, db);
 
     assert.equal(findNextPendingJob(db), null);
@@ -87,6 +94,7 @@ describe("jobRepository", () => {
     assert.ok(completed.completed_at);
 
     const j2 = createJob("user-1", "radio", { id: 2 }, db);
+    markJobRunning(j2.id, db);
     markJobFailed(j2.id, "Network timeout", db);
     const failed = findJobById(j2.id, db)!;
     assert.equal(failed.status, "failed");
@@ -126,5 +134,70 @@ describe("jobRepository", () => {
     assert.equal(retriedFromCompleted.error_message, null);
     assert.equal(retriedFromCompleted.started_at, null);
     assert.equal(retriedFromCompleted.completed_at, null);
+  });
+
+  it("atomically claims pending jobs prioritizing download over radio without duplicates", () => {
+    const db = createTestDb();
+    const r1 = createJob("user-1", "radio", { n: 1 }, db);
+    const d1 = createJob("user-1", "download", { n: 2 }, db);
+    const d2 = createJob("user-1", "download", { n: 3 }, db);
+
+    db.prepare("UPDATE jobs SET created_at = ? WHERE id = ?").run(10, r1.id);
+    db.prepare("UPDATE jobs SET created_at = ? WHERE id = ?").run(20, d1.id);
+    db.prepare("UPDATE jobs SET created_at = ? WHERE id = ?").run(30, d2.id);
+
+    const c1 = claimNextPendingJob(db);
+    const c2 = claimNextPendingJob(db);
+    const c3 = claimNextPendingJob(db);
+    const c4 = claimNextPendingJob(db);
+
+    assert.equal(c1?.id, d1.id);
+    assert.equal(c1?.status, "running");
+    assert.ok(c1?.started_at);
+
+    assert.equal(c2?.id, d2.id);
+    assert.equal(c2?.status, "running");
+
+    assert.equal(c3?.id, r1.id);
+    assert.equal(c3?.status, "running");
+
+    assert.equal(c4, null);
+  });
+
+  it("recovers stale running jobs back to pending on boot", () => {
+    const db = createTestDb();
+    const j1 = createJob("user-1", "download", { n: 1 }, db);
+    const j2 = createJob("user-1", "radio", { n: 2 }, db);
+    const j3 = createJob("user-1", "download", { n: 3 }, db);
+
+    markJobRunning(j1.id, db);
+    markJobRunning(j2.id, db);
+    markJobRunning(j3.id, db);
+    markJobCompleted(j3.id, db);
+
+    const recovered = recoverStaleRunningJobs(db);
+    assert.equal(recovered, 2);
+
+    assert.equal(findJobStatus(j1.id, db), "pending");
+    assert.equal(findJobById(j1.id, db)?.started_at, null);
+    assert.equal(findJobStatus(j2.id, db), "pending");
+    assert.equal(findJobStatus(j3.id, db), "completed");
+  });
+
+  it("does not overwrite a cancelled job with completed or failed", () => {
+    const db = createTestDb();
+    const j = createJob("user-1", "download", { n: 1 }, db);
+    markJobRunning(j.id, db);
+    assert.equal(isJobCancelledOrNotRunning(j.id, db), false);
+
+    markJobCancelled(j.id, db);
+    assert.equal(isJobCancelledOrNotRunning(j.id, db), true);
+
+    assert.equal(markJobCompleted(j.id, db), false);
+    assert.equal(markJobFailed(j.id, "late error", db), false);
+
+    const row = findJobById(j.id, db)!;
+    assert.equal(row.status, "failed");
+    assert.equal(row.error_message, "Cancelled by user");
   });
 });

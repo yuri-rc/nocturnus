@@ -16,6 +16,7 @@ import { config } from "../../config/index.js";
 import type { DownloadAdapter } from "../contracts/download.js";
 import type { StorageAdapter } from "../contracts/storage.js";
 import type { Job } from "../types/domain.js";
+import { isJobCancelledOrNotRunning } from "../../infrastructure/repositories/jobRepository.js";
 import { DomainEventBus, domainEventBus } from "../events/eventBus.js";
 import { extractPrimaryArtist } from "./artistName.js";
 import { parseDiscNumber, readAudioDiscNumberFromFile } from "./discNumber.js";
@@ -143,9 +144,7 @@ export async function processTrackJob(
     }
 
     const primaryArtist = extractPrimaryArtist(query.artist) || query.artist;
-    const artist = resolveOrCreateArtist(db, primaryArtist, entityOrigin, isRadioJob, eventBus);
     const albumTitle = query.album || "Unknown";
-    let album = findExistingAlbum(db, payload, query, albumTitle, artist.id);
     const relAlbumDir = path.join(primaryArtist, albumTitle);
     const mountAlbumFolder = path.join(config.musicLibraryPath, relAlbumDir);
     const externalAlbumId =
@@ -153,33 +152,74 @@ export async function processTrackJob(
         ? query.externalAlbumId.trim()
         : null;
 
-    if (!album) {
-      const albumId = generateId();
-      let albumYear = query.year ?? null;
-      if (!albumYear && albumTitle && albumTitle !== "Unknown") {
-        try {
-          albumYear = await fetchAlbumYear(albumTitle, query.artist || "");
-        } catch {}
-      }
-      db.prepare(
-        "INSERT INTO albums (id, artist_id, title, folder_path, year, origin, external_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      ).run(
-        albumId, artist.id, albumTitle, mountAlbumFolder,
-        albumYear, entityOrigin, externalAlbumId, nowSeconds(),
-      );
-      album = { id: albumId, origin: entityOrigin };
-    } else {
-      if (externalAlbumId) {
-        db.prepare(
-          "UPDATE albums SET external_id = COALESCE(external_id, ?) WHERE id = ?",
-        ).run(externalAlbumId, album.id);
-      }
-      if (!isRadioJob && album.origin === "radio") {
-        db.prepare("UPDATE albums SET origin = 'library' WHERE id = ?").run(album.id);
-      }
+    if (isJobCancelledOrNotRunning(job.id, db)) {
+      throw new Error("Cancelled by user");
     }
 
+    let prefetchedAlbumYear: number | null = query.year ?? null;
+    if (!prefetchedAlbumYear && albumTitle && albumTitle !== "Unknown") {
+      try {
+        prefetchedAlbumYear = await fetchAlbumYear(albumTitle, query.artist || "");
+      } catch {}
+    }
+
+    if (isJobCancelledOrNotRunning(job.id, db)) {
+      throw new Error("Cancelled by user");
+    }
+
+    const resolveArtistAndAlbumTx = db.transaction(() => {
+      const resolvedArtist = resolveOrCreateArtist(
+        db,
+        primaryArtist,
+        entityOrigin,
+        isRadioJob,
+        eventBus,
+      );
+      let resolvedAlbum = findExistingAlbum(
+        db,
+        payload,
+        query,
+        albumTitle,
+        resolvedArtist.id,
+      );
+
+      if (!resolvedAlbum) {
+        const albumId = generateId();
+        db.prepare(
+          "INSERT INTO albums (id, artist_id, title, folder_path, year, origin, external_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(
+          albumId,
+          resolvedArtist.id,
+          albumTitle,
+          mountAlbumFolder,
+          prefetchedAlbumYear,
+          entityOrigin,
+          externalAlbumId,
+          nowSeconds(),
+        );
+        resolvedAlbum = { id: albumId, origin: entityOrigin };
+      } else {
+        if (externalAlbumId) {
+          db.prepare(
+            "UPDATE albums SET external_id = COALESCE(external_id, ?) WHERE id = ?",
+          ).run(externalAlbumId, resolvedAlbum.id);
+        }
+        if (!isRadioJob && resolvedAlbum.origin === "radio") {
+          db.prepare("UPDATE albums SET origin = 'library' WHERE id = ?").run(
+            resolvedAlbum.id,
+          );
+        }
+      }
+
+      return { artist: resolvedArtist, album: resolvedAlbum };
+    });
+
+    const { artist, album } = resolveArtistAndAlbumTx();
+
     if (!linkedFilePath && file) {
+      if (isJobCancelledOrNotRunning(job.id, db)) {
+        throw new Error("Cancelled by user");
+      }
       await storageAdapter.saveTrack(path.join(relAlbumDir, path.basename(file.path)), file.path);
     }
 
@@ -203,38 +243,52 @@ export async function processTrackJob(
       if (tagDisc && tagDisc > 1) resolvedDiscNumber = tagDisc;
     }
 
-    const existingTrack = findExistingTrack(db, payload, query, album.id, resolvedDiscNumber);
-    let trackId = existingTrack?.id;
-    const trackArtistName = query.trackArtist || query.artist || artist.name || null;
-    const finalMountPath =
-      linkedFilePath || path.join(mountAlbumFolder, path.basename(file!.path));
-
-    if (!existingTrack) {
-      trackId = generateId();
-      db.prepare(
-        `INSERT INTO tracks (id, album_id, title, file_path, disc_number, track_number, duration, isrc, cover_path, artist_name, origin, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        trackId, album.id, query.title, finalMountPath, resolvedDiscNumber,
-        query.trackNumber ?? null, query.duration ?? null, query.isrc ?? null,
-        albumCoverUrl, trackArtistName, entityOrigin, nowSeconds(),
-      );
-    } else {
-      const preservedDisc =
-        existingTrack.disc_number && existingTrack.disc_number > 1
-          ? existingTrack.disc_number
-          : resolvedDiscNumber;
-      db.prepare(
-        `UPDATE tracks
-         SET file_path = ?, disc_number = ?, duration = COALESCE(?, duration),
-             isrc = COALESCE(?, isrc), cover_path = COALESCE(?, cover_path),
-             artist_name = COALESCE(?, artist_name)
-         WHERE id = ?`,
-      ).run(
-        finalMountPath, preservedDisc, query.duration ?? null,
-        query.isrc ?? null, albumCoverUrl, trackArtistName, trackId,
-      );
+    if (isJobCancelledOrNotRunning(job.id, db)) {
+      throw new Error("Cancelled by user");
     }
+
+    const persistTrackTx = db.transaction(() => {
+      const existing = findExistingTrack(db, payload, query, album.id, resolvedDiscNumber);
+      let resolvedTrackId = existing?.id;
+      const resolvedTrackArtist = query.trackArtist || query.artist || artist.name || null;
+      const finalMountPath =
+        linkedFilePath || path.join(mountAlbumFolder, path.basename(file!.path));
+
+      if (!existing) {
+        resolvedTrackId = generateId();
+        db.prepare(
+          `INSERT INTO tracks (id, album_id, title, file_path, disc_number, track_number, duration, isrc, cover_path, artist_name, origin, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          resolvedTrackId, album.id, query.title, finalMountPath, resolvedDiscNumber,
+          query.trackNumber ?? null, query.duration ?? null, query.isrc ?? null,
+          albumCoverUrl, resolvedTrackArtist, entityOrigin, nowSeconds(),
+        );
+      } else {
+        const preservedDisc =
+          existing.disc_number && existing.disc_number > 1
+            ? existing.disc_number
+            : resolvedDiscNumber;
+        db.prepare(
+          `UPDATE tracks
+           SET file_path = ?, disc_number = ?, duration = COALESCE(?, duration),
+               isrc = COALESCE(?, isrc), cover_path = COALESCE(?, cover_path),
+               artist_name = COALESCE(?, artist_name)
+           WHERE id = ?`,
+        ).run(
+          finalMountPath, preservedDisc, query.duration ?? null,
+          query.isrc ?? null, albumCoverUrl, resolvedTrackArtist, resolvedTrackId,
+        );
+      }
+
+      return {
+        existingTrack: existing,
+        trackId: resolvedTrackId!,
+        trackArtistName: resolvedTrackArtist,
+      };
+    });
+
+    const { existingTrack, trackId, trackArtistName } = persistTrackTx();
 
     if (albumTitle && albumTitle !== "Unknown" && albumTitle !== "Single") {
       try {

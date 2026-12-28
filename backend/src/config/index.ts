@@ -72,6 +72,15 @@ export const config = {
           "." + process.env.DOWNLOAD_ADAPTER_PATH.slice(4),
         )
       : process.env.DOWNLOAD_ADAPTER_PATH,
+  downloadConcurrency: Math.min(8, Math.max(1, envInt("DOWNLOAD_CONCURRENCY", 4))),
+  downloadCpuConcurrency: Math.min(
+    4,
+    Math.max(1, envInt("DOWNLOAD_CPU_CONCURRENCY", 2)),
+  ),
+  musicbrainzMinIntervalMs: Math.max(
+    1000,
+    envInt("MUSICBRAINZ_MIN_INTERVAL_MS", 1100),
+  ),
   storageAdapterPath:
     process.env.STORAGE_ADAPTER_PATH?.startsWith("/app") &&
     !fs.existsSync("/app")

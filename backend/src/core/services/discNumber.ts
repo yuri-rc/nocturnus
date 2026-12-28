@@ -1,6 +1,7 @@
 import fs from "fs";
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { downloadCpuLimiter } from "./asyncLimiter.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -60,18 +61,20 @@ export async function readAudioDiscNumberFromFile(
 ): Promise<number | null> {
   try {
     if (!filePath || !fs.existsSync(filePath)) return null;
-    const { stdout } = await execFileAsync(
-      "ffprobe",
-      [
-        "-v",
-        "quiet",
-        "-print_format",
-        "json",
-        "-show_entries",
-        "format_tags=disc,DISC,TPOS,DISCNUMBER,discnumber",
-        filePath,
-      ],
-      { timeout: 5000 },
+    const { stdout } = await downloadCpuLimiter.run(() =>
+      execFileAsync(
+        "ffprobe",
+        [
+          "-v",
+          "quiet",
+          "-print_format",
+          "json",
+          "-show_entries",
+          "format_tags=disc,DISC,TPOS,DISCNUMBER,discnumber",
+          filePath,
+        ],
+        { timeout: 5000 },
+      ),
     );
     const parsed = JSON.parse(stdout || "{}");
     const tags = parsed?.format?.tags || {};
