@@ -4,6 +4,26 @@
   min-width: 0;
 }
 
+.horizontal-carousel .content-items {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-height: fit-content;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.horizontal-carousel .content-items::-webkit-scrollbar {
+  display: none;
+}
+
+.horizontal-carousel .content-items > * {
+  flex-shrink: 0;
+}
+
 .carousel-arrow {
   position: absolute;
   top: 0;
