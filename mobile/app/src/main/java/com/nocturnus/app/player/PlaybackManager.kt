@@ -754,6 +754,27 @@ class PlaybackManager private constructor(
         }
 
         scope.launch {
+            var prevSessionId: String? = null
+            wsClient.sessionId.collect { sid ->
+                if (prevSessionId == null && sid != null && !isController && _currentTrack.value != null) {
+                    broadcastStateToWs(force = true)
+                }
+                prevSessionId = sid
+            }
+        }
+
+        scope.launch {
+            var prevDeviceCount = 0
+            wsClient.devices.collect { list ->
+                val count = list.size
+                if (count > prevDeviceCount && count > 1 && !isController && _currentTrack.value != null) {
+                    broadcastStateToWs(force = true)
+                }
+                prevDeviceCount = count
+            }
+        }
+
+        scope.launch {
             wsClient.incomingCommands.collect { (action, payload) ->
                 if (isControllerState.value) {
                     handleControllerIncomingCommand(action, payload)
