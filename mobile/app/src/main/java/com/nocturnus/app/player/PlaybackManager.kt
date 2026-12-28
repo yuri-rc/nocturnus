@@ -1019,16 +1019,19 @@ class PlaybackManager private constructor(
                     }
                     ctrl.play()
                     _isPlaying.value = true
+                    broadcastStateToWs(force = true)
                 }
             }
             "PAUSE" -> {
                 ctrl?.pause()
                 _isPlaying.value = false
+                broadcastStateToWs(force = true)
             }
             "SEEK" -> {
                 val targetMs = (((map?.get("currentTime") as? Number)?.toDouble() ?: 0.0) * 1000.0).toLong()
                 ctrl?.seekTo(targetMs)
                 _playbackPosition.value = targetMs
+                broadcastStateToWs(force = true)
             }
             "NEXT" -> {
                 next(localOnly = true)
