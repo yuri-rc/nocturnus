@@ -121,6 +121,7 @@ export function Player() {
     sessionId: ws.sessionId,
     isController,
     remoteIsPlaying: ws.remoteState?.isPlaying,
+    remoteCurrentTime: controllerTime,
     remoteQueue: ws.remoteState?.queue,
     isApplyingRemote,
     pendingRemoteSeekRef,

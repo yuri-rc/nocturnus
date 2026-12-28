@@ -22,6 +22,7 @@ interface UsePlayerAudioEngineParams {
   sessionId: string | null;
   isController: boolean;
   remoteIsPlaying?: boolean;
+  remoteCurrentTime?: number;
   remoteQueue?: string[];
   isApplyingRemote: MutableRefObject<boolean>;
   pendingRemoteSeekRef: MutableRefObject<number | null>;
@@ -42,6 +43,7 @@ export function usePlayerAudioEngine({
   sessionId,
   isController,
   remoteIsPlaying,
+  remoteCurrentTime,
   remoteQueue,
   isApplyingRemote,
   pendingRemoteSeekRef,
@@ -59,6 +61,7 @@ export function usePlayerAudioEngine({
 
   const prefetch1Ref = useRef<HTMLAudioElement>(null);
   const prefetch2Ref = useRef<HTMLAudioElement>(null);
+  const prevIsControllerRef = useRef<boolean>(isController);
   const prefetchedIds = useRef<{ next1: string | null; next2: string | null }>({
     next1: null,
     next2: null,
@@ -89,19 +92,31 @@ export function usePlayerAudioEngine({
   }, [volume, muted]);
 
   useEffect(() => {
+    const wasController = prevIsControllerRef.current;
+    prevIsControllerRef.current = isController;
+    const resumingFromController = wasController && !isController;
+
     if (isController || !audioRef.current || !playing) return;
     lastTrackChangeAtRef.current = Date.now();
     const url = streamUrl(playing.id);
     audioRef.current.src = url;
     audioRef.current.load();
-    const shouldPlay = !isApplyingRemote.current || remoteIsPlaying !== false;
+
+    const shouldPlay =
+      resumingFromController
+        ? remoteIsPlaying === true
+        : !isApplyingRemote.current || remoteIsPlaying !== false;
     if (shouldPlay) {
       audioRef.current.play().catch(() => {});
     } else {
       audioRef.current.pause();
     }
 
-    const initialSeek = pendingRemoteSeekRef.current ?? 0;
+    const initialSeek =
+      pendingRemoteSeekRef.current ??
+      (resumingFromController && typeof remoteCurrentTime === "number"
+        ? remoteCurrentTime
+        : 0);
     pendingRemoteSeekRef.current = null;
     setCurrentTime(initialSeek);
 
@@ -116,7 +131,9 @@ export function usePlayerAudioEngine({
       once: true,
     });
 
-    if (sessionId && !isApplyingRemote.current) {
+    // Ao trocar de controller -> player, herda a faixa/posição/queue da sessão atual
+    // em vez de disparar PLAY com currentTime: 0 e sobrescrever a fila do dono.
+    if (sessionId && !isApplyingRemote.current && !resumingFromController) {
       const trackPayload = buildTrackPayload(playing, duration);
       const shouldResetAutoplay = consumePendingResetAutoplayWs();
       sendCommand("PLAY", {
