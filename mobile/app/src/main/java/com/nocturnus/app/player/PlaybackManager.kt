@@ -195,7 +195,17 @@ class PlaybackManager private constructor(
     private var lastAutoplayNetworkErrorMs: Long = 0L
     private var streamPrefetchJob: Job? = null
     @Volatile
+    private var activeCacheWriter: CacheWriter? = null
+    @Volatile
     private var lastPrefetchedUpcomingKey: String = ""
+
+    private fun cancelStreamPrefetch() {
+        activeCacheWriter?.cancel()
+        activeCacheWriter = null
+        streamPrefetchJob?.cancel()
+        streamPrefetchJob = null
+        lastPrefetchedUpcomingKey = ""
+    }
 
     private fun prefetchUpcomingStreams(queue: List<Track>, currentIndex: Int) {
         if (isController || queue.size <= 1 || currentIndex !in queue.indices) return
@@ -220,8 +230,8 @@ class PlaybackManager private constructor(
 
         val key = upcoming.joinToString(",") { it.id }
         if (key == lastPrefetchedUpcomingKey && streamPrefetchJob?.isActive == true) return
+        cancelStreamPrefetch()
         lastPrefetchedUpcomingKey = key
-        streamPrefetchJob?.cancel()
 
         val prefetchBytes = 768L * 1024L
         streamPrefetchJob = scope.launch(Dispatchers.IO) {
@@ -236,6 +246,7 @@ class PlaybackManager private constructor(
                 .setUpstreamDataSourceFactory(httpFactory)
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
+            val job = coroutineContext[Job]
             for (track in upcoming) {
                 if (!isActive) break
                 val offlineUri = if (AppDependencies.isOfflineInitialized) {
@@ -250,12 +261,26 @@ class PlaybackManager private constructor(
                 try {
                     val alreadyCached = cache.getCachedBytes(url, 0L, prefetchBytes)
                     if (alreadyCached >= prefetchBytes) continue
-                    CacheWriter(
+                    val writer = CacheWriter(
                         cacheDataSourceFactory.createDataSource(),
                         dataSpec,
                         ByteArray(32 * 1024),
                         null,
-                    ).cache()
+                    )
+                    activeCacheWriter = writer
+                    val handle = job?.invokeOnCompletion { writer.cancel() }
+                    try {
+                        if (!isActive) {
+                            writer.cancel()
+                            break
+                        }
+                        writer.cache()
+                    } finally {
+                        handle?.dispose()
+                        if (activeCacheWriter === writer) {
+                            activeCacheWriter = null
+                        }
+                    }
                 } catch (_: Exception) {
                     // Best-effort prefetch; nunca interrompe playback normal
                 }
@@ -595,6 +620,14 @@ class PlaybackManager private constructor(
                 broadcastStateToWs()
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (isController) return
+                if (!playWhenReady && _isPlaying.value) {
+                    _isPlaying.value = false
+                    broadcastStateToWs()
+                }
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (isController) return
                 _isBuffering.value = (playbackState == Player.STATE_BUFFERING)
@@ -669,6 +702,7 @@ class PlaybackManager private constructor(
                     )
                     syncQueueWithBackend(idx, q)
                     broadcastStateToWs()
+                    prefetchUpcomingStreams(q, idx)
                     maybePrefetchAutoplay()
                 }
                 if (QueueWindowSync.shouldSlideWindow(q.size, exoWindowStartIndex, ctrl.mediaItemCount, idx)) {
@@ -784,6 +818,7 @@ class PlaybackManager private constructor(
         scope.launch {
             isControllerState.collect { isCtrl ->
                 if (isCtrl && !wasController) {
+                    cancelStreamPrefetch()
                     controller?.pause()
                     wsClient.remotePlaybackState.value?.let { hydrateFromRemoteState(it) }
                 } else if (!isCtrl && wasController) {
@@ -836,7 +871,7 @@ class PlaybackManager private constructor(
         scope.launch {
             var prevSessionId: String? = null
             wsClient.sessionId.collect { sid ->
-                if (prevSessionId == null && sid != null && !isController && _currentTrack.value != null) {
+                if (prevSessionId == null && sid != null && wsClient.lastSessionActionWasStart && !isController && _currentTrack.value != null) {
                     broadcastStateToWs(force = true)
                 }
                 prevSessionId = sid
@@ -844,10 +879,20 @@ class PlaybackManager private constructor(
         }
 
         scope.launch {
+            var lastDevicesSessionId: String? = null
             var prevDeviceCount = 0
             wsClient.devices.collect { list ->
+                val sid = wsClient.sessionId.value
+                if (sid != lastDevicesSessionId) {
+                    lastDevicesSessionId = sid
+                    prevDeviceCount = 0
+                }
+                if (sid == null) {
+                    prevDeviceCount = 0
+                    return@collect
+                }
                 val count = list.size
-                if (count > prevDeviceCount && count > 1 && !isController && _currentTrack.value != null) {
+                if (prevDeviceCount >= 1 && count > prevDeviceCount && !isController && _currentTrack.value != null) {
                     // Novo dispositivo acabou de entrar nesta sessão: o Android mantém sua faixa/fila
                     // e ignora overrides de faixa por 2s enquanto o peer termina de sincronizar.
                     ignoreRemoteTrackOverrideUntilMs = System.currentTimeMillis() + 2000L
@@ -1379,7 +1424,7 @@ class PlaybackManager private constructor(
         val shouldPlay = when {
             forcePlay -> true
             forcePause -> false
-            else -> !ctrl.isPlaying
+            else -> !ctrl.playWhenReady
         }
         if (shouldPlay) {
             ctrl.play()
@@ -1589,6 +1634,11 @@ class PlaybackManager private constructor(
         if (!isController) {
             applyRepeatModeToController()
             broadcastStateToWs(force = forceBroadcast)
+            val q = _queue.value
+            val idx = _currentIndex.value
+            if (q.size > 1 && idx in q.indices) {
+                prefetchUpcomingStreams(q, idx)
+            }
             if (mode == Player.REPEAT_MODE_OFF) {
                 maybePrefetchAutoplay()
             }
@@ -2001,6 +2051,7 @@ class PlaybackManager private constructor(
     }
 
     fun release() {
+        cancelStreamPrefetch()
         flushActivePlay(final = true)
         scope.cancel()
         controllerFuture?.let { MediaController.releaseFuture(it) }

@@ -9,8 +9,12 @@ interface UseTrackHydrationParams {
   setPlaying: Dispatch<SetStateAction<Track | undefined>>;
 }
 
+export type HydratableTrack = Track & { __isSyncStub?: boolean };
+
 export function isStubTrack(t: Track | null | undefined): boolean {
-  return !t || !t.title || t.title === t.id || t.title === "Faixa" || !t.artist?.name;
+  if (!t) return true;
+  if ((t as HydratableTrack).__isSyncStub) return true;
+  return !t.title || t.title === t.id || t.title === "Faixa" || t.title === "Carregando..." || !t.artist?.name;
 }
 
 export function useTrackHydration({
@@ -20,6 +24,8 @@ export function useTrackHydration({
 }: UseTrackHydrationParams) {
   const trackCacheRef = useRef<Map<string, Track>>(new Map());
   const inFlightBatchRef = useRef<Set<string>>(new Set());
+  const playlistRef = useRef<Track[]>(playlist);
+  playlistRef.current = playlist;
 
   const hydrateMissingTracks = (ids: string[]) => {
     const missing = ids.filter(
@@ -54,13 +60,14 @@ export function useTrackHydration({
   ): Track => {
     const cached = trackCacheRef.current.get(tid);
     if (cached && !isStubTrack(cached)) return cached;
-    const existing = playlist.find((t) => t.id === tid && !isStubTrack(t));
+    const existing = playlistRef.current.find((t) => t.id === tid && !isStubTrack(t));
     if (existing) {
       trackCacheRef.current.set(tid, existing);
       return existing;
     }
     const isCurrent = rt && tid === rt.trackId;
     return {
+      __isSyncStub: true,
       id: tid,
       title:
         isCurrent && rt.title && rt.title !== tid ? rt.title : "Carregando...",
@@ -88,37 +95,43 @@ export function useTrackHydration({
       previewUrl: null,
       createdAt: "",
       lyrics: null,
-    } as Track;
+    } as HydratableTrack;
   };
 
   const syncQueueFromIds = (queueIds: string[], rt?: RemoteTrackSummary) => {
     if (!queueIds || queueIds.length === 0) return;
-    const missingIds: string[] = [];
-    setPlaylist((prev) => {
-      const currentIds = prev.map((t) => t.id);
-      if (
-        currentIds.length === queueIds.length &&
-        currentIds.every((id, i) => id === queueIds[i])
-      ) {
-        return prev;
+    const prev = playlistRef.current;
+    const currentIds = prev.map((t) => t.id);
+    const sameIds =
+      currentIds.length === queueIds.length &&
+      currentIds.every((id, i) => id === queueIds[i]);
+
+    if (sameIds) {
+      const stillMissing = prev
+        .filter((t) => isStubTrack(t))
+        .map((t) => t.id);
+      if (stillMissing.length > 0) {
+        hydrateMissingTracks(Array.from(new Set(stillMissing)));
       }
-      const prevById = new Map(prev.map((t) => [t.id, t]));
-      return queueIds.map((tid) => {
-        const fromPrev = prevById.get(tid);
-        if (fromPrev && !isStubTrack(fromPrev)) {
-          trackCacheRef.current.set(tid, fromPrev);
-          return fromPrev;
-        }
-        const resolved = buildStubOrCachedTrack(tid, rt);
-        if (isStubTrack(resolved)) missingIds.push(tid);
-        return resolved;
-      });
+      return;
+    }
+
+    const prevById = new Map(prev.map((t) => [t.id, t]));
+    const missingIds: string[] = [];
+    const nextQueue = queueIds.map((tid) => {
+      const fromPrev = prevById.get(tid);
+      if (fromPrev && !isStubTrack(fromPrev)) {
+        trackCacheRef.current.set(tid, fromPrev);
+        return fromPrev;
+      }
+      const resolved = buildStubOrCachedTrack(tid, rt);
+      if (isStubTrack(resolved)) missingIds.push(tid);
+      return resolved;
     });
-    const toHydrate = queueIds.filter(
-      (tid) => !trackCacheRef.current.has(tid) && !inFlightBatchRef.current.has(tid),
-    );
-    if (missingIds.length > 0 || toHydrate.length > 0) {
-      hydrateMissingTracks(Array.from(new Set([...missingIds, ...toHydrate])));
+
+    setPlaylist(nextQueue);
+    if (missingIds.length > 0) {
+      hydrateMissingTracks(Array.from(new Set(missingIds)));
     }
   };
 

@@ -64,9 +64,19 @@ export function usePlayerAudioEngine({
   const prefetch1Ref = useRef<HTMLAudioElement>(null);
   const prefetch2Ref = useRef<HTMLAudioElement>(null);
   const prevIsControllerRef = useRef<boolean>(isController);
-  const lastRemoteTrackIdRef = useRef<string | null>(null);
-  if (remoteTrackId) {
-    lastRemoteTrackIdRef.current = remoteTrackId;
+  const prevRemoteTrackIdRef = useRef<string | null>(null);
+  const pendingRemoteTrackIdRef = useRef<string | null>(null);
+  const prevSessionIdRef = useRef<string | null>(sessionId);
+  if (sessionId !== prevSessionIdRef.current) {
+    prevSessionIdRef.current = sessionId;
+    if (!sessionId) {
+      prevRemoteTrackIdRef.current = null;
+      pendingRemoteTrackIdRef.current = null;
+    }
+  }
+  if (remoteTrackId && remoteTrackId !== prevRemoteTrackIdRef.current) {
+    prevRemoteTrackIdRef.current = remoteTrackId;
+    pendingRemoteTrackIdRef.current = remoteTrackId;
   }
   const lastBroadcastQueueKeyRef = useRef<string>("");
   const prefetchedIds = useRef<{ next1: string | null; next2: string | null }>({
@@ -99,23 +109,30 @@ export function usePlayerAudioEngine({
   }, [volume, muted]);
 
   useEffect(() => {
+    lastBroadcastQueueKeyRef.current = "";
+  }, [sessionId]);
+
+  useEffect(() => {
     const wasController = prevIsControllerRef.current;
     prevIsControllerRef.current = isController;
     const resumingFromController = wasController && !isController;
 
-    if (isController || !audioRef.current || !playing) return;
+    const el = audioRef.current;
+    if (isController || !el || !playing) return;
     lastTrackChangeAtRef.current = Date.now();
-    const isFromRemote = isApplyingRemote.current || lastRemoteTrackIdRef.current === playing.id;
+    const isFromRemote =
+      isApplyingRemote.current || pendingRemoteTrackIdRef.current === playing.id;
+    pendingRemoteTrackIdRef.current = null;
     const url = streamUrl(playing.id);
-    audioRef.current.src = url;
-    audioRef.current.load();
+    el.src = url;
+    el.load();
 
     const shouldPlay =
       resumingFromController
         ? remoteIsPlaying === true
         : !isFromRemote || remoteIsPlaying !== false;
     if (!shouldPlay) {
-      audioRef.current.pause();
+      el.pause();
     }
 
     const initialSeek =
@@ -127,20 +144,19 @@ export function usePlayerAudioEngine({
     setCurrentTime(initialSeek);
 
     const onLoadedMetadata = () => {
-      if (!audioRef.current) return;
-      setDuration(audioRef.current.duration || playing.duration || 0);
+      setDuration(el.duration || playing.duration || 0);
       if (initialSeek > 0) {
-        audioRef.current.currentTime = initialSeek;
+        el.currentTime = initialSeek;
       }
       if (shouldPlay) {
-        audioRef.current.play().catch(() => {});
+        el.play().catch(() => {});
       }
     };
-    audioRef.current.addEventListener("loadedmetadata", onLoadedMetadata, {
+    el.addEventListener("loadedmetadata", onLoadedMetadata, {
       once: true,
     });
     if (shouldPlay) {
-      audioRef.current.play().catch(() => {});
+      el.play().catch(() => {});
     }
 
     // Só envia PLAY se a faixa foi iniciada localmente — nunca devolve PLAY
@@ -155,6 +171,10 @@ export function usePlayerAudioEngine({
         ...(shouldResetAutoplay ? { resetAutoplay: true } : {}),
       });
     }
+
+    return () => {
+      el.removeEventListener("loadedmetadata", onLoadedMetadata);
+    };
   }, [playing?.id, isController]);
 
   useEffect(() => {
@@ -164,26 +184,18 @@ export function usePlayerAudioEngine({
         playlist.map((t) => ({ trackId: t.id })),
       );
     }
-    if (
-      sessionId &&
-      !isController &&
-      !isApplyingRemote.current &&
-      playlist.length > 0
-    ) {
+    if (sessionId && !isController && playlist.length > 0) {
       const ids = playlist.map((t) => t.id);
       const idsKey = JSON.stringify(ids);
       const remoteIds = remoteQueue ?? [];
       const remoteKey = JSON.stringify(remoteIds);
-      // Nunca dispara REORDER_QUEUE só porque hydrateMissingTracks substituiu stubs mantendo os mesmos IDs.
-      if (
-        idsKey !== lastBroadcastQueueKeyRef.current &&
-        idsKey !== remoteKey &&
-        remoteIds.length > 0
-      ) {
+      // Nunca dispara REORDER_QUEUE só porque hydrateMissingTracks substituiu stubs mantendo os mesmos IDs
+      // ou enquanto o estado remoto está sendo aplicado.
+      if (isApplyingRemote.current || idsKey === remoteKey) {
+        lastBroadcastQueueKeyRef.current = idsKey;
+      } else if (idsKey !== lastBroadcastQueueKeyRef.current) {
         lastBroadcastQueueKeyRef.current = idsKey;
         sendCommand("REORDER_QUEUE", { queue: ids });
-      } else if (idsKey === remoteKey) {
-        lastBroadcastQueueKeyRef.current = idsKey;
       }
     }
   }, [playlist, currentIndex]);

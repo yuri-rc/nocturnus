@@ -45,6 +45,10 @@ class NocturnusWsClient(
     @Volatile
     private var lastSeq: Long = 0L
 
+    @Volatile
+    var lastSessionActionWasStart: Boolean = false
+        private set
+
     fun serverNowMs(): Long = System.currentTimeMillis() + serverTimeOffsetMs
 
     private val _wsEnabled = MutableStateFlow(false)
@@ -137,6 +141,7 @@ class NocturnusWsClient(
         isConnecting = false
         webSocket = null
         lastSeq = 0L
+        lastSessionActionWasStart = false
         _isConnected.value = false
         _sessionId.value = null
         _devices.value = emptyList()
@@ -263,6 +268,7 @@ class NocturnusWsClient(
         role: String = _role.value
     ) {
         hasManuallyLeft = false
+        lastSessionActionWasStart = true
         val json = JsonObject().apply {
             addProperty("type", "START_SESSION")
             addProperty("role", role)
@@ -280,6 +286,7 @@ class NocturnusWsClient(
         role: String = _role.value
     ) {
         hasManuallyLeft = false
+        lastSessionActionWasStart = false
         val json = JsonObject().apply {
             addProperty("type", "JOIN_SESSION")
             addProperty("sessionId", sessionId)
@@ -295,6 +302,7 @@ class NocturnusWsClient(
     fun leaveSession() {
         hasManuallyLeft = true
         lastSeq = 0L
+        lastSessionActionWasStart = false
         val json = JsonObject().apply {
             addProperty("type", "LEAVE_SESSION")
         }

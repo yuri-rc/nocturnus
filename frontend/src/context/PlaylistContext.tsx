@@ -17,6 +17,7 @@ import {
 } from "../api/client";
 import { ProfileContext } from "./ProfileContext";
 import { useWs } from "./WsContext";
+import { isStubTrack } from "../layout/Player/useTrackHydration";
 import {
   RepeatMode,
   nextRepeatMode,
@@ -120,18 +121,20 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     lastTrackedPlayingIdRef.current = trackId;
     lastTrackedIndexRef.current = index;
   };
+  const isAllowedInQueue = (t: Track): boolean =>
+    Boolean(t.filePath) || isStubTrack(t);
   const setPlaylistInternal = (
     updater: React.SetStateAction<Track[]>,
   ) => {
     if (typeof updater !== "function") {
-      const next = updater.filter((t) => Boolean(t.filePath));
+      const next = updater.filter(isAllowedInQueue);
       playlistRef.current = next;
       setPlaylistState(next);
       return;
     }
     setPlaylistState((prev) => {
       const next = updater(prev);
-      return next.filter((t) => Boolean(t.filePath));
+      return next.filter(isAllowedInQueue);
     });
   };
   const setPlaylist: React.Dispatch<React.SetStateAction<Track[]>> = (
@@ -139,7 +142,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   ) => {
     const prev = playlistRef.current;
     const rawNext = typeof updater === "function" ? updater(prev) : updater;
-    const next = rawNext.filter((t) => Boolean(t.filePath));
+    const next = rawNext.filter(isAllowedInQueue);
     const sameIds =
       prev.length === next.length &&
       prev.every((track, idx) => track.id === next[idx]?.id);
