@@ -180,6 +180,8 @@ class PlaybackManager private constructor(
     private var lastBroadcastAtMs: Long = 0L
     @Volatile
     private var suppressBroadcastUntilMs: Long = 0L
+    @Volatile
+    private var ignoreRemoteTrackOverrideUntilMs: Long = 0L
     private val trackMetadataCache = ConcurrentHashMap<String, Track>()
     private val inFlightTrackIds = ConcurrentHashMap.newKeySet<String>()
     private var exoWindowStartIndex: Int = 0
@@ -814,8 +816,9 @@ class PlaybackManager private constructor(
                 } else {
                     val remoteTrackId = remoteState.currentTrack?.trackId
                     val trackChanged = !remoteTrackId.isNullOrBlank() && remoteTrackId != _currentTrack.value?.id
+                    val nowMs = System.currentTimeMillis()
                     val shouldApply = remoteState.isSync ||
-                        (trackChanged && System.currentTimeMillis() >= suppressBroadcastUntilMs)
+                        (trackChanged && nowMs >= suppressBroadcastUntilMs && nowMs >= ignoreRemoteTrackOverrideUntilMs)
                     if (shouldApply) {
                         suppressBroadcastUntilMs = System.currentTimeMillis() + 800L
                         hydrateFromRemoteState(remoteState)
@@ -845,6 +848,9 @@ class PlaybackManager private constructor(
             wsClient.devices.collect { list ->
                 val count = list.size
                 if (count > prevDeviceCount && count > 1 && !isController && _currentTrack.value != null) {
+                    // Novo dispositivo acabou de entrar nesta sessão: o Android mantém sua faixa/fila
+                    // e ignora overrides de faixa por 2s enquanto o peer termina de sincronizar.
+                    ignoreRemoteTrackOverrideUntilMs = System.currentTimeMillis() + 2000L
                     broadcastStateToWs(force = true)
                 }
                 prevDeviceCount = count
