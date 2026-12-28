@@ -136,7 +136,7 @@ export function usePlayerWsSync(p: UsePlayerWsSyncParams) {
         if (!hydration.isStubTrack(resolved)) p.setPlaying(resolved);
         else hydration.hydrateMissingTracks([rt.trackId]);
       }
-      if (remoteState.isPlaying !== isPlaying) {
+      if (remoteState.isPlaying !== refs.isPlayingRef.current) {
         if (remoteState.isPlaying) {
           refs.audioRef.current?.play().catch(() => {});
           p.setIsPlaying(true);

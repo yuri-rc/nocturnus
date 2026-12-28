@@ -200,7 +200,11 @@ function bumpStateVersion(s: Session): { seq: number; timestamp: number } {
   return { seq: s.state.seq, timestamp: now };
 }
 
-function broadcastSessionState(s: Session, fromDeviceId: string = ""): void {
+function broadcastSessionState(
+  s: Session,
+  fromDeviceId: string = "",
+  excludeDeviceId?: string,
+): void {
   const msg: ServerMessage = {
     type: "STATE_UPDATE",
     currentTrack: s.state.currentTrack,
@@ -214,7 +218,7 @@ function broadcastSessionState(s: Session, fromDeviceId: string = ""): void {
     seq: s.state.seq ?? 0,
     playInstanceId: s.state.playInstanceId,
   };
-  broadcastToSession(s.sessionId, msg, fromDeviceId || undefined);
+  broadcastToSession(s.sessionId, msg, excludeDeviceId);
 }
 
 function broadcastSessionStateToRoles(
@@ -601,7 +605,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           }
           s.state.isPlaying = true;
           bumpStateVersion(s);
-          broadcastSessionState(s);
+          broadcastSessionState(s, deviceId);
           broadcastSessionList();
           const queueItems = (s.state.queue || []).map((tid: string) => ({
             trackId: tid,
@@ -622,7 +626,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           }
           s.state.isPlaying = false;
           bumpStateVersion(s);
-          broadcastSessionState(s);
+          broadcastSessionState(s, deviceId);
           broadcastSessionList();
           break;
         }
@@ -631,7 +635,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
             s.state.currentTime = msg.payload.currentTime;
           }
           bumpStateVersion(s);
-          broadcastSessionState(s);
+          broadcastSessionState(s, deviceId);
           break;
         }
         if (msg.action === "SET_REPEAT") {
@@ -639,7 +643,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           if (nextRepeat) {
             s.state.repeatMode = nextRepeat;
             bumpStateVersion(s);
-            broadcastSessionState(s);
+            broadcastSessionState(s, deviceId);
           }
           break;
         }
