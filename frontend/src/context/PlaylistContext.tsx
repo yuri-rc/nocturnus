@@ -22,7 +22,13 @@ import {
   nextRepeatMode,
   buildShuffledQueue,
   restoreUnshuffledQueue,
+  insertAddToQueue,
   insertPlayNext,
+  clearManualQueueItems,
+  adjustManualQueueOnIndexChange,
+  adjustManualQueueOnRemove,
+  adjustManualQueueOnMove,
+  clampManualQueueCount,
 } from "../utils/queuePlayback";
 import {
   AutoplaySession,
@@ -65,6 +71,8 @@ interface PlaylistContextType {
   ) => void;
   addToQueue: (items: Track | Track[]) => void;
   playNext: (items: Track | Track[]) => void;
+  manualQueueCount: number;
+  clearManualQueue: () => void;
   playing: Track | undefined;
   setPlaying: React.Dispatch<React.SetStateAction<Track | undefined>>;
   updateTrackLyrics: (id: string, lyrics: string | null) => void;
@@ -99,12 +107,52 @@ export const PlaylistContext = createContext({} as PlaylistContextType);
 
 export function PlaylistProvider({ children }: PlaylistProviderProps) {
   const [playlist, setPlaylistState] = useState<Track[]>([]);
-  const setPlaylist: React.Dispatch<React.SetStateAction<Track[]>> = (
-    updater,
+  const [manualQueueCount, setManualQueueCountState] = useState(0);
+  const manualQueueCountRef = useRef(0);
+  const setManualQueueCount = (next: number) => {
+    const safe = Math.max(0, Math.floor(next));
+    manualQueueCountRef.current = safe;
+    setManualQueueCountState(safe);
+  };
+  const internalQueueMutationRef = useRef(false);
+  const lastTrackedPlayingIdRef = useRef<string | undefined>(undefined);
+  const lastTrackedIndexRef = useRef(-1);
+  const markTrackedPlaying = (trackId: string | undefined, index: number) => {
+    lastTrackedPlayingIdRef.current = trackId;
+    lastTrackedIndexRef.current = index;
+  };
+  const setPlaylistInternal = (
+    updater: React.SetStateAction<Track[]>,
   ) => {
+    internalQueueMutationRef.current = true;
     setPlaylistState((prev) => {
       const next = typeof updater === "function" ? updater(prev) : updater;
       return next.filter((t) => Boolean(t.filePath));
+    });
+    internalQueueMutationRef.current = false;
+  };
+  const setPlaylist: React.Dispatch<React.SetStateAction<Track[]>> = (
+    updater,
+  ) => {
+    const isInternal = internalQueueMutationRef.current;
+    setPlaylistState((prev) => {
+      const next = (
+        typeof updater === "function" ? updater(prev) : updater
+      ).filter((t) => Boolean(t.filePath));
+      if (!isInternal) {
+        const sameIds =
+          prev.length === next.length &&
+          prev.every((track, idx) => track.id === next[idx]?.id);
+        if (!sameIds) {
+          setManualQueueCount(0);
+          const activeId = playingRef.current?.id;
+          const nextIdx = activeId
+            ? next.findIndex((t) => t.id === activeId)
+            : -1;
+          markTrackedPlaying(activeId, nextIdx);
+        }
+      }
+      return next;
     });
   };
   const [playing, setPlaying] = useState<Track>();
@@ -151,7 +199,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
       playable,
     );
     if (added.length === 0) return [];
-    setPlaylist((prev) => {
+    setPlaylistInternal((prev) => {
       const existing = new Set(prev.map((t) => t.id));
       const unique = added.filter((t) => !existing.has(t.id));
       if (unique.length === 0) return prev;
@@ -218,7 +266,34 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   }, [activeProfile?.id, profileVersion]);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing) {
+      markTrackedPlaying(undefined, -1);
+      return;
+    }
+
+    if (playing.id !== lastTrackedPlayingIdRef.current) {
+      const currentList = playlistRef.current;
+      const oldIdx =
+        lastTrackedIndexRef.current >= 0
+          ? lastTrackedIndexRef.current
+          : lastTrackedPlayingIdRef.current
+            ? currentList.findIndex(
+                (t) => t.id === lastTrackedPlayingIdRef.current,
+              )
+            : -1;
+      const newIdx = currentList.findIndex((t) => t.id === playing.id);
+      if (oldIdx >= 0 && newIdx >= 0 && oldIdx !== newIdx) {
+        const nextManual = adjustManualQueueOnIndexChange(
+          oldIdx,
+          newIdx,
+          manualQueueCountRef.current,
+          currentList.length,
+        );
+        setManualQueueCount(nextManual);
+      }
+      markTrackedPlaying(playing.id, newIdx);
+    }
+
     setRecentlyPlayed((prev) => {
       if (prev[0]?.id === playing.id) return prev;
       return [playing, ...prev.filter((t) => t.id !== playing.id)].slice(0, 50);
@@ -251,32 +326,70 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   }, [playing?.id, playlist]);
 
   const removeFromPlaylist = (id: string) => {
-    setPlaylist((pl) => {
+    setPlaylistInternal((pl) => {
       const removedIdx = pl.findIndex((t) => t.id === id);
+      const currentPlaying = playingRef.current;
+      const currentIdx = currentPlaying
+        ? pl.findIndex((t) => t.id === currentPlaying.id)
+        : -1;
       const remaining = pl.filter((t) => t.id !== id);
-      setPlaying((p) => {
-        if (p && p.id === id) {
-          if (remaining.length === 0) return undefined;
+      if (removedIdx >= 0) {
+        const nextManual = adjustManualQueueOnRemove(
+          currentIdx,
+          removedIdx,
+          manualQueueCountRef.current,
+          pl.length,
+        );
+        setManualQueueCount(nextManual);
+      }
+      if (currentPlaying && currentPlaying.id === id) {
+        if (remaining.length === 0) {
+          markTrackedPlaying(undefined, -1);
+          setPlaying(undefined);
+        } else {
           const nextIdx =
             removedIdx >= 0
               ? Math.min(removedIdx, remaining.length - 1)
               : 0;
-          return remaining[nextIdx];
+          const nextTrack = remaining[nextIdx];
+          markTrackedPlaying(nextTrack.id, nextIdx);
+          setPlaying(nextTrack);
         }
-        return p;
-      });
+      } else if (currentPlaying) {
+        const newCurrentIdx = remaining.findIndex(
+          (t) => t.id === currentPlaying.id,
+        );
+        markTrackedPlaying(currentPlaying.id, newCurrentIdx);
+      }
       return remaining;
     });
   };
 
   const reorderPlaylist = (fromId: string, toId: string) => {
-    setPlaylist((pl) => {
+    setPlaylistInternal((pl) => {
       const from = pl.findIndex((t) => t.id === fromId);
       const to = pl.findIndex((t) => t.id === toId);
       if (from === -1 || to === -1 || from === to) return pl;
+      const currentPlaying = playingRef.current;
+      const currentIdx = currentPlaying
+        ? pl.findIndex((t) => t.id === currentPlaying.id)
+        : -1;
       const next = [...pl];
       const [moved] = next.splice(from, 1);
       next.splice(to, 0, moved);
+      const newCurrentIdx = currentPlaying
+        ? next.findIndex((t) => t.id === currentPlaying.id)
+        : -1;
+      const nextManual = adjustManualQueueOnMove(
+        currentIdx,
+        newCurrentIdx,
+        from,
+        to,
+        manualQueueCountRef.current,
+        next.length,
+      );
+      setManualQueueCount(nextManual);
+      markTrackedPlaying(currentPlaying?.id, newCurrentIdx);
       return next;
     });
   };
@@ -299,16 +412,19 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     if (!playable.length) return;
     resetAutoplaySession(playable);
     pendingResetAutoplayWsRef.current = true;
+    setManualQueueCount(0);
     if (isShuffle) {
       originalPlaylistRef.current = [...playable];
       setShuffleEnabled(true);
       const items = shuffle(playable);
-      setPlaylist(items);
+      markTrackedPlaying(items[0].id, 0);
+      setPlaylistInternal(items);
       setPlaying(items[0]);
     } else {
       originalPlaylistRef.current = null;
       setShuffleEnabled(false);
-      setPlaylist(playable);
+      markTrackedPlaying(playable[0].id, 0);
+      setPlaylistInternal(playable);
       setPlaying(playable[0]);
     }
     setPlaybackSource(source || null);
@@ -324,13 +440,16 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     if (!playable.length) return;
     resetAutoplaySession(playable);
     pendingResetAutoplayWsRef.current = true;
+    setManualQueueCount(0);
     const safeIdx = targetId
       ? Math.max(0, playable.findIndex((t) => t.id === targetId))
       : 0;
+    const targetTrack = playable[safeIdx] || playable[0];
     originalPlaylistRef.current = null;
     setShuffleEnabled(false);
-    setPlaylist(playable);
-    setPlaying(playable[safeIdx] || playable[0]);
+    markTrackedPlaying(targetTrack.id, safeIdx);
+    setPlaylistInternal(playable);
+    setPlaying(targetTrack);
     setPlaybackSource(source || null);
   };
 
@@ -346,11 +465,21 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
         const currentIdx = currentPlaying
           ? currentList.findIndex((t) => t.id === currentPlaying.id)
           : 0;
+        const safeIdx = currentIdx >= 0 ? currentIdx : 0;
+        const nextManual = clampManualQueueCount(
+          currentList.length,
+          safeIdx,
+          manualQueueCountRef.current,
+        );
         const shuffled = buildShuffledQueue(
           currentList,
-          currentIdx >= 0 ? currentIdx : 0,
+          safeIdx,
+          Math.random,
+          nextManual,
         );
-        setPlaylist(shuffled);
+        setManualQueueCount(nextManual);
+        markTrackedPlaying(shuffled[0]?.id, 0);
+        setPlaylistInternal(shuffled);
         return shuffled;
       }
       return currentList;
@@ -358,12 +487,19 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
       const snapshot = originalPlaylistRef.current;
       originalPlaylistRef.current = null;
       if (snapshot && currentList.length > 0) {
-        const { queue: restored } = restoreUnshuffledQueue(
+        const {
+          queue: restored,
+          currentIndex: restoredIdx,
+          manualQueueCount: restoredManual,
+        } = restoreUnshuffledQueue(
           snapshot,
           currentList,
           currentPlaying?.id,
+          manualQueueCountRef.current,
         );
-        setPlaylist(restored);
+        setManualQueueCount(restoredManual);
+        markTrackedPlaying(restored[restoredIdx]?.id, restoredIdx);
+        setPlaylistInternal(restored);
         return restored;
       }
       return currentList;
@@ -383,25 +519,94 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
       Boolean(t.filePath),
     );
     if (trackList.length === 0) return;
-    const wasEmpty = playlistRef.current.length === 0 && !playingRef.current;
-    if (wasEmpty) {
-      resetAutoplaySession(trackList);
-      pendingResetAutoplayWsRef.current = true;
-    } else {
-      addToAutoplayBlacklist(
-        autoplaySessionRef.current,
-        trackList.map((t) => t.id),
+
+    const prev = playlistRef.current;
+    const currentPlaying = playingRef.current;
+    const isController = sessionId !== null && role === "controller";
+
+    if (prev.length === 0 || !currentPlaying) {
+      const { queue: started, insertedCount } = insertAddToQueue(
+        [],
+        -1,
+        0,
+        trackList,
       );
-    }
-    setPlaylist((prev) => {
-      const existingIds = new Set(prev.map((t) => t.id));
-      const newItems = trackList.filter((t) => !existingIds.has(t.id));
-      const updated = [...prev, ...newItems];
-      if (!playing && updated.length > 0) {
-        setPlaying(updated[0]);
+      if (insertedCount === 0) return;
+      resetAutoplaySession(started);
+      pendingResetAutoplayWsRef.current = true;
+      setManualQueueCount(0);
+      markTrackedPlaying(started[0].id, 0);
+      setPlaylistInternal(started);
+      setPlaying(started[0]);
+      if (isController) {
+        const first = started[0];
+        const ids = started.map((t) => t.id);
+        sendCommand("REORDER_QUEUE", { queue: ids });
+        sendCommand("PLAY", {
+          trackId: first.id,
+          title: first.title,
+          artist: first.artist?.name || "",
+          album: first.album?.title || "",
+          coverUrl: first.coverPath
+            ? first.coverPath.replace(
+                /^http:\/\/(localhost|127\.0\.0\.1):3000/,
+                "",
+              )
+            : undefined,
+          duration: first.duration || 0,
+          currentTime: 0,
+          queue: ids,
+          resetAutoplay: true,
+        });
       }
-      return updated;
-    });
+      showQueueFeedback(
+        insertedCount === 1
+          ? "Adicionada à fila"
+          : `${insertedCount} músicas adicionadas à fila`,
+      );
+      return;
+    }
+
+    addToAutoplayBlacklist(
+      autoplaySessionRef.current,
+      trackList.map((t) => t.id),
+    );
+
+    const currentIndex = prev.findIndex((t) => t.id === currentPlaying.id);
+    const result = insertAddToQueue(
+      prev,
+      currentIndex,
+      manualQueueCountRef.current,
+      trackList,
+    );
+    if (result.insertedCount === 0) {
+      showQueueFeedback("Esta música já está tocando agora");
+      return;
+    }
+
+    if (originalPlaylistRef.current !== null) {
+      const snap = originalPlaylistRef.current;
+      const snapIdx = snap.findIndex((t) => t.id === currentPlaying.id);
+      const safeSnapIdx = snapIdx >= 0 ? snapIdx : 0;
+      originalPlaylistRef.current = insertAddToQueue(
+        snap,
+        safeSnapIdx,
+        manualQueueCountRef.current,
+        trackList,
+      ).queue;
+    }
+
+    setManualQueueCount(result.manualQueueCount);
+    markTrackedPlaying(currentPlaying.id, result.currentIndex);
+    setPlaylistInternal(result.queue);
+    if (isController) {
+      sendCommand("REORDER_QUEUE", { queue: result.queue.map((t) => t.id) });
+    }
+    showQueueFeedback(
+      result.insertedCount === 1
+        ? "Adicionada à fila"
+        : `${result.insertedCount} músicas adicionadas à fila`,
+    );
   };
 
   const playNext = (items: Track | Track[]) => {
@@ -415,11 +620,18 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     const isController = sessionId !== null && role === "controller";
 
     if (prev.length === 0 || !currentPlaying) {
-      const { queue: started, insertedCount } = insertPlayNext([], -1, trackList);
+      const { queue: started, insertedCount } = insertPlayNext(
+        [],
+        -1,
+        trackList,
+        0,
+      );
       if (insertedCount === 0) return;
       resetAutoplaySession(started);
       pendingResetAutoplayWsRef.current = true;
-      setPlaylist(started);
+      setManualQueueCount(0);
+      markTrackedPlaying(started[0].id, 0);
+      setPlaylistInternal(started);
       setPlaying(started[0]);
       if (isController) {
         const first = started[0];
@@ -453,12 +665,13 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     );
 
     const currentIndex = prev.findIndex((t) => t.id === currentPlaying.id);
-    const { queue: updated, insertedCount } = insertPlayNext(
+    const result = insertPlayNext(
       prev,
       currentIndex,
       trackList,
+      manualQueueCountRef.current,
     );
-    if (insertedCount === 0) {
+    if (result.insertedCount === 0) {
       showQueueFeedback("Esta música já está tocando agora");
       return;
     }
@@ -470,18 +683,51 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
         snap,
         snapIdx >= 0 ? snapIdx : 0,
         trackList,
+        manualQueueCountRef.current,
       ).queue;
     }
 
-    setPlaylist(updated);
+    setManualQueueCount(result.manualQueueCount);
+    markTrackedPlaying(currentPlaying.id, result.currentIndex);
+    setPlaylistInternal(result.queue);
     if (isController) {
-      sendCommand("REORDER_QUEUE", { queue: updated.map((t) => t.id) });
+      sendCommand("REORDER_QUEUE", { queue: result.queue.map((t) => t.id) });
     }
     showQueueFeedback(
-      insertedCount === 1
+      result.insertedCount === 1
         ? "Tocará a seguir"
-        : `${insertedCount} músicas tocarão a seguir`,
+        : `${result.insertedCount} músicas tocarão a seguir`,
     );
+  };
+
+  const clearManualQueue = () => {
+    const prev = playlistRef.current;
+    const currentPlaying = playingRef.current;
+    if (!currentPlaying || prev.length === 0) return;
+
+    const currentIndex = prev.findIndex((t) => t.id === currentPlaying.id);
+    const result = clearManualQueueItems(
+      prev,
+      currentIndex,
+      manualQueueCountRef.current,
+    );
+    if (result.removedCount === 0) return;
+
+    if (originalPlaylistRef.current !== null) {
+      const removedSet = new Set(result.removedIds);
+      originalPlaylistRef.current = originalPlaylistRef.current.filter(
+        (t) => t.id === currentPlaying.id || !removedSet.has(t.id),
+      );
+    }
+
+    setManualQueueCount(0);
+    markTrackedPlaying(currentPlaying.id, result.currentIndex);
+    setPlaylistInternal(result.queue);
+    const isController = sessionId !== null && role === "controller";
+    if (isController) {
+      sendCommand("REORDER_QUEUE", { queue: result.queue.map((t) => t.id) });
+    }
+    showQueueFeedback("Fila limpa");
   };
 
   const toggleFavorite = async (trackId: string) => {
@@ -511,7 +757,7 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
 
   const updateTrackLyrics = (id: string, lyrics: string | null) => {
     setPlaying((p) => (p && p.id === id ? { ...p, lyrics } : p));
-    setPlaylist((pl) => pl.map((t) => (t.id === id ? { ...t, lyrics } : t)));
+    setPlaylistInternal((pl) => pl.map((t) => (t.id === id ? { ...t, lyrics } : t)));
   };
 
   return (
@@ -525,6 +771,8 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
         playTrackInList,
         addToQueue,
         playNext,
+        manualQueueCount,
+        clearManualQueue,
         playing,
         setPlaying,
         updateTrackLyrics,

@@ -199,4 +199,115 @@ class QueueWindowSyncTest {
         assertEquals("c", restored[restoredIdx].id)
         assertEquals("x", restored[restoredIdx + 1].id)
     }
+
+    @Test
+    fun insertAddToQueue_handlesEmptyQueueAndFifoOrdering() {
+        val fromEmpty = QueueWindowSync.insertAddToQueue(
+            queue = emptyList(),
+            currentIndex = -1,
+            manualQueueCount = 0,
+            incoming = listOf(track("x1"), track("x2")),
+        )
+        assertEquals(listOf("x1", "x2"), fromEmpty.queue.map { it.id })
+        assertEquals(0, fromEmpty.currentIndex)
+        assertEquals(0, fromEmpty.manualQueueCount)
+        assertEquals(2, fromEmpty.insertedCount)
+
+        val base = listOf(track("A"), track("B"), track("C"))
+        val r1 = QueueWindowSync.insertAddToQueue(base, 0, 0, listOf(track("X1")))
+        val r2 = QueueWindowSync.insertAddToQueue(r1.queue, r1.currentIndex, r1.manualQueueCount, listOf(track("X2")))
+
+        assertEquals(listOf("A", "X1", "X2", "B", "C"), r2.queue.map { it.id })
+        assertEquals(2, r2.manualQueueCount)
+        assertEquals(0, r2.currentIndex)
+    }
+
+    @Test
+    fun combinedAddToQueueAndPlayNext_producesExactPriorityOrder() {
+        val base = listOf(track("current"), track("album2"), track("album3"))
+        var r = QueueWindowSync.insertAddToQueue(base, 0, 0, listOf(track("X1")))
+        r = QueueWindowSync.insertAddToQueue(r.queue, r.currentIndex, r.manualQueueCount, listOf(track("X2")))
+        r = QueueWindowSync.insertPlayNext(r.queue, r.currentIndex, listOf(track("U1")), r.manualQueueCount)
+        r = QueueWindowSync.insertAddToQueue(r.queue, r.currentIndex, r.manualQueueCount, listOf(track("X3")))
+        r = QueueWindowSync.insertPlayNext(r.queue, r.currentIndex, listOf(track("U2")), r.manualQueueCount)
+
+        assertEquals(
+            listOf("current", "U2", "U1", "X1", "X2", "X3", "album2", "album3"),
+            r.queue.map { it.id },
+        )
+        assertEquals(0, r.currentIndex)
+        assertEquals(5, r.manualQueueCount)
+    }
+
+    @Test
+    fun insertAddToQueue_deduplicatesAndMovesExistingTracks() {
+        val base = listOf(track("A"), track("X1"), track("X2"), track("B"), track("C"))
+        val pulled = QueueWindowSync.insertAddToQueue(base, 0, 2, listOf(track("C"), track("C")))
+        assertEquals(listOf("A", "X1", "X2", "C", "B"), pulled.queue.map { it.id })
+        assertEquals(3, pulled.manualQueueCount)
+        assertEquals(1, pulled.insertedCount)
+
+        val rotated = QueueWindowSync.insertAddToQueue(pulled.queue, pulled.currentIndex, pulled.manualQueueCount, listOf(track("X1")))
+        assertEquals(listOf("A", "X2", "C", "X1", "B"), rotated.queue.map { it.id })
+        assertEquals(3, rotated.manualQueueCount)
+
+        val sameCurrent = QueueWindowSync.insertAddToQueue(rotated.queue, 0, 3, listOf(track("A")))
+        assertEquals(0, sameCurrent.insertedCount)
+        assertEquals(3, sameCurrent.manualQueueCount)
+    }
+
+    @Test
+    fun adjustManualQueueHelpers_coverTransitionsRemovalsMovesAndClear() {
+        // index change
+        assertEquals(1, QueueWindowSync.adjustManualQueueOnIndexChange(0, 1, 2, 5))
+        assertEquals(0, QueueWindowSync.adjustManualQueueOnIndexChange(0, 2, 2, 5))
+        assertEquals(0, QueueWindowSync.adjustManualQueueOnIndexChange(2, 1, 2, 5))
+
+        // remove
+        assertEquals(1, QueueWindowSync.adjustManualQueueOnRemove(0, 1, 2, 5))
+        assertEquals(1, QueueWindowSync.adjustManualQueueOnRemove(0, 0, 2, 5))
+        assertEquals(2, QueueWindowSync.adjustManualQueueOnRemove(0, 4, 2, 5))
+
+        // move
+        assertEquals(1, QueueWindowSync.adjustManualQueueOnMove(0, 0, 1, 4, 2, 5))
+        assertEquals(3, QueueWindowSync.adjustManualQueueOnMove(0, 0, 3, 1, 2, 5))
+        assertEquals(2, QueueWindowSync.adjustManualQueueOnMove(0, 0, 1, 2, 2, 5))
+        assertEquals(2, QueueWindowSync.adjustManualQueueOnMove(0, 0, 3, 4, 2, 5))
+
+        // clear
+        val cleared = QueueWindowSync.clearManualQueueItems(
+            listOf(track("P0"), track("A"), track("X1"), track("X2"), track("B")),
+            currentIndex = 1,
+            manualQueueCount = 2,
+        )
+        assertEquals(listOf("P0", "A", "B"), cleared.queue.map { it.id })
+        assertEquals(1, cleared.currentIndex)
+        assertEquals(0, cleared.manualQueueCount)
+        assertEquals(2, cleared.removedCount)
+        assertEquals(listOf("X1", "X2"), cleared.removedIds)
+    }
+
+    @Test
+    fun shuffleAndUnshuffle_preserveManualZoneIntact() {
+        val base = listOf(track("P0"), track("A"), track("X1"), track("X2"), track("B"), track("C"), track("D"))
+        val shuffled = QueueWindowSync.buildShuffledQueue(
+            queue = base,
+            currentIndex = 1,
+            random = Random(99),
+            manualQueueCount = 2,
+        )
+        assertEquals("A", shuffled.first().id)
+        assertEquals(listOf("X1", "X2"), shuffled.subList(1, 3).map { it.id })
+        assertEquals(base.map { it.id }.sorted(), shuffled.map { it.id }.sorted())
+
+        val snapshot = listOf(track("P0"), track("A"), track("B"), track("C"), track("D"))
+        val (restored, restoredIdx) = QueueWindowSync.restoreUnshuffledQueue(
+            originalSnapshot = snapshot,
+            currentQueue = shuffled,
+            currentTrackId = "A",
+            manualQueueCount = 2,
+        )
+        assertEquals("A", restored[restoredIdx].id)
+        assertEquals(listOf("X1", "X2"), restored.subList(restoredIdx + 1, restoredIdx + 3).map { it.id })
+    }
 }

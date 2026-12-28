@@ -9,10 +9,21 @@ data class QueueWindow(
     val currentIndexInWindow: Int,
 )
 
-data class PlayNextResult(
+data class QueueMutationResult(
     val queue: List<Track>,
     val currentIndex: Int,
+    val manualQueueCount: Int,
     val insertedCount: Int,
+)
+
+typealias PlayNextResult = QueueMutationResult
+
+data class ClearManualQueueResult(
+    val queue: List<Track>,
+    val currentIndex: Int,
+    val manualQueueCount: Int,
+    val removedCount: Int,
+    val removedIds: List<String>,
 )
 
 object QueueWindowSync {
@@ -70,36 +81,80 @@ object QueueWindowSync {
         return nearEnd || nearStart
     }
 
+    fun clampManualQueueCount(
+        queueSize: Int,
+        currentIndex: Int,
+        manualQueueCount: Int,
+    ): Int {
+        if (queueSize <= 0 || currentIndex !in 0 until queueSize) return 0
+        val max = (queueSize - 1 - currentIndex).coerceAtLeast(0)
+        return manualQueueCount.coerceIn(0, max)
+    }
+
     fun buildShuffledQueue(
         queue: List<Track>,
         currentIndex: Int,
         random: Random = Random.Default,
+        manualQueueCount: Int = 0,
     ): List<Track> {
         if (queue.size <= 1) return queue
         val safeIndex = currentIndex.coerceIn(0, queue.lastIndex)
+        val clampedManual = clampManualQueueCount(queue.size, safeIndex, manualQueueCount)
         val current = queue[safeIndex]
-        val others = queue.filterIndexed { index, _ -> index != safeIndex }.shuffled(random)
-        return listOf(current) + others
+        val manualStart = safeIndex + 1
+        val manualEnd = manualStart + clampedManual
+        val manualItems = if (clampedManual > 0) queue.subList(manualStart, manualEnd) else emptyList()
+        val others = ArrayList<Track>(queue.size - 1 - clampedManual).apply {
+            addAll(queue.subList(0, safeIndex))
+            addAll(queue.subList(manualEnd, queue.size))
+        }.shuffled(random)
+        return buildList(queue.size) {
+            add(current)
+            addAll(manualItems)
+            addAll(others)
+        }
     }
 
     fun restoreUnshuffledQueue(
         originalSnapshot: List<Track>,
         currentQueue: List<Track>,
         currentTrackId: String?,
+        manualQueueCount: Int = 0,
     ): Pair<List<Track>, Int> {
         if (currentQueue.isEmpty()) return Pair(emptyList(), 0)
+        val currIdx = currentTrackId?.let { id ->
+            currentQueue.indexOfFirst { it.id == id }
+        } ?: -1
+        val clampedManual = if (currIdx >= 0) {
+            clampManualQueueCount(currentQueue.size, currIdx, manualQueueCount)
+        } else {
+            0
+        }
+        val manualStart = currIdx + 1
+        val manualEnd = manualStart + clampedManual
+        val manualSlice = if (currIdx >= 0 && clampedManual > 0) {
+            currentQueue.subList(manualStart, manualEnd).toList()
+        } else {
+            emptyList()
+        }
+        val remainingCurrent = if (manualSlice.isNotEmpty()) {
+            currentQueue.filterIndexed { idx, _ -> idx < manualStart || idx >= manualEnd }
+        } else {
+            currentQueue
+        }
+
         val availableById = HashMap<String, ArrayDeque<Track>>()
-        for (track in currentQueue) {
+        for (track in remainingCurrent) {
             availableById.getOrPut(track.id) { ArrayDeque() }.addLast(track)
         }
-        val restored = ArrayList<Track>(currentQueue.size)
+        val restored = ArrayList<Track>(remainingCurrent.size)
         for (snapTrack in originalSnapshot) {
             val bucket = availableById[snapTrack.id]
             if (bucket != null && bucket.isNotEmpty()) {
                 restored.add(bucket.removeFirst())
             }
         }
-        for (track in currentQueue) {
+        for (track in remainingCurrent) {
             val bucket = availableById[track.id]
             if (bucket != null && bucket.isNotEmpty()) {
                 restored.add(bucket.removeFirst())
@@ -108,16 +163,32 @@ object QueueWindowSync {
         val newCurrentIndex = currentTrackId?.let { id ->
             restored.indexOfFirst { it.id == id }
         }?.takeIf { it >= 0 } ?: 0
-        return Pair(restored, newCurrentIndex)
+        val finalQueue = if (manualSlice.isNotEmpty()) {
+            ArrayList<Track>(restored.size + manualSlice.size).apply {
+                addAll(restored.subList(0, newCurrentIndex + 1))
+                addAll(manualSlice)
+                addAll(restored.subList(newCurrentIndex + 1, restored.size))
+            }
+        } else {
+            restored
+        }
+        return Pair(finalQueue, newCurrentIndex)
     }
 
-    fun insertPlayNext(
+    private fun insertIntoManualZone(
         queue: List<Track>,
         currentIndex: Int,
+        manualQueueCount: Int,
         incoming: List<Track>,
-    ): PlayNextResult {
+        insertAtEnd: Boolean,
+    ): QueueMutationResult {
         if (incoming.isEmpty()) {
-            return PlayNextResult(queue = queue, currentIndex = currentIndex, insertedCount = 0)
+            return QueueMutationResult(
+                queue = queue,
+                currentIndex = currentIndex,
+                manualQueueCount = clampManualQueueCount(queue.size, currentIndex, manualQueueCount),
+                insertedCount = 0,
+            )
         }
 
         val seenIncoming = HashSet<String>(incoming.size)
@@ -129,41 +200,183 @@ object QueueWindowSync {
         }
 
         if (queue.isEmpty() || currentIndex !in queue.indices) {
-            return PlayNextResult(
+            return QueueMutationResult(
                 queue = uniqueIncoming,
                 currentIndex = 0,
+                manualQueueCount = 0,
                 insertedCount = uniqueIncoming.size,
             )
         }
 
+        val clampedManual = clampManualQueueCount(queue.size, currentIndex, manualQueueCount)
         val currentTrack = queue[currentIndex]
         val toInsert = uniqueIncoming.filter { it.id != currentTrack.id }
         if (toInsert.isEmpty()) {
-            return PlayNextResult(queue = queue, currentIndex = currentIndex, insertedCount = 0)
+            return QueueMutationResult(
+                queue = queue,
+                currentIndex = currentIndex,
+                manualQueueCount = clampedManual,
+                insertedCount = 0,
+            )
         }
 
         val insertIds = toInsert.mapTo(HashSet(toInsert.size)) { it.id }
-        val base = queue.filterIndexed { idx, track ->
-            idx == currentIndex || track.id !in insertIds
+        val base = ArrayList<Track>(queue.size)
+        var removedFromManual = 0
+        for (idx in queue.indices) {
+            val track = queue[idx]
+            if (idx == currentIndex || track.id !in insertIds) {
+                base.add(track)
+            } else if (idx > currentIndex && idx <= currentIndex + clampedManual) {
+                removedFromManual++
+            }
         }
+
+        val survivingManual = (clampedManual - removedFromManual).coerceAtLeast(0)
         val anchorIndex = base.indexOfFirst { it.id == currentTrack.id }
         if (anchorIndex < 0) {
-            return PlayNextResult(
-                queue = toInsert + base,
+            val updated = toInsert + base
+            return QueueMutationResult(
+                queue = updated,
                 currentIndex = 0,
+                manualQueueCount = clampManualQueueCount(updated.size, 0, survivingManual + toInsert.size),
                 insertedCount = toInsert.size,
             )
         }
 
+        val insertAt = if (insertAtEnd) anchorIndex + 1 + survivingManual else anchorIndex + 1
         val updated = ArrayList<Track>(base.size + toInsert.size).apply {
-            addAll(base.subList(0, anchorIndex + 1))
+            addAll(base.subList(0, insertAt))
             addAll(toInsert)
-            addAll(base.subList(anchorIndex + 1, base.size))
+            addAll(base.subList(insertAt, base.size))
         }
-        return PlayNextResult(
+        val nextManualCount = clampManualQueueCount(
+            updated.size,
+            anchorIndex,
+            survivingManual + toInsert.size,
+        )
+        return QueueMutationResult(
             queue = updated,
             currentIndex = anchorIndex,
+            manualQueueCount = nextManualCount,
             insertedCount = toInsert.size,
         )
+    }
+
+    fun insertAddToQueue(
+        queue: List<Track>,
+        currentIndex: Int,
+        manualQueueCount: Int,
+        incoming: List<Track>,
+    ): QueueMutationResult = insertIntoManualZone(
+        queue = queue,
+        currentIndex = currentIndex,
+        manualQueueCount = manualQueueCount,
+        incoming = incoming,
+        insertAtEnd = true,
+    )
+
+    fun insertPlayNext(
+        queue: List<Track>,
+        currentIndex: Int,
+        incoming: List<Track>,
+        manualQueueCount: Int = 0,
+    ): QueueMutationResult = insertIntoManualZone(
+        queue = queue,
+        currentIndex = currentIndex,
+        manualQueueCount = manualQueueCount,
+        incoming = incoming,
+        insertAtEnd = false,
+    )
+
+    fun clearManualQueueItems(
+        queue: List<Track>,
+        currentIndex: Int,
+        manualQueueCount: Int,
+    ): ClearManualQueueResult {
+        val clampedManual = clampManualQueueCount(queue.size, currentIndex, manualQueueCount)
+        if (clampedManual == 0) {
+            return ClearManualQueueResult(
+                queue = queue,
+                currentIndex = currentIndex,
+                manualQueueCount = 0,
+                removedCount = 0,
+                removedIds = emptyList(),
+            )
+        }
+        val manualStart = currentIndex + 1
+        val manualEnd = manualStart + clampedManual
+        val removed = queue.subList(manualStart, manualEnd).toList()
+        val updated = ArrayList<Track>(queue.size - clampedManual).apply {
+            addAll(queue.subList(0, manualStart))
+            addAll(queue.subList(manualEnd, queue.size))
+        }
+        return ClearManualQueueResult(
+            queue = updated,
+            currentIndex = currentIndex,
+            manualQueueCount = 0,
+            removedCount = removed.size,
+            removedIds = removed.map { it.id },
+        )
+    }
+
+    fun adjustManualQueueOnIndexChange(
+        oldIndex: Int,
+        newIndex: Int,
+        manualQueueCount: Int,
+        queueSize: Int,
+    ): Int {
+        if (queueSize <= 0 || oldIndex !in 0 until queueSize || newIndex !in 0 until queueSize) {
+            return 0
+        }
+        val clamped = clampManualQueueCount(queueSize, oldIndex, manualQueueCount)
+        if (newIndex == oldIndex) return clamped
+        return if (newIndex > oldIndex) {
+            clampManualQueueCount(queueSize, newIndex, (clamped - (newIndex - oldIndex)).coerceAtLeast(0))
+        } else {
+            0
+        }
+    }
+
+    fun adjustManualQueueOnRemove(
+        currentIndex: Int,
+        removedIndex: Int,
+        manualQueueCount: Int,
+        prevQueueSize: Int,
+    ): Int {
+        val nextSize = (prevQueueSize - 1).coerceAtLeast(0)
+        if (nextSize == 0 || currentIndex !in 0 until prevQueueSize || removedIndex !in 0 until prevQueueSize) {
+            return 0
+        }
+        val clamped = clampManualQueueCount(prevQueueSize, currentIndex, manualQueueCount)
+        if (removedIndex > currentIndex && removedIndex <= currentIndex + clamped) {
+            return clampManualQueueCount(nextSize, currentIndex, clamped - 1)
+        }
+        if (removedIndex == currentIndex && clamped > 0) {
+            return clampManualQueueCount(nextSize, currentIndex.coerceAtMost(nextSize - 1), clamped - 1)
+        }
+        val newCurrentIndex = if (removedIndex < currentIndex) currentIndex - 1 else currentIndex
+        return clampManualQueueCount(nextSize, newCurrentIndex, clamped)
+    }
+
+    fun adjustManualQueueOnMove(
+        currentIndex: Int,
+        newCurrentIndex: Int,
+        fromIndex: Int,
+        toIndex: Int,
+        manualQueueCount: Int,
+        queueSize: Int,
+    ): Int {
+        if (queueSize <= 0 || currentIndex !in 0 until queueSize || newCurrentIndex !in 0 until queueSize) {
+            return 0
+        }
+        val clamped = clampManualQueueCount(queueSize, currentIndex, manualQueueCount)
+        if (fromIndex == toIndex) return clamped
+        val inManualBefore = fromIndex > currentIndex && fromIndex <= currentIndex + clamped
+        val manualAfterRemoval = if (inManualBefore) (clamped - 1).coerceAtLeast(0) else clamped
+        val upperBound = if (inManualBefore) clamped else manualAfterRemoval
+        val landedInsideManual = toIndex > newCurrentIndex && toIndex <= newCurrentIndex + upperBound
+        val nextManual = if (landedInsideManual) manualAfterRemoval + 1 else manualAfterRemoval
+        return clampManualQueueCount(queueSize, newCurrentIndex, nextManual)
     }
 }

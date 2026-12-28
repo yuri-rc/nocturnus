@@ -5,6 +5,7 @@ import * as Ph from "phosphor-react";
 import { PlaylistContext } from "../../context/PlaylistContext";
 import { addToFavorites, coverUrl } from "../../api/client";
 import { IconButton } from "../ui/IconButton";
+import { clampManualQueueCount } from "../../utils/queuePlayback";
 
 interface MenuState {
   id: string;
@@ -23,6 +24,8 @@ export function QueuePanel() {
     removeFromPlaylist,
     reorderPlaylist,
     recentlyPlayed,
+    manualQueueCount,
+    clearManualQueue,
   } = useContext(PlaylistContext);
   const [tab, setTab] = useState<"fila" | "recentes">("fila");
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -46,8 +49,18 @@ export function QueuePanel() {
   const currentIndex = playing
     ? playlist.findIndex((t) => t.id === playing.id)
     : -1;
-  const upNext =
-    currentIndex >= 0 ? playlist.slice(currentIndex + 1) : playlist;
+  const safeManual =
+    currentIndex >= 0
+      ? clampManualQueueCount(playlist.length, currentIndex, manualQueueCount)
+      : 0;
+  const manualQueue =
+    currentIndex >= 0
+      ? playlist.slice(currentIndex + 1, currentIndex + 1 + safeManual)
+      : [];
+  const contextUpNext =
+    currentIndex >= 0
+      ? playlist.slice(currentIndex + 1 + safeManual)
+      : playlist;
 
   const openMenu = (e: React.MouseEvent, id: string, queue: boolean) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -164,11 +177,33 @@ export function QueuePanel() {
             ) : (
               <p className="queue-empty">Nada tocando</p>
             )}
-            <p className="queue-section-title">Próximas</p>
-            {upNext.length === 0 ? (
-              <p className="queue-empty">Fila vazia</p>
+            {manualQueue.length > 0 && (
+              <>
+                <div className="queue-section-header">
+                  <p className="queue-section-title">A seguir na fila</p>
+                  <button
+                    type="button"
+                    className="queue-clear-btn"
+                    onClick={clearManualQueue}
+                  >
+                    Limpar
+                  </button>
+                </div>
+                {manualQueue.map((t) => renderTrack(t, false, true))}
+              </>
+            )}
+            {manualQueue.length === 0 && contextUpNext.length === 0 ? (
+              <>
+                <p className="queue-section-title">Próximas</p>
+                <p className="queue-empty">Fila vazia</p>
+              </>
             ) : (
-              upNext.map((t) => renderTrack(t, false, true))
+              contextUpNext.length > 0 && (
+                <>
+                  <p className="queue-section-title">Próximas</p>
+                  {contextUpNext.map((t) => renderTrack(t, false, true))}
+                </>
+              )
             )}
           </>
         ) : recentlyPlayed.length === 0 ? (
