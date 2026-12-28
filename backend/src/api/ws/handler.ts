@@ -601,7 +601,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           }
           s.state.isPlaying = true;
           bumpStateVersion(s);
-          broadcastSessionState(s, deviceId);
+          broadcastSessionState(s);
           broadcastSessionList();
           const queueItems = (s.state.queue || []).map((tid: string) => ({
             trackId: tid,
@@ -622,7 +622,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           }
           s.state.isPlaying = false;
           bumpStateVersion(s);
-          broadcastSessionState(s, deviceId);
+          broadcastSessionState(s);
           broadcastSessionList();
           break;
         }
@@ -631,7 +631,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
             s.state.currentTime = msg.payload.currentTime;
           }
           bumpStateVersion(s);
-          broadcastSessionState(s, deviceId);
+          broadcastSessionState(s);
           break;
         }
         if (msg.action === "SET_REPEAT") {
@@ -639,7 +639,7 @@ export function handleConnection(ws: WsConnection, _req: FastifyRequest): void {
           if (nextRepeat) {
             s.state.repeatMode = nextRepeat;
             bumpStateVersion(s);
-            broadcastSessionState(s, deviceId);
+            broadcastSessionState(s);
           }
           break;
         }
