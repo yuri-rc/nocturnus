@@ -67,6 +67,36 @@
   margin: 16px 8px 8px;
 }
 
+.queue-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 16px 8px 8px;
+
+  .queue-section-title {
+    margin: 0;
+  }
+}
+
+.queue-clear-btn {
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+
+  &:hover {
+    color: var(--text-primary);
+    background-color: var(--bg-surface);
+  }
+}
+
 .queue-empty {
   color: var(--text-secondary);
   text-align: center;

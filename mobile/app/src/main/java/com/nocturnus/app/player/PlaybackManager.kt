@@ -76,6 +76,9 @@ class PlaybackManager private constructor(
     private val _currentIndex = MutableStateFlow(0)
     val currentIndex = _currentIndex.asStateFlow()
 
+    private val _manualQueueCount = MutableStateFlow(0)
+    val manualQueueCount: StateFlow<Int> = _manualQueueCount.asStateFlow()
+
     private val _shuffleEnabled = MutableStateFlow(false)
     val shuffleEnabled = _shuffleEnabled.asStateFlow()
 
@@ -554,7 +557,14 @@ class PlaybackManager private constructor(
                     return
                 }
                 if (idx != _currentIndex.value) {
+                    val oldIdx = _currentIndex.value
                     val targetTrack = q[idx]
+                    _manualQueueCount.value = QueueWindowSync.adjustManualQueueOnIndexChange(
+                        oldIndex = oldIdx,
+                        newIndex = idx,
+                        manualQueueCount = _manualQueueCount.value,
+                        queueSize = q.size,
+                    )
                     _currentIndex.value = idx
                     _currentTrack.value = targetTrack
                     _isLiked.value = _likedTrackIds.value.contains(targetTrack.id)
@@ -904,13 +914,20 @@ class PlaybackManager private constructor(
                     resolved
                 }
                 _queue.value = newQueueTracks
+                _manualQueueCount.value = 0
                 if (missingIds.isNotEmpty()) {
                     hydrateQueueBatch(missingIds)
                 }
             }
             val activeId = ct?.trackId ?: _currentTrack.value?.id
             val idx = _queue.value.indexOfFirst { it.id == activeId }
-            _currentIndex.value = if (idx >= 0) idx else 0
+            val safeIdx = if (idx >= 0) idx else 0
+            _currentIndex.value = safeIdx
+            _manualQueueCount.value = QueueWindowSync.clampManualQueueCount(
+                queueSize = _queue.value.size,
+                currentIndex = safeIdx,
+                manualQueueCount = _manualQueueCount.value,
+            )
         }
         wireToRepeatMode(remoteState.repeatMode)?.let { parsedRepeat ->
             if (_repeatMode.value != parsedRepeat) {
@@ -1054,9 +1071,19 @@ class PlaybackManager private constructor(
             }
             resolved
         }
+        val previousIds = _queue.value.map { it.id }
         _queue.value = newQueue
         val idx = activeTrackId?.let { id -> newQueue.indexOfFirst { it.id == id } } ?: -1
         if (idx >= 0) _currentIndex.value = idx
+        _manualQueueCount.value = if (previousIds != queueIds) {
+            0
+        } else {
+            QueueWindowSync.clampManualQueueCount(
+                queueSize = newQueue.size,
+                currentIndex = _currentIndex.value,
+                manualQueueCount = _manualQueueCount.value,
+            )
+        }
         if (syncPlayer && !isController) {
             syncExoPlayerQueuePreservingCurrent()
         }
@@ -1145,6 +1172,7 @@ class PlaybackManager private constructor(
         _playbackSource.value = source
         _queue.value = list
         _currentIndex.value = initialIndex
+        _manualQueueCount.value = 0
         _currentTrack.value = targetTrack
         _isLiked.value = _likedTrackIds.value.contains(targetTrack.id)
         _playbackPosition.value = 0L
@@ -1353,7 +1381,14 @@ class PlaybackManager private constructor(
 
     private fun applyOptimisticTrackSwitch(queue: List<Track>, index: Int) {
         if (index !in queue.indices) return
+        val oldIdx = _currentIndex.value
         val target = queue[index]
+        _manualQueueCount.value = QueueWindowSync.adjustManualQueueOnIndexChange(
+            oldIndex = oldIdx,
+            newIndex = index,
+            manualQueueCount = _manualQueueCount.value,
+            queueSize = queue.size,
+        )
         _currentIndex.value = index
         _currentTrack.value = target
         _isLiked.value = _likedTrackIds.value.contains(target.id)
@@ -1382,21 +1417,38 @@ class PlaybackManager private constructor(
             }
             if (currentQueue.size > 1) {
                 val safeIdx = _currentIndex.value.coerceIn(0, currentQueue.lastIndex)
-                val shuffled = QueueWindowSync.buildShuffledQueue(currentQueue, safeIdx)
+                val clampedManual = QueueWindowSync.clampManualQueueCount(
+                    queueSize = currentQueue.size,
+                    currentIndex = safeIdx,
+                    manualQueueCount = _manualQueueCount.value,
+                )
+                val shuffled = QueueWindowSync.buildShuffledQueue(
+                    queue = currentQueue,
+                    currentIndex = safeIdx,
+                    manualQueueCount = clampedManual,
+                )
                 _queue.value = shuffled
                 _currentIndex.value = 0
+                _manualQueueCount.value = clampedManual
             }
         } else {
             val snapshot = originalQueueSnapshot
             originalQueueSnapshot = null
             if (snapshot != null && currentQueue.isNotEmpty()) {
+                val prevManual = _manualQueueCount.value
                 val (restored, newIdx) = QueueWindowSync.restoreUnshuffledQueue(
                     originalSnapshot = snapshot,
                     currentQueue = currentQueue,
                     currentTrackId = _currentTrack.value?.id,
+                    manualQueueCount = prevManual,
                 )
                 _queue.value = restored
                 _currentIndex.value = newIdx
+                _manualQueueCount.value = QueueWindowSync.clampManualQueueCount(
+                    queueSize = restored.size,
+                    currentIndex = newIdx,
+                    manualQueueCount = prevManual,
+                )
             }
         }
 
@@ -1445,43 +1497,57 @@ class PlaybackManager private constructor(
         else -> null
     }
 
-    fun addToQueue(track: Track) {
-        if (!canEnqueueTrack(track)) return
-        val wasEmpty = _queue.value.isEmpty()
-        val updated = _queue.value + track
-        if (wasEmpty) {
-            autoplaySession.reset(updated)
-        } else {
-            autoplaySession.addToBlacklist(listOf(track.id))
-        }
-        _queue.value = updated
-        if (isController) {
-            wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to updated.map { it.id }))
-            return
-        }
-        syncExoPlayerQueuePreservingCurrent()
-        syncQueueWithBackend(_currentIndex.value, updated)
-        broadcastStateToWs()
-    }
+    fun addToQueue(track: Track): Int = addAllToQueue(listOf(track))
 
-    fun addAllToQueue(tracks: List<Track>) {
-        val playable = tracks.filter(::canEnqueueTrack)
-        if (playable.isEmpty()) return
-        val wasEmpty = _queue.value.isEmpty()
-        val updated = _queue.value + playable
-        if (wasEmpty) {
-            autoplaySession.reset(updated)
-        } else {
-            autoplaySession.addToBlacklist(playable.map { it.id })
+    fun addAllToQueue(tracks: List<Track>): Int {
+        val playable = tracks.filter(::canEnqueueForCurrentMode)
+        if (playable.isEmpty()) return 0
+
+        playable.forEach { if (!isStubTrack(it)) trackMetadataCache[it.id] = it }
+
+        val currentQueue = _queue.value
+        val currentTrack = _currentTrack.value
+        if (currentQueue.isEmpty() || currentTrack == null) {
+            val started = QueueWindowSync.insertAddToQueue(emptyList(), -1, 0, playable)
+            if (started.insertedCount == 0) return 0
+            playTrack(
+                track = started.queue.first(),
+                contextQueue = started.queue,
+                startIndex = 0,
+            )
+            return started.insertedCount
         }
-        _queue.value = updated
+
+        val currIdx = _currentIndex.value.takeIf { it in currentQueue.indices }
+            ?: currentQueue.indexOfFirst { it.id == currentTrack.id }.coerceAtLeast(0)
+        val prevManual = _manualQueueCount.value
+        val result = QueueWindowSync.insertAddToQueue(currentQueue, currIdx, prevManual, playable)
+        if (result.insertedCount == 0) return 0
+
+        _queue.value = result.queue
+        _currentIndex.value = result.currentIndex
+        _manualQueueCount.value = result.manualQueueCount
+        autoplaySession.addToBlacklist(playable.map { it.id })
+
+        if (_shuffleEnabled.value && originalQueueSnapshot != null) {
+            val snap = originalQueueSnapshot!!
+            val snapIdx = snap.indexOfFirst { it.id == currentTrack.id }.coerceAtLeast(0)
+            originalQueueSnapshot = QueueWindowSync.insertAddToQueue(
+                snap,
+                snapIdx,
+                prevManual,
+                playable,
+            ).queue
+        }
+
         if (isController) {
-            wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to updated.map { it.id }))
-            return
+            wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to result.queue.map { it.id }))
+            return result.insertedCount
         }
         syncExoPlayerQueuePreservingCurrent()
-        syncQueueWithBackend(_currentIndex.value, updated)
+        syncQueueWithBackend(result.currentIndex, result.queue)
         broadcastStateToWs()
+        return result.insertedCount
     }
 
     fun playNext(track: Track): Int = playNext(listOf(track))
@@ -1495,7 +1561,7 @@ class PlaybackManager private constructor(
         val currentQueue = _queue.value
         val currentTrack = _currentTrack.value
         if (currentQueue.isEmpty() || currentTrack == null) {
-            val started = QueueWindowSync.insertPlayNext(emptyList(), -1, playable)
+            val started = QueueWindowSync.insertPlayNext(emptyList(), -1, playable, 0)
             if (started.insertedCount == 0) return 0
             playTrack(
                 track = started.queue.first(),
@@ -1507,17 +1573,24 @@ class PlaybackManager private constructor(
 
         val currIdx = _currentIndex.value.takeIf { it in currentQueue.indices }
             ?: currentQueue.indexOfFirst { it.id == currentTrack.id }.coerceAtLeast(0)
-        val result = QueueWindowSync.insertPlayNext(currentQueue, currIdx, playable)
+        val prevManual = _manualQueueCount.value
+        val result = QueueWindowSync.insertPlayNext(currentQueue, currIdx, playable, prevManual)
         if (result.insertedCount == 0) return 0
 
         _queue.value = result.queue
         _currentIndex.value = result.currentIndex
+        _manualQueueCount.value = result.manualQueueCount
         autoplaySession.addToBlacklist(playable.map { it.id })
 
         if (_shuffleEnabled.value && originalQueueSnapshot != null) {
             val snap = originalQueueSnapshot!!
             val snapIdx = snap.indexOfFirst { it.id == currentTrack.id }.coerceAtLeast(0)
-            originalQueueSnapshot = QueueWindowSync.insertPlayNext(snap, snapIdx, playable).queue
+            originalQueueSnapshot = QueueWindowSync.insertPlayNext(
+                snap,
+                snapIdx,
+                playable,
+                prevManual,
+            ).queue
         }
 
         if (isController) {
@@ -1531,9 +1604,48 @@ class PlaybackManager private constructor(
         return result.insertedCount
     }
 
+    fun clearManualQueue(): Int {
+        val currentQueue = _queue.value
+        val currentTrack = _currentTrack.value ?: return 0
+        if (currentQueue.isEmpty()) return 0
+
+        val currIdx = _currentIndex.value.takeIf { it in currentQueue.indices }
+            ?: currentQueue.indexOfFirst { it.id == currentTrack.id }.takeIf { it >= 0 }
+            ?: return 0
+        val result = QueueWindowSync.clearManualQueueItems(currentQueue, currIdx, _manualQueueCount.value)
+        if (result.removedCount == 0) return 0
+
+        if (_shuffleEnabled.value && originalQueueSnapshot != null) {
+            val removedSet = result.removedIds.toSet()
+            originalQueueSnapshot = originalQueueSnapshot!!.filter {
+                it.id == currentTrack.id || it.id !in removedSet
+            }
+        }
+
+        _queue.value = result.queue
+        _currentIndex.value = result.currentIndex
+        _manualQueueCount.value = 0
+
+        if (isController) {
+            wsClient.sendCommand("REORDER_QUEUE", mapOf("queue" to result.queue.map { it.id }))
+            return result.removedCount
+        }
+        syncExoPlayerQueuePreservingCurrent()
+        syncQueueWithBackend(result.currentIndex, result.queue)
+        broadcastStateToWs()
+        return result.removedCount
+    }
+
     fun playQueueIndex(index: Int, fromRemoteCommand: Boolean = false) {
         val queue = _queue.value
         if (index !in queue.indices) return
+        val oldIdx = _currentIndex.value
+        _manualQueueCount.value = QueueWindowSync.adjustManualQueueOnIndexChange(
+            oldIndex = oldIdx,
+            newIndex = index,
+            manualQueueCount = _manualQueueCount.value,
+            queueSize = queue.size,
+        )
         _currentIndex.value = index
         val targetTrack = queue[index]
         _currentTrack.value = targetTrack
@@ -1592,6 +1704,12 @@ class PlaybackManager private constructor(
         } else {
             oldIdx.coerceAtMost(list.size - 1)
         }
+        _manualQueueCount.value = QueueWindowSync.adjustManualQueueOnRemove(
+            currentIndex = oldIdx,
+            removedIndex = index,
+            manualQueueCount = _manualQueueCount.value,
+            prevQueueSize = currentList.size,
+        )
         _queue.value = list
         _currentIndex.value = newIdx
         if (isController) {
@@ -1639,6 +1757,14 @@ class PlaybackManager private constructor(
             fromIndex > currIdx && toIndex <= currIdx -> currIdx + 1
             else -> currIdx
         }
+        _manualQueueCount.value = QueueWindowSync.adjustManualQueueOnMove(
+            currentIndex = currIdx,
+            newCurrentIndex = newIdx,
+            fromIndex = fromIndex,
+            toIndex = toIndex,
+            manualQueueCount = _manualQueueCount.value,
+            queueSize = mutable.size,
+        )
         _queue.value = mutable
         _currentIndex.value = newIdx
         if (isController) {

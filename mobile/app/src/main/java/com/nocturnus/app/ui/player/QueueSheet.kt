@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nocturnus.app.data.api.ApiClient
 import com.nocturnus.app.data.model.Track
 import com.nocturnus.app.player.PlaybackManager
+import com.nocturnus.app.player.QueueWindowSync
 import com.nocturnus.app.ui.components.NocturnusCardCover
 import com.nocturnus.app.ui.components.NocturnusCoverShape
 import com.nocturnus.app.ui.icons.NocturnusIcons
@@ -95,6 +96,7 @@ fun QueueSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val queue by playbackManager.queue.collectAsStateWithLifecycle()
     val currentIndex by playbackManager.currentIndex.collectAsStateWithLifecycle()
+    val manualQueueCount by playbackManager.manualQueueCount.collectAsStateWithLifecycle()
     val recentlyPlayed by playbackManager.recentlyPlayed.collectAsStateWithLifecycle()
     val likedTrackIds by playbackManager.likedTrackIds.collectAsStateWithLifecycle()
 
@@ -173,6 +175,7 @@ fun QueueSheet(
                     QueueTabContent(
                         queue = queue,
                         currentIndex = currentIndex,
+                        manualQueueCount = manualQueueCount,
                         likedTrackIds = likedTrackIds,
                         playbackManager = playbackManager,
                         onAddToPlaylist = onAddToPlaylist,
@@ -218,6 +221,7 @@ private fun QueueTabPill(
 private fun QueueTabContent(
     queue: List<Track>,
     currentIndex: Int,
+    manualQueueCount: Int,
     likedTrackIds: Set<String>,
     playbackManager: PlaybackManager,
     onAddToPlaylist: (Track) -> Unit,
@@ -268,6 +272,97 @@ private fun QueueTabContent(
     }
 
     val rowHeightPx = with(LocalDensity.current) { 58.dp.toPx() }
+    val safeManualCount = if (currentTrack != null) {
+        QueueWindowSync.clampManualQueueCount(queue.size, currentIndex, manualQueueCount)
+            .coerceAtMost(localUpNext.size)
+    } else {
+        0
+    }
+    val manualItems = if (safeManualCount > 0) localUpNext.subList(0, safeManualCount) else emptyList()
+    val contextItems = if (safeManualCount < localUpNext.size) {
+        localUpNext.subList(safeManualCount, localUpNext.size)
+    } else {
+        emptyList()
+    }
+
+    @Composable
+    fun renderDraggableItem(upNextIdx: Int, item: QueueUiItem) {
+        val track = item.track
+        val queueIdx = upNextStartIndex + upNextIdx
+        val isDragging = draggingKey == item.key
+        val currentUpNextIdxState by rememberUpdatedState(upNextIdx)
+
+        QueueTrackRow(
+            track = track,
+            isLiked = likedTrackIds.contains(track.id),
+            canRemove = queue.size > 1,
+            isDragging = isDragging,
+            dragOffsetY = if (isDragging) dragOffsetY else 0f,
+            onClick = { playbackManager.playQueueIndex(queueIdx) },
+            onAddToPlaylist = { onAddToPlaylist(track) },
+            onToggleLike = { playbackManager.toggleLike(track) },
+            onRemoveFromQueue = { playbackManager.removeFromQueue(queueIdx) },
+            dragHandleModifier = Modifier.pointerInput(item.key) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        val startIdx = currentUpNextIdxState
+                        draggingKey = item.key
+                        dragStartUpNextIdx = startIdx
+                        dragCurrentUpNextIdx = startIdx
+                        dragOffsetY = 0f
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        dragOffsetY += dragAmount
+                        var activeIdx = dragCurrentUpNextIdx
+                        if (activeIdx !in localUpNext.indices) return@detectVerticalDragGestures
+                        val mutable = localUpNext.toMutableList()
+                        var changed = false
+
+                        while (dragOffsetY > rowHeightPx * 0.55f && activeIdx < mutable.lastIndex) {
+                            val moved = mutable.removeAt(activeIdx)
+                            mutable.add(activeIdx + 1, moved)
+                            activeIdx += 1
+                            dragOffsetY -= rowHeightPx
+                            changed = true
+                        }
+                        while (dragOffsetY < -rowHeightPx * 0.55f && activeIdx > 0) {
+                            val moved = mutable.removeAt(activeIdx)
+                            mutable.add(activeIdx - 1, moved)
+                            activeIdx -= 1
+                            dragOffsetY += rowHeightPx
+                            changed = true
+                        }
+                        if (changed) {
+                            localUpNext = mutable
+                            dragCurrentUpNextIdx = activeIdx
+                        }
+                    },
+                    onDragEnd = {
+                        val fromIdx = dragStartUpNextIdx
+                        val toIdx = dragCurrentUpNextIdx
+                        draggingKey = null
+                        dragStartUpNextIdx = -1
+                        dragCurrentUpNextIdx = -1
+                        dragOffsetY = 0f
+                        if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
+                            playbackManager.moveQueueItem(
+                                upNextStartIndex + fromIdx,
+                                upNextStartIndex + toIdx,
+                            )
+                        }
+                    },
+                    onDragCancel = {
+                        draggingKey = null
+                        dragStartUpNextIdx = -1
+                        dragCurrentUpNextIdx = -1
+                        dragOffsetY = 0f
+                        localUpNext = buildQueueUiItems(upNext)
+                    },
+                )
+            },
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -295,107 +390,77 @@ private fun QueueTabContent(
             }
         }
 
-        item(key = "up_next_label") {
-            Text(
-                text = "Próximas na fila",
-                style = NocturnusTypography.labelMedium,
-                color = TextSecondary,
-                modifier = Modifier
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 16.dp, bottom = 8.dp),
-            )
+        if (manualItems.isNotEmpty()) {
+            item(key = "manual_queue_header") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "A seguir na fila",
+                        style = NocturnusTypography.labelMedium,
+                        color = TextPrimary,
+                    )
+                    Text(
+                        text = "Limpar",
+                        style = NocturnusTypography.labelMedium,
+                        color = TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { playbackManager.clearManualQueue() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+
+            itemsIndexed(
+                items = manualItems,
+                key = { _, item -> item.key },
+            ) { localIdx, item ->
+                renderDraggableItem(localIdx, item)
+            }
         }
 
         if (localUpNext.isEmpty()) {
+            item(key = "up_next_label") {
+                Text(
+                    text = "Próximas",
+                    style = NocturnusTypography.labelMedium,
+                    color = TextSecondary,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 16.dp, bottom = 8.dp),
+                )
+            }
             item(key = "up_next_empty") {
                 Text(
-                    text = "Nenhuma música na sequência",
+                    text = "Fila vazia",
                     style = NocturnusTypography.bodyMedium,
                     color = TextSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
-        } else {
-            itemsIndexed(
-                items = localUpNext,
-                key = { _, item -> item.key },
-            ) { upNextIdx, item ->
-                val track = item.track
-                val queueIdx = upNextStartIndex + upNextIdx
-                val isDragging = draggingKey == item.key
-                val currentUpNextIdxState by rememberUpdatedState(upNextIdx)
-
-                QueueTrackRow(
-                    modifier = if (isDragging) Modifier else Modifier.animateItem(),
-                    track = track,
-                    isLiked = likedTrackIds.contains(track.id),
-                    canRemove = queue.size > 1,
-                    isDragging = isDragging,
-                    dragOffsetY = if (isDragging) dragOffsetY else 0f,
-                    onClick = { playbackManager.playQueueIndex(queueIdx) },
-                    onAddToPlaylist = { onAddToPlaylist(track) },
-                    onToggleLike = { playbackManager.toggleLike(track) },
-                    onRemoveFromQueue = { playbackManager.removeFromQueue(queueIdx) },
-                    dragHandleModifier = Modifier.pointerInput(item.key) {
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                val startIdx = currentUpNextIdxState
-                                draggingKey = item.key
-                                dragStartUpNextIdx = startIdx
-                                dragCurrentUpNextIdx = startIdx
-                                dragOffsetY = 0f
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                dragOffsetY += dragAmount
-                                var activeIdx = dragCurrentUpNextIdx
-                                if (activeIdx !in localUpNext.indices) return@detectVerticalDragGestures
-                                val mutable = localUpNext.toMutableList()
-                                var changed = false
-
-                                while (dragOffsetY > rowHeightPx * 0.55f && activeIdx < mutable.lastIndex) {
-                                    val moved = mutable.removeAt(activeIdx)
-                                    mutable.add(activeIdx + 1, moved)
-                                    activeIdx += 1
-                                    dragOffsetY -= rowHeightPx
-                                    changed = true
-                                }
-                                while (dragOffsetY < -rowHeightPx * 0.55f && activeIdx > 0) {
-                                    val moved = mutable.removeAt(activeIdx)
-                                    mutable.add(activeIdx - 1, moved)
-                                    activeIdx -= 1
-                                    dragOffsetY += rowHeightPx
-                                    changed = true
-                                }
-                                if (changed) {
-                                    localUpNext = mutable
-                                    dragCurrentUpNextIdx = activeIdx
-                                }
-                            },
-                            onDragEnd = {
-                                val fromIdx = dragStartUpNextIdx
-                                val toIdx = dragCurrentUpNextIdx
-                                draggingKey = null
-                                dragStartUpNextIdx = -1
-                                dragCurrentUpNextIdx = -1
-                                dragOffsetY = 0f
-                                if (fromIdx >= 0 && toIdx >= 0 && fromIdx != toIdx) {
-                                    playbackManager.moveQueueItem(
-                                        upNextStartIndex + fromIdx,
-                                        upNextStartIndex + toIdx,
-                                    )
-                                }
-                            },
-                            onDragCancel = {
-                                draggingKey = null
-                                dragStartUpNextIdx = -1
-                                dragCurrentUpNextIdx = -1
-                                dragOffsetY = 0f
-                                localUpNext = buildQueueUiItems(upNext)
-                            },
-                        )
-                    },
+        } else if (contextItems.isNotEmpty()) {
+            item(key = "up_next_label") {
+                Text(
+                    text = "Próximas",
+                    style = NocturnusTypography.labelMedium,
+                    color = TextSecondary,
+                    modifier = Modifier
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 16.dp, bottom = 8.dp),
                 )
+            }
+
+            itemsIndexed(
+                items = contextItems,
+                key = { _, item -> item.key },
+            ) { localIdx, item ->
+                renderDraggableItem(safeManualCount + localIdx, item)
             }
         }
     }
