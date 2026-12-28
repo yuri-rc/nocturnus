@@ -736,7 +736,9 @@ class PlaybackManager private constructor(
                     hydrateFromRemoteState(remoteState)
                 } else {
                     val remoteTrackId = remoteState.currentTrack?.trackId
-                    val trackChanged = !remoteTrackId.isNullOrBlank() && remoteTrackId != _currentTrack.value?.id
+                    val ctrlTrackId = controller?.currentMediaItem?.mediaId
+                    val trackChanged = !remoteTrackId.isNullOrBlank() &&
+                        (remoteTrackId != _currentTrack.value?.id || remoteTrackId != ctrlTrackId)
                     val shouldApply = remoteState.isSync ||
                         (trackChanged && System.currentTimeMillis() >= suppressBroadcastUntilMs)
                     if (shouldApply) {
