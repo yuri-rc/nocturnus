@@ -600,9 +600,11 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     fun updateTrackArtist(trackId: String, artistId: String, artistName: String? = null) {
-        val existing = getTrack(trackId) ?: return
-        val resolvedName = artistName?.takeIf { it.isNotBlank() && it != "Desconhecido" } ?: existing.artistName
-        upsertTrack(existing.copy(artistId = artistId, artistName = resolvedName))
+        synchronized(writeLock) {
+            val existing = getTrack(trackId) ?: return
+            val resolvedName = artistName?.takeIf { it.isNotBlank() && it != "Desconhecido" } ?: existing.artistName
+            upsertTrack(existing.copy(artistId = artistId, artistName = resolvedName))
+        }
     }
 
     fun getDownloadedTrackIds(): Set<String> {
@@ -659,7 +661,9 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     fun deleteTrackRecord(trackId: String) {
-        writableDatabase.delete("offline_tracks", "track_id = ?", arrayOf(trackId))
+        synchronized(writeLock) {
+            writableDatabase.delete("offline_tracks", "track_id = ?", arrayOf(trackId))
+        }
     }
 
     private fun readTrack(c: Cursor): OfflineTrackRecord = OfflineTrackRecord(
@@ -687,28 +691,30 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
 
     // region Collections
     fun upsertCollection(record: OfflineCollectionRecord) {
-        val cv = ContentValues().apply {
-            put("collection_type", record.collectionType)
-            put("collection_id", record.collectionId)
-            put("title", record.title)
-            put("subtitle", record.subtitle)
-            put("description", record.description)
-            put("artist_id", record.artistId)
-            put("artist_name", record.artistName)
-            if (record.year != null) put("year", record.year) else putNull("year")
-            put("owner_user_id", record.ownerUserId)
-            put("is_shared", if (record.isShared) 1 else 0)
-            put("local_cover_path", record.localCoverPath)
-            put("remote_cover_url", record.remoteCoverUrl)
-            put("is_local_only", if (record.isLocalOnly) 1 else 0)
-            if (record.updatedAt != null) put("updated_at", record.updatedAt) else putNull("updated_at")
+        synchronized(writeLock) {
+            val cv = ContentValues().apply {
+                put("collection_type", record.collectionType)
+                put("collection_id", record.collectionId)
+                put("title", record.title)
+                put("subtitle", record.subtitle)
+                put("description", record.description)
+                put("artist_id", record.artistId)
+                put("artist_name", record.artistName)
+                if (record.year != null) put("year", record.year) else putNull("year")
+                put("owner_user_id", record.ownerUserId)
+                put("is_shared", if (record.isShared) 1 else 0)
+                put("local_cover_path", record.localCoverPath)
+                put("remote_cover_url", record.remoteCoverUrl)
+                put("is_local_only", if (record.isLocalOnly) 1 else 0)
+                if (record.updatedAt != null) put("updated_at", record.updatedAt) else putNull("updated_at")
+            }
+            writableDatabase.insertWithOnConflict(
+                "offline_collections",
+                null,
+                cv,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
         }
-        writableDatabase.insertWithOnConflict(
-            "offline_collections",
-            null,
-            cv,
-            SQLiteDatabase.CONFLICT_REPLACE
-        )
     }
 
     fun getCollection(collectionType: String, collectionId: String): OfflineCollectionRecord? {
@@ -766,46 +772,50 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     fun deleteCollection(collectionType: String, collectionId: String) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            db.delete(
-                "offline_collection_tracks",
-                "collection_type = ? AND collection_id = ?",
-                arrayOf(collectionType, collectionId)
-            )
-            db.delete(
-                "offline_collections",
-                "collection_type = ? AND collection_id = ?",
-                arrayOf(collectionType, collectionId)
-            )
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
+        synchronized(writeLock) {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                db.delete(
+                    "offline_collection_tracks",
+                    "collection_type = ? AND collection_id = ?",
+                    arrayOf(collectionType, collectionId)
+                )
+                db.delete(
+                    "offline_collections",
+                    "collection_type = ? AND collection_id = ?",
+                    arrayOf(collectionType, collectionId)
+                )
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
         }
     }
 
     fun replaceCollectionTracks(collectionType: String, collectionId: String, trackIds: List<String>) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            db.delete(
-                "offline_collection_tracks",
-                "collection_type = ? AND collection_id = ?",
-                arrayOf(collectionType, collectionId)
-            )
-            trackIds.distinct().forEachIndexed { idx, tid ->
-                val cv = ContentValues().apply {
-                    put("collection_type", collectionType)
-                    put("collection_id", collectionId)
-                    put("track_id", tid)
-                    put("position", idx)
+        synchronized(writeLock) {
+            val db = writableDatabase
+            db.beginTransaction()
+            try {
+                db.delete(
+                    "offline_collection_tracks",
+                    "collection_type = ? AND collection_id = ?",
+                    arrayOf(collectionType, collectionId)
+                )
+                trackIds.distinct().forEachIndexed { idx, tid ->
+                    val cv = ContentValues().apply {
+                        put("collection_type", collectionType)
+                        put("collection_id", collectionId)
+                        put("track_id", tid)
+                        put("position", idx)
+                    }
+                    db.insertWithOnConflict("offline_collection_tracks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
                 }
-                db.insertWithOnConflict("offline_collection_tracks", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -871,9 +881,11 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     fun updateCollectionArtist(collectionType: String, collectionId: String, artistId: String, artistName: String? = null) {
-        val existing = getCollection(collectionType, collectionId) ?: return
-        val resolvedName = artistName?.takeIf { it.isNotBlank() && it != "Desconhecido" } ?: existing.artistName
-        upsertCollection(existing.copy(artistId = artistId, artistName = resolvedName))
+        synchronized(writeLock) {
+            val existing = getCollection(collectionType, collectionId) ?: return
+            val resolvedName = artistName?.takeIf { it.isNotBlank() && it != "Desconhecido" } ?: existing.artistName
+            upsertCollection(existing.copy(artistId = artistId, artistName = resolvedName))
+        }
     }
 
     private fun readCollection(c: Cursor): OfflineCollectionRecord = OfflineCollectionRecord(
@@ -903,26 +915,28 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
         updatedAt: Long = System.currentTimeMillis() / 1000L
     ) {
         if (artistId.isBlank()) return
-        val existing = getArtist(artistId)
-        val resolvedName = name.takeIf { it.isNotBlank() && it != "Desconhecido" }
-            ?: existing?.name?.takeIf { it.isNotBlank() && it != "Desconhecido" }
-            ?: name.ifBlank { existing?.name ?: "Desconhecido" }
-        val resolvedLocalCover = localCoverPath
-            ?.takeIf { it.isNotBlank() && File(it).let { f -> f.exists() && f.length() > 0L } }
-            ?: existing?.localCoverPath
+        synchronized(writeLock) {
+            val existing = getArtist(artistId)
+            val resolvedName = name.takeIf { it.isNotBlank() && it != "Desconhecido" }
+                ?: existing?.name?.takeIf { it.isNotBlank() && it != "Desconhecido" }
+                ?: name.ifBlank { existing?.name ?: "Desconhecido" }
+            val resolvedLocalCover = localCoverPath
                 ?.takeIf { it.isNotBlank() && File(it).let { f -> f.exists() && f.length() > 0L } }
-        val resolvedRemoteCover = remoteCoverUrl
-            ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
-            ?: existing?.remoteCoverUrl
+                ?: existing?.localCoverPath
+                    ?.takeIf { it.isNotBlank() && File(it).let { f -> f.exists() && f.length() > 0L } }
+            val resolvedRemoteCover = remoteCoverUrl
+                ?.takeIf { it.isNotBlank() && !it.startsWith("file://") }
+                ?: existing?.remoteCoverUrl
 
-        val cv = ContentValues().apply {
-            put("artist_id", artistId)
-            put("name", resolvedName)
-            put("local_cover_path", resolvedLocalCover)
-            put("remote_cover_url", resolvedRemoteCover)
-            put("updated_at", updatedAt)
+            val cv = ContentValues().apply {
+                put("artist_id", artistId)
+                put("name", resolvedName)
+                put("local_cover_path", resolvedLocalCover)
+                put("remote_cover_url", resolvedRemoteCover)
+                put("updated_at", updatedAt)
+            }
+            writableDatabase.insertWithOnConflict("offline_artists", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
         }
-        writableDatabase.insertWithOnConflict("offline_artists", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun getArtist(artistId: String): OfflineArtistRecord? {
@@ -943,7 +957,9 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
     }
 
     fun deleteArtist(artistId: String) {
-        writableDatabase.delete("offline_artists", "artist_id = ?", arrayOf(artistId))
+        synchronized(writeLock) {
+            writableDatabase.delete("offline_artists", "artist_id = ?", arrayOf(artistId))
+        }
     }
 
     private fun readArtist(c: Cursor): OfflineArtistRecord = OfflineArtistRecord(
@@ -957,21 +973,25 @@ class OfflineDatabase(context: Context) : SQLiteOpenHelper(
 
     // region Profile Downloads
     fun addProfileDownload(userId: String, targetType: String, targetId: String, createdAt: Long = System.currentTimeMillis() / 1000L) {
-        val cv = ContentValues().apply {
-            put("user_id", userId)
-            put("target_type", targetType)
-            put("target_id", targetId)
-            put("created_at", createdAt)
+        synchronized(writeLock) {
+            val cv = ContentValues().apply {
+                put("user_id", userId)
+                put("target_type", targetType)
+                put("target_id", targetId)
+                put("created_at", createdAt)
+            }
+            writableDatabase.insertWithOnConflict("profile_downloads", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
         }
-        writableDatabase.insertWithOnConflict("profile_downloads", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun removeProfileDownload(userId: String, targetType: String, targetId: String) {
-        writableDatabase.delete(
-            "profile_downloads",
-            "user_id = ? AND target_type = ? AND target_id = ?",
-            arrayOf(userId, targetType, targetId)
-        )
+        synchronized(writeLock) {
+            writableDatabase.delete(
+                "profile_downloads",
+                "user_id = ? AND target_type = ? AND target_id = ?",
+                arrayOf(userId, targetType, targetId)
+            )
+        }
     }
 
     fun hasProfileDownload(userId: String, targetType: String, targetId: String): Boolean {

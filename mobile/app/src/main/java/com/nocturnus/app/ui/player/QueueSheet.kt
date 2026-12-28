@@ -286,7 +286,7 @@ private fun QueueTabContent(
     }
 
     @Composable
-    fun renderDraggableItem(upNextIdx: Int, item: QueueUiItem) {
+    fun renderDraggableItem(upNextIdx: Int, item: QueueUiItem, rowModifier: Modifier) {
         val track = item.track
         val queueIdx = upNextStartIndex + upNextIdx
         val isDragging = draggingKey == item.key
@@ -302,6 +302,7 @@ private fun QueueTabContent(
             onAddToPlaylist = { onAddToPlaylist(track) },
             onToggleLike = { playbackManager.toggleLike(track) },
             onRemoveFromQueue = { playbackManager.removeFromQueue(queueIdx) },
+            modifier = rowModifier,
             dragHandleModifier = Modifier.pointerInput(item.key) {
                 detectVerticalDragGestures(
                     onDragStart = {
@@ -416,13 +417,6 @@ private fun QueueTabContent(
                     )
                 }
             }
-
-            itemsIndexed(
-                items = manualItems,
-                key = { _, item -> item.key },
-            ) { localIdx, item ->
-                renderDraggableItem(localIdx, item)
-            }
         }
 
         if (localUpNext.isEmpty()) {
@@ -444,23 +438,41 @@ private fun QueueTabContent(
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
-        } else if (contextItems.isNotEmpty()) {
-            item(key = "up_next_label") {
-                Text(
-                    text = "Próximas",
-                    style = NocturnusTypography.labelMedium,
-                    color = TextSecondary,
-                    modifier = Modifier
-                        .padding(horizontal = 20.dp)
-                        .padding(top = 16.dp, bottom = 8.dp),
-                )
+        } else {
+            if (manualItems.isEmpty()) {
+                item(key = "up_next_label") {
+                    Text(
+                        text = "Próximas",
+                        style = NocturnusTypography.labelMedium,
+                        color = TextSecondary,
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp)
+                            .padding(top = 16.dp, bottom = 8.dp),
+                    )
+                }
             }
 
             itemsIndexed(
-                items = contextItems,
+                items = localUpNext,
                 key = { _, item -> item.key },
-            ) { localIdx, item ->
-                renderDraggableItem(safeManualCount + localIdx, item)
+            ) { upNextIdx, item ->
+                val isDragging = draggingKey == item.key
+                val itemModifier = if (!isDragging) Modifier.animateItem() else Modifier
+                if (safeManualCount > 0 && upNextIdx == safeManualCount) {
+                    Column(modifier = itemModifier) {
+                        Text(
+                            text = "Próximas",
+                            style = NocturnusTypography.labelMedium,
+                            color = TextSecondary,
+                            modifier = Modifier
+                                .padding(horizontal = 20.dp)
+                                .padding(top = 16.dp, bottom = 8.dp),
+                        )
+                        renderDraggableItem(upNextIdx, item, Modifier)
+                    }
+                } else {
+                    renderDraggableItem(upNextIdx, item, itemModifier)
+                }
             }
         }
     }

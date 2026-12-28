@@ -162,8 +162,11 @@ export function Downloads() {
       : worker.running && worker.currentJobId
         ? 1
         : 0);
-  const singleActiveTitle =
-    activeJobs[0]?.title || worker.currentTitle || "...";
+  const singleActiveTitle = activeJobs[0]
+    ? activeJobs[0].artist && activeJobs[0].title
+      ? `${activeJobs[0].artist} - ${activeJobs[0].title}`
+      : activeJobs[0].title || activeJobs[0].artist || worker.currentTitle || "..."
+    : worker.currentTitle || "...";
   const activeTitlesTooltip =
     activeJobs.length > 0
       ? activeJobs

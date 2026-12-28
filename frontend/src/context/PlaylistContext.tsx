@@ -114,7 +114,6 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
     manualQueueCountRef.current = safe;
     setManualQueueCountState(safe);
   };
-  const internalQueueMutationRef = useRef(false);
   const lastTrackedPlayingIdRef = useRef<string | undefined>(undefined);
   const lastTrackedIndexRef = useRef(-1);
   const markTrackedPlaying = (trackId: string | undefined, index: number) => {
@@ -124,36 +123,29 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   const setPlaylistInternal = (
     updater: React.SetStateAction<Track[]>,
   ) => {
-    internalQueueMutationRef.current = true;
     setPlaylistState((prev) => {
       const next = typeof updater === "function" ? updater(prev) : updater;
       return next.filter((t) => Boolean(t.filePath));
     });
-    internalQueueMutationRef.current = false;
   };
   const setPlaylist: React.Dispatch<React.SetStateAction<Track[]>> = (
     updater,
   ) => {
-    const isInternal = internalQueueMutationRef.current;
-    setPlaylistState((prev) => {
-      const next = (
-        typeof updater === "function" ? updater(prev) : updater
-      ).filter((t) => Boolean(t.filePath));
-      if (!isInternal) {
-        const sameIds =
-          prev.length === next.length &&
-          prev.every((track, idx) => track.id === next[idx]?.id);
-        if (!sameIds) {
-          setManualQueueCount(0);
-          const activeId = playingRef.current?.id;
-          const nextIdx = activeId
-            ? next.findIndex((t) => t.id === activeId)
-            : -1;
-          markTrackedPlaying(activeId, nextIdx);
-        }
-      }
-      return next;
-    });
+    const prev = playlistRef.current;
+    const rawNext = typeof updater === "function" ? updater(prev) : updater;
+    const next = rawNext.filter((t) => Boolean(t.filePath));
+    const sameIds =
+      prev.length === next.length &&
+      prev.every((track, idx) => track.id === next[idx]?.id);
+    if (!sameIds) {
+      setManualQueueCount(0);
+      const activeId = playingRef.current?.id;
+      const nextIdx = activeId
+        ? next.findIndex((t) => t.id === activeId)
+        : -1;
+      markTrackedPlaying(activeId, nextIdx);
+    }
+    setPlaylistState(next);
   };
   const [playing, setPlaying] = useState<Track>();
   const [playbackSource, setPlaybackSource] = useState<PlaybackSource | null>(
@@ -326,72 +318,70 @@ export function PlaylistProvider({ children }: PlaylistProviderProps) {
   }, [playing?.id, playlist]);
 
   const removeFromPlaylist = (id: string) => {
-    setPlaylistInternal((pl) => {
-      const removedIdx = pl.findIndex((t) => t.id === id);
-      const currentPlaying = playingRef.current;
-      const currentIdx = currentPlaying
-        ? pl.findIndex((t) => t.id === currentPlaying.id)
-        : -1;
-      const remaining = pl.filter((t) => t.id !== id);
-      if (removedIdx >= 0) {
-        const nextManual = adjustManualQueueOnRemove(
-          currentIdx,
-          removedIdx,
-          manualQueueCountRef.current,
-          pl.length,
-        );
-        setManualQueueCount(nextManual);
+    const pl = playlistRef.current;
+    const removedIdx = pl.findIndex((t) => t.id === id);
+    const currentPlaying = playingRef.current;
+    const currentIdx = currentPlaying
+      ? pl.findIndex((t) => t.id === currentPlaying.id)
+      : -1;
+    const remaining = pl.filter((t) => t.id !== id);
+    if (removedIdx >= 0) {
+      const nextManual = adjustManualQueueOnRemove(
+        currentIdx,
+        removedIdx,
+        manualQueueCountRef.current,
+        pl.length,
+      );
+      setManualQueueCount(nextManual);
+    }
+    if (currentPlaying && currentPlaying.id === id) {
+      if (remaining.length === 0) {
+        markTrackedPlaying(undefined, -1);
+        setPlaying(undefined);
+      } else {
+        const nextIdx =
+          removedIdx >= 0
+            ? Math.min(removedIdx, remaining.length - 1)
+            : 0;
+        const nextTrack = remaining[nextIdx];
+        markTrackedPlaying(nextTrack.id, nextIdx);
+        setPlaying(nextTrack);
       }
-      if (currentPlaying && currentPlaying.id === id) {
-        if (remaining.length === 0) {
-          markTrackedPlaying(undefined, -1);
-          setPlaying(undefined);
-        } else {
-          const nextIdx =
-            removedIdx >= 0
-              ? Math.min(removedIdx, remaining.length - 1)
-              : 0;
-          const nextTrack = remaining[nextIdx];
-          markTrackedPlaying(nextTrack.id, nextIdx);
-          setPlaying(nextTrack);
-        }
-      } else if (currentPlaying) {
-        const newCurrentIdx = remaining.findIndex(
-          (t) => t.id === currentPlaying.id,
-        );
-        markTrackedPlaying(currentPlaying.id, newCurrentIdx);
-      }
-      return remaining;
-    });
+    } else if (currentPlaying) {
+      const newCurrentIdx = remaining.findIndex(
+        (t) => t.id === currentPlaying.id,
+      );
+      markTrackedPlaying(currentPlaying.id, newCurrentIdx);
+    }
+    setPlaylistInternal(remaining);
   };
 
   const reorderPlaylist = (fromId: string, toId: string) => {
-    setPlaylistInternal((pl) => {
-      const from = pl.findIndex((t) => t.id === fromId);
-      const to = pl.findIndex((t) => t.id === toId);
-      if (from === -1 || to === -1 || from === to) return pl;
-      const currentPlaying = playingRef.current;
-      const currentIdx = currentPlaying
-        ? pl.findIndex((t) => t.id === currentPlaying.id)
-        : -1;
-      const next = [...pl];
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
-      const newCurrentIdx = currentPlaying
-        ? next.findIndex((t) => t.id === currentPlaying.id)
-        : -1;
-      const nextManual = adjustManualQueueOnMove(
-        currentIdx,
-        newCurrentIdx,
-        from,
-        to,
-        manualQueueCountRef.current,
-        next.length,
-      );
-      setManualQueueCount(nextManual);
-      markTrackedPlaying(currentPlaying?.id, newCurrentIdx);
-      return next;
-    });
+    const pl = playlistRef.current;
+    const from = pl.findIndex((t) => t.id === fromId);
+    const to = pl.findIndex((t) => t.id === toId);
+    if (from === -1 || to === -1 || from === to) return;
+    const currentPlaying = playingRef.current;
+    const currentIdx = currentPlaying
+      ? pl.findIndex((t) => t.id === currentPlaying.id)
+      : -1;
+    const next = [...pl];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    const newCurrentIdx = currentPlaying
+      ? next.findIndex((t) => t.id === currentPlaying.id)
+      : -1;
+    const nextManual = adjustManualQueueOnMove(
+      currentIdx,
+      newCurrentIdx,
+      from,
+      to,
+      manualQueueCountRef.current,
+      next.length,
+    );
+    setManualQueueCount(nextManual);
+    markTrackedPlaying(currentPlaying?.id, newCurrentIdx);
+    setPlaylistInternal(next);
   };
 
   function shuffle(array: Track[]) {

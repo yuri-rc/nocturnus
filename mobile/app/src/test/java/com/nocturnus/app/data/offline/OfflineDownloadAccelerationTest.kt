@@ -197,7 +197,7 @@ class OfflineDownloadAccelerationTest {
         for (i in 0 until threads) {
             executor.submit {
                 startLatch.await()
-                if (waiterRegistry.registerWaiter("track_1", "u1:ALBUM:col_$i")) {
+                if (waiterRegistry.registerWaiter("track_1", "u1:ALBUM:col_$i").isNewInFlight) {
                     audioWinners.incrementAndGet()
                 }
                 if (extrasRegistry.tryAcquire("cover:album_1")) {
@@ -230,18 +230,43 @@ class OfflineDownloadAccelerationTest {
     @Test
     fun multiCollectionCancellation_onlyCancelsWhenLastWaiterRemoved() {
         val registry = TrackWaiterRegistry()
-        assertTrue(registry.registerWaiter("track1", "u1:ALBUM:targetA"))
-        assertFalse(registry.registerWaiter("track1", "u1:PLAYLIST:targetB"))
+        val regA = registry.registerWaiter("track1", "u1:ALBUM:targetA")
+        assertTrue(regA.isNewInFlight)
+        val regB = registry.registerWaiter("track1", "u1:PLAYLIST:targetB")
+        assertFalse(regB.isNewInFlight)
+        assertEquals(regA.attemptId, regB.attemptId)
 
         // Cancel targetA: targetB still waits -> should NOT cancel HTTP call
         val cancelledAfterA = registry.cancelTarget("u1:ALBUM:targetA")
         assertTrue(cancelledAfterA.isEmpty())
         assertTrue(registry.hasActiveWaiters("track1"))
+        assertTrue(registry.hasActiveWaiters("track1", regA.attemptId))
 
         // Cancel targetB: no waiters left -> SHOULD cancel HTTP call
         val cancelledAfterB = registry.cancelTarget("u1:PLAYLIST:targetB")
         assertEquals(setOf("track1"), cancelledAfterB)
         assertFalse(registry.hasActiveWaiters("track1"))
+        assertFalse(registry.hasActiveWaiters("track1", regA.attemptId))
+    }
+
+    @Test
+    fun staleAttemptCompletion_doesNotClobberNewerAttempt() {
+        val registry = TrackWaiterRegistry()
+        val attempt1 = registry.registerWaiter("track1", "u1:ALBUM:targetA")
+        assertTrue(attempt1.isNewInFlight)
+
+        val cancelled = registry.cancelTarget("u1:ALBUM:targetA")
+        assertEquals(setOf("track1"), cancelled)
+
+        val attempt2 = registry.registerWaiter("track1", "u1:PLAYLIST:targetB")
+        assertTrue(attempt2.isNewInFlight)
+        assertTrue(attempt2.attemptId > attempt1.attemptId)
+
+        val staleWaiters = registry.completeTrack("track1", attempt1.attemptId)
+        assertTrue(staleWaiters.isEmpty())
+        assertFalse(registry.hasActiveWaiters("track1", attempt1.attemptId))
+        assertTrue(registry.hasActiveWaiters("track1", attempt2.attemptId))
+        assertEquals(setOf("u1:PLAYLIST:targetB"), registry.getWaiters("track1"))
     }
 
     @Test
