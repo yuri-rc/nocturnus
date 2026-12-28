@@ -121,6 +121,7 @@ export function Player() {
     setCurrentTime: pl.setCurrentTime,
     sessionId: ws.sessionId,
     isController,
+    remoteTrackId: ws.remoteState?.currentTrack?.trackId,
     remoteIsPlaying: ws.remoteState?.isPlaying,
     remoteCurrentTime: controllerTime,
     remoteQueue: ws.remoteState?.queue,

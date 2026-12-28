@@ -21,6 +21,7 @@ interface UsePlayerAudioEngineParams {
   setCurrentTime: (time: number) => void;
   sessionId: string | null;
   isController: boolean;
+  remoteTrackId?: string;
   remoteIsPlaying?: boolean;
   remoteCurrentTime?: number;
   remoteQueue?: string[];
@@ -42,6 +43,7 @@ export function usePlayerAudioEngine({
   setCurrentTime,
   sessionId,
   isController,
+  remoteTrackId,
   remoteIsPlaying,
   remoteCurrentTime,
   remoteQueue,
@@ -62,6 +64,10 @@ export function usePlayerAudioEngine({
   const prefetch1Ref = useRef<HTMLAudioElement>(null);
   const prefetch2Ref = useRef<HTMLAudioElement>(null);
   const prevIsControllerRef = useRef<boolean>(isController);
+  const lastRemoteTrackIdRef = useRef<string | null>(null);
+  if (remoteTrackId) {
+    lastRemoteTrackIdRef.current = remoteTrackId;
+  }
   const lastBroadcastQueueKeyRef = useRef<string>("");
   const prefetchedIds = useRef<{ next1: string | null; next2: string | null }>({
     next1: null,
@@ -99,6 +105,7 @@ export function usePlayerAudioEngine({
 
     if (isController || !audioRef.current || !playing) return;
     lastTrackChangeAtRef.current = Date.now();
+    const isFromRemote = isApplyingRemote.current || lastRemoteTrackIdRef.current === playing.id;
     const url = streamUrl(playing.id);
     audioRef.current.src = url;
     audioRef.current.load();
@@ -106,7 +113,7 @@ export function usePlayerAudioEngine({
     const shouldPlay =
       resumingFromController
         ? remoteIsPlaying === true
-        : !isApplyingRemote.current || remoteIsPlaying !== false;
+        : !isFromRemote || remoteIsPlaying !== false;
     if (!shouldPlay) {
       audioRef.current.pause();
     }
@@ -136,9 +143,9 @@ export function usePlayerAudioEngine({
       audioRef.current.play().catch(() => {});
     }
 
-    // Ao trocar de controller -> player, herda a faixa/posição/queue da sessão atual
-    // em vez de disparar PLAY com currentTime: 0 e sobrescrever a fila do dono.
-    if (sessionId && !isApplyingRemote.current && !resumingFromController) {
+    // Só envia PLAY se a faixa foi iniciada localmente — nunca devolve PLAY
+    // para uma faixa recebida da sessão (nem ao trocar controller -> player).
+    if (sessionId && !isFromRemote && !resumingFromController) {
       const trackPayload = buildTrackPayload(playing, duration);
       const shouldResetAutoplay = consumePendingResetAutoplayWs();
       sendCommand("PLAY", {
