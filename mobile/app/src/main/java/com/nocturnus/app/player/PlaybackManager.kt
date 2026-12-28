@@ -505,6 +505,13 @@ class PlaybackManager private constructor(
         ctrl.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isController) return
+                // Durante seek/buffering do ExoPlayer, isPlaying cai para false temporariamente
+                // mesmo com playWhenReady=true. Não propague esse falso PAUSE para o Desktop.
+                val bufferingWithIntent =
+                    !isPlaying &&
+                        ctrl.playWhenReady &&
+                        ctrl.playbackState == Player.STATE_BUFFERING
+                if (bufferingWithIntent) return
                 _isPlaying.value = isPlaying
                 broadcastStateToWs()
             }
@@ -1029,8 +1036,10 @@ class PlaybackManager private constructor(
             }
             "SEEK" -> {
                 val targetMs = (((map?.get("currentTime") as? Number)?.toDouble() ?: 0.0) * 1000.0).toLong()
+                val keepPlaying = ctrl?.playWhenReady ?: _isPlaying.value
                 ctrl?.seekTo(targetMs)
                 _playbackPosition.value = targetMs
+                _isPlaying.value = keepPlaying
                 broadcastStateToWs(force = true)
             }
             "NEXT" -> {
@@ -1882,10 +1891,17 @@ class PlaybackManager private constructor(
             duration = durSec,
         )
 
+        val effectiveIsPlaying =
+            if (!isController && controller?.playWhenReady == true && controller?.playbackState == Player.STATE_BUFFERING) {
+                true
+            } else {
+                _isPlaying.value
+            }
+
         wsClient.sendStateUpdate(
             currentTrack = trackObj,
             currentTime = posSec,
-            isPlaying = _isPlaying.value,
+            isPlaying = effectiveIsPlaying,
             queue = _queue.value.map { it.id },
             repeatMode = repeatModeToWire(_repeatMode.value),
             shuffleEnabled = _shuffleEnabled.value,
